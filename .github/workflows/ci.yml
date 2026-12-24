@@ -66,8 +66,8 @@ jobs:
         working-directory: crates/remote-ui
       # The server doesn't start without the page.
       - run: npm run build
-      # The CLI starts and stops a real server and checks Windows file permissions.
-      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/scripts/annotate.mjs --test-reporter-destination=stderr cli/*.test.ts
+      # The CLI starts and stops a real server and checks Windows file permissions. remote-server.cmd runs only here.
+      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/scripts/annotate.mjs --test-reporter-destination=stderr cli/*.test.ts app/scripts/*.test.mjs
       - run: bash "$GITHUB_WORKSPACE/.github/scripts/cargo-test.sh"
         shell: bash
         working-directory: app/view
@@ -103,7 +103,7 @@ jobs:
           .github/scripts/show.sh node app/scripts/bundle.mjs --installer
       - name: Install, start, upgrade and uninstall
         shell: bash
-        run: .github/scripts/show.sh node .github/scripts/installer-test.mjs app/target/release/bundle/nsis/Server-Setup-*-x64.exe
+        run: .github/scripts/show.sh node .github/scripts/installer-test.mjs app/target/release/bundle/nsis/Remote-Server-Setup-x64.exe
 
   engine-pin:
     name: Engine submodule

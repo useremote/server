@@ -1,16 +1,16 @@
 // Release checks shared by the dashboard's server and page.
 // No imports and no DOM, so the Node server and the browser can both use it.
 //
-// A release (v1.2.3) has one file, the Remote Server installer. It counts only when it is installable: published, with a tag
-// that is exactly its version, and with a signed record on the repository's `updates` branch (recordPath). The record holds the release
-// manifest's exact text and its Ed25519 and ML-DSA-65 signatures. The manifest names the same product, channel and
-// version and gives the installer's size and SHA-256. The ML-DSA-65 signature is required when its public key is
+// A release (v1.2.3) has one file, the Remote Server installer, whose name is the same in every release. It counts only
+// when it is installable: published, with a tag that is exactly its version, and with one signed record in its notes
+// (recordIn). The record holds the release manifest's exact text and its Ed25519 and ML-DSA-65 signatures. The manifest
+// names the same product, channel and version and gives the installer's size and SHA-256. The ML-DSA-65 signature is required when its public key is
 // configured (update-trust.ts).
 //
 // Two key sets sign releases (keySetFor): the stable set signs stable releases only, from main, and the pre-release set
 // signs Dev releases, from dev. A manifest is accepted only when the key set of its own
 // channel signed it, so a pre-release key can never produce a stable release. A copy with no pre-release keys never
-// accepts Dev releases. See docs/security.md#release-signing.
+// accepts Dev releases. See docs/releases.md#signing-keys.
 // The Remote Server app independently verifies the signed manifest and the downloaded bytes before installation
 // (crates/update).
 //
@@ -26,8 +26,8 @@ export type Channel = (typeof CHANNELS)[number];
 export const PRODUCT = "remote-server";
 
 export const releaseTag = (version: string) => `v${version}`;
-/** The one file of a release. */
-export const installerName = (version: string) => `Server-Setup-${version}-x64.exe`;
+/** The one file of a release. It has the same name in every release, so a link to the newest one always works. */
+export const INSTALLER = "Remote-Server-Setup-x64.exe";
 /** The version a tag names, or null when the tag is anything but "v" and a canonical version. */
 export function versionOfTag(tag: string): string | null {
   const version = tag.slice(1);
@@ -89,11 +89,44 @@ export function stampVersion(base: string, channel: BuildChannel, prerelease?: s
 /** The channel a build follows by default: its own, or stable for a development build. */
 export const defaultChannel = (build: BuildChannel): Channel => (build === "development" ? "stable" : build);
 
-/** Where a release's signed record is, on this branch: written by release.yml before the release is published. */
-export const RECORDS_BRANCH = "updates";
-export const recordPath = (tag: string) => `${tag}.json`;
-/** The record's address. It is read as raw JSON, never from anywhere but the checked repository. */
-export const recordUrl = (repo: string, tag: string) => `https://api.github.com/repos/${repo}/contents/${recordPath(tag)}?ref=${RECORDS_BRANCH}`;
+/** The line of the release notes that holds the signed record (release.yml): standard base64 between these two. */
+export const RECORD_PREFIX = "<!-- remote-release-record:";
+export const RECORD_SUFFIX = " -->";
+/** May appear in release notes only once, in that line. Case doesn't matter. */
+export const RECORD_MARK = "remote-release-record";
+/** The largest record read, in bytes. One with a manifest of one file and both signatures is about 6 KB. */
+export const RECORD_MAX_BYTES = 64 * 1024;
+
+const marks = (text: string) => text.match(new RegExp(RECORD_MARK, "gi"))?.length ?? 0;
+const DAMAGED = "The signed record in the release notes is damaged.";
+
+/**
+ * The signed record's text in a release's notes, before any signature check. There must be exactly one, alone on its
+ * line and in full. Markdown means nothing here: a record in a code block counts like any other. crates/update keeps the
+ * same rules (record_in), and both are tested against protocol/release-notes.json.
+ */
+export function recordIn(notes: string): { record: string } | { error: string } {
+  const found = marks(notes);
+  if (!found) return { error: "The release notes have no signed record." };
+  if (found > 1) return { error: "The release notes have more than one signed record." };
+  const line = notes.split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l)).find((l) => l.startsWith(RECORD_PREFIX) && l.endsWith(RECORD_SUFFIX));
+  if (line === undefined) return { error: DAMAGED };
+  const text = line.slice(RECORD_PREFIX.length, -RECORD_SUFFIX.length);
+  const large = { error: "The signed record in the release notes is too large." };
+  if (text.length > Math.ceil(RECORD_MAX_BYTES / 3) * 4) return large;
+  try {
+    const bytes = atob(text);
+    // atob takes spaces, missing padding and leftover bits. A record has none of them.
+    if (!bytes || btoa(bytes) !== text) return { error: DAMAGED };
+    if (bytes.length > RECORD_MAX_BYTES) return large;
+    return { record: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Uint8Array.from(bytes, (c) => c.charCodeAt(0))) };
+  } catch {
+    return { error: DAMAGED };
+  }
+}
+
+/** Release notes as people see them, without the line of the signed record. */
+export const withoutRecord = (notes: string) => notes.split("\n").filter((line) => !marks(line)).join("\n").trimEnd();
 
 /** A signed record. Both signatures are base64, over SIGNATURE_CONTEXT and `manifest`. */
 export interface ReleaseRecord {
@@ -107,7 +140,7 @@ export const SIGNATURE_CONTEXT = "remote-release-manifest-v1\n";
 /**
  * The public halves of the release signing keys (raw, base64): Ed25519 and ML-DSA-65 for each set. The dashboard trusts
  * these unless its environment names others. The desktop apps embed the same keys from the repository variables at
- * build time. The private halves are only in GitHub's release environments (docs/security.md#release-signing).
+ * build time. The private halves are only in GitHub's release environments (docs/releases.md#signing-keys).
  */
 export const RELEASE_SIGNING_KEYS: readonly string[] = ["LaKuzDyDTnGHkgS5A+DFiHWhbv4dIZh1QMpi8dtYQ3M="];
 export const RELEASE_MLDSA65_KEY = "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";
@@ -136,7 +169,7 @@ export interface ReleaseFile {
 export interface Release {
   version: string;
   name: string;
-  /** The release body from GitHub, in Markdown. */
+  /** The release notes from GitHub, in Markdown, without the signed record. */
   notes: string;
   url: string;
   publishedAt: string;
@@ -278,7 +311,7 @@ export function manifestMismatch(manifest: ReleaseManifest, release: GitHubRelea
   const mismatch = channelMismatch(manifest.channel, manifest.version, release.prerelease);
   if (mismatch) return mismatch;
   const [f] = manifest.files;
-  if (f?.name !== installerName(manifest.version)) return "The manifest names no installer of this app.";
+  if (f?.name !== INSTALLER) return "The manifest names no installer of this app.";
   const [asset, ...others] = release.assets?.filter((a) => a.name === f.name) ?? [];
   if (!asset || others.length) return `The release doesn't have exactly one ${f.name}.`;
   if (asset.size !== f.size) return `${f.name} on GitHub isn't the size the manifest gives.`;
@@ -298,7 +331,7 @@ export function channelMismatch(channel: unknown, version: string, prerelease?: 
   return "";
 }
 
-/** A release that may be installable. Its signed record is still unread. */
+/** A release that may be installable. Its signed record is still unchecked. */
 export interface Candidate {
   release: GitHubRelease;
   version: string;
@@ -327,7 +360,7 @@ export function toRelease(c: Candidate, manifest: ReleaseManifest): Release {
   return {
     version: c.version,
     name: c.release.name?.trim() || c.release.tag_name,
-    notes: c.release.body ?? "",
+    notes: withoutRecord(c.release.body ?? ""),
     url: c.release.html_url,
     publishedAt: c.release.published_at ?? "",
     verified: true,

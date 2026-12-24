@@ -55,6 +55,7 @@ struct GitHubRelease {
     html_url: String,
     #[serde(default)]
     prerelease: bool,
+    body: Option<String>,
 }
 
 /// fake-reqwest makes no connections, so this trusts nothing.
@@ -86,7 +87,6 @@ fn signed_release_fixtures() {
 
     let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
     let asset_api = format!("https://api.github.com/repos/{}/releases/assets/", f.repo);
-    let records = format!("https://api.github.com/repos/{}/contents/", f.repo);
     let mut failures: Vec<String> = Vec::new();
     for case in &f.cases {
         let release: GitHubRelease = serde_json::from_value(case.release.clone()).unwrap();
@@ -96,27 +96,14 @@ fn signed_release_fixtures() {
             stable: Some(KeySet { ed: &f.public_key, ml: (!case.legacy).then_some(f.ml_public_key.as_str()) }),
             prerelease: (!case.no_prerelease).then_some(KeySet { ed: &f.prerelease_public_key, ml: (!case.legacy).then_some(f.prerelease_ml_public_key.as_str()) }),
         };
-        let verified = rt.block_on(async {
-            let release = Release { tag_name: &release.tag_name, html_url: &release.html_url, prerelease: release.prerelease, assets: &release.assets };
-            verify(&SERVER, client_config(), &f.repo, &release, &case.version, &trust, Some(&f.token)).await
-        });
+        let listed = Release { tag_name: &release.tag_name, html_url: &release.html_url, prerelease: release.prerelease, body: release.body.as_deref(), assets: &release.assets };
+        let verified = verify(&SERVER, client_config(), &f.repo, &listed, &case.version, &trust);
         let outcome = match &verified { Ok(_) => "ok".to_owned(), Err(e) => e.clone() };
         let mut line = format!("{:<34} verify={outcome}", case.name);
         if outcome != case.verify { fail(&mut failures, &case.name, format!("verify gave {outcome:?}, expected {:?}", case.verify)); }
         let accepts = |r: &reqwest::Recorded, kind: &str| r.headers.iter().any(|(k, v)| k == "Accept" && v == kind);
-        let check_requests = |stage: &str, failures: &mut Vec<String>| {
-            // The log keeps verify's one request, for the record, before the download's.
-            for r in reqwest::fake::requests().into_iter().skip(usize::from(stage != "verify")) {
-                if !r.https_only || r.user_agent.as_deref() != Some("Remote-server") || r.bearer.as_deref() != Some(f.token.as_str())
-                    || !match stage {
-                        "verify" => r.url == format!("{records}{}.json?ref=updates", release.tag_name) && accepts(&r, "application/vnd.github.raw+json"),
-                        _ => r.url.starts_with(&asset_api) && accepts(&r, "application/octet-stream"),
-                    } {
-                    failures.push(format!("{}: {stage} made an unexpected request {r:?}", case.name));
-                }
-            }
-        };
-        check_requests("verify", &mut failures);
+        // Everything verify needs is in the release GitHub listed.
+        if !reqwest::fake::requests().is_empty() { fail(&mut failures, &case.name, "verify made a request".into()); }
         if let Ok(installer) = verified {
             if Some(installer.protocol) != case.protocol { fail(&mut failures, &case.name, format!("protocol {} expected {:?}", installer.protocol, case.protocol)); }
             if installer.version != case.version || !installer.page.ends_with(&format!("/releases/tag/{}", release.tag_name)) {
@@ -125,7 +112,12 @@ fn signed_release_fixtures() {
             if let Some(d) = &case.download {
                 let before = staged(&temp);
                 let result = rt.block_on(installer.download(Some(&f.token)));
-                check_requests("download", &mut failures);
+                for r in reqwest::fake::requests() {
+                    if !r.https_only || r.user_agent.as_deref() != Some("Remote-server") || r.bearer.as_deref() != Some(f.token.as_str())
+                        || !r.url.starts_with(&asset_api) || !accepts(&r, "application/octet-stream") {
+                        fail(&mut failures, &case.name, format!("download made an unexpected request {r:?}"));
+                    }
+                }
                 let got = match result {
                     Ok((dir, file)) => {
                         let name = dir.path().file_name().unwrap().to_string_lossy().into_owned();

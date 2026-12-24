@@ -13,14 +13,14 @@
 // node app/scripts/bundle.mjs --installer  stage, build the app, then pack the NSIS installer with Tauri's bundler
 //
 // The app and the installer carry the version and channel the dashboard page was built with (dist/build-info.json, from
-// `npm run build -w dashboard -- --channel-stamp ...`). The installer is Server-Setup-<version>-x64.exe.
+// `npm run build -w dashboard -- --channel-stamp ...`). The installer is Remote-Server-Setup-x64.exe for every version.
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, relative, sep } from "node:path";
 import { stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
-import { installerName } from "../../packages/shared/releases.ts";
+import { INSTALLER } from "../../packages/shared/releases.ts";
 
 export const NODE = {
   version: "26.15.1",
@@ -362,9 +362,9 @@ async function main() {
   const tauri = join(root, "node_modules", "@tauri-apps", "cli", "tauri.js");
   const build = spawnSync(process.execPath, [tauri, "bundle", "--bundles", "nsis", "--config", "tauri.installer.conf.json", "--config", stamp, "--ci"], { cwd: desktop, stdio: "inherit" });
   if (build.status !== 0) throw new Error("The installer didn't build.");
-  // Releases and the updater use a name without spaces (crates/update).
+  // Releases and the updater use a name without spaces or a version (crates/update).
   const dir = join(desktop, "target", "release", "bundle", "nsis");
-  const setup = join(dir, installerName(version));
+  const setup = join(dir, INSTALLER);
   renameSync(join(dir, `${productName}_${version}_x64-setup.exe`), setup);
   console.log(`Built ${setup} (${channel}).`);
 }

@@ -1,17 +1,17 @@
 // Release checks without the network: signed manifests, installable-only filtering and fail-closed paths.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, generateKeyPairSync } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { acceptsChannel, channelForBranch, channelMismatch, channelOfVersion, compareVersions, installableCandidates, installerName, isCanonicalVersion, isReleaseAsset, parseManifest, parseVersion, recordUrl, releaseTag, stampVersion, versionOfTag, type Channel, type GitHubAsset, type GitHubRelease, type ReleaseRecord, type ReleaseCheck } from "@remote/shared/releases";
+import { INSTALLER, PRODUCT, RECORD_MARK, RECORD_MAX_BYTES, RECORD_PREFIX, RECORD_SUFFIX, acceptsChannel, channelForBranch, channelMismatch, channelOfVersion, compareVersions, installableCandidates, isCanonicalVersion, isReleaseAsset, parseManifest, parseNotes, parseVersion, recordIn, releaseTag, stampVersion, versionOfTag, withoutRecord, type Channel, type GitHubAsset, type GitHubRelease, type ReleaseRecord, type ReleaseCheck } from "@remote/shared/releases";
 import { DASHBOARD_INSTALL, DEVELOPMENT_BUILD, NO_KEY, buildCheck, checkForUpdates, resetUpdateChecks, runCheck } from "./update.ts";
 import { trustWarnings, trustedKeys, verifyManifest, type ReleasePins } from "./update-trust.ts";
 import { releasePins } from "./config.ts";
-import { buildManifest, releaseVersion, signManifest } from "../../.github/release-manifest.mjs";
+import { buildManifest, signManifest } from "../../.github/release-manifest.mjs";
 
 const repo = "useremote/server";
 const { privateKey } = generateKeyPairSync("ed25519");
@@ -32,14 +32,18 @@ let nextId = 1;
 const asset = (name: string, data: Buffer, digest?: string): GitHubAsset =>
   ({ name, size: data.length, url: `https://api.github.com/repos/${repo}/releases/assets/${nextId++}`, digest: digest ?? `sha256:${sha256(data)}` });
 
-/** A GitHub release and the signed record the `updates` branch has for it. */
-type TestRelease = GitHubRelease & { record: string };
+/** The line of the release notes that holds a record, as release.yml writes it. */
+const recordLine = (record: string | Buffer) => RECORD_PREFIX + Buffer.from(record).toString("base64") + RECORD_SUFFIX;
+
+/** A GitHub release with the text of the signed record its notes hold. */
+type TestRelease = GitHubRelease & { body: string; record: string };
+const withRecord = (r: TestRelease, record: string): TestRelease => ({ ...r, record, body: r.body.replace(recordLine(r.record), recordLine(record)) });
 
 /** A release as the workflow would publish it, signed with `key`, with optional damage applied. */
 function release(version: string, opts: { dual?: boolean; key?: string; mlKey?: string; tag?: string; channel?: string; prerelease?: boolean; digest?: string; noSig?: boolean } = {}): TestRelease {
   // By default each release is signed by its own channel's key set, as release.yml does.
   const pre = (channelOfVersion(version) ?? "stable") !== "stable";
-  const name = installerName(version);
+  const name = INSTALLER;
   const installer = Buffer.from(`installer ${version}`);
   const dir = mkdtempSync(join(tmpdir(), "remote-release-"));
   try {
@@ -52,13 +56,12 @@ function release(version: string, opts: { dual?: boolean; key?: string; mlKey?: 
       ...(opts.dual && { mldsa65: signManifest(bytes, opts.mlKey ?? (pre ? preMlPem : mlPem), "ml-dsa-65").signature }),
     };
     const tag = opts.tag ?? releaseTag(version);
-    return { tag_name: tag, name: `v${version}`, body: `Notes for ${version}`, html_url: `https://github.com/${repo}/releases/tag/${tag}`, published_at: "2026-12-01T00:00:00Z", draft: false, prerelease: !!opts.prerelease, assets: [asset(name, installer, opts.digest)], record: JSON.stringify(record) };
+    const text = JSON.stringify(record, null, 2) + "\n";
+    return { tag_name: tag, name: `v${version}`, body: `Notes for ${version}\n\n- One change\n\n${recordLine(text)}\n`, html_url: `https://github.com/${repo}/releases/tag/${tag}`, published_at: "2026-12-01T00:00:00Z", draft: false, prerelease: !!opts.prerelease, assets: [asset(name, installer, opts.digest)], record: text };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
-
-const reader = (list: TestRelease[]) => async (tag: string) => list.find((r) => r.tag_name === tag)?.record ?? "";
 
 const publicKey = () => signManifest(Buffer.from("x"), pem).publicKey;
 const prePublicKey = () => signManifest(Buffer.from("x"), prePem).publicKey;
@@ -70,7 +73,6 @@ test("strict tags: only v and a plain version count", () => {
   assert.equal(versionOfTag("v1.2.3"), "1.2.3");
   assert.equal(versionOfTag("v1.2.3-dev.1"), "1.2.3-dev.1");
   for (const t of ["server-v1.2.3", "connect-v1.2.3", "V1.2.3", "vv1.2.3", "1.2.3", "v1.2", "v1.2.3 ", " v1.2.3", "v1.2.3+x", "v01.2.3", "v", "", "nightly"]) assert.equal(versionOfTag(t), null, t);
-  assert.equal(recordUrl(repo, "v1.2.3"), `https://api.github.com/repos/${repo}/contents/v1.2.3.json?ref=updates`);
 });
 
 // Review I-3: the same canonical grammar as canonical_version in crates/update/src/channel.rs.
@@ -99,12 +101,12 @@ test("each channel verifies only against its own key set", async () => {
     release("2.2.0-dev.2", { dual: true, prerelease: true, key: pem, mlKey: mlPem }),
   ];
   const pins = trust({ ml: mlPin, preMl: preMlPin });
-  const versions = async (p: ReleasePins, channel: Channel = "dev") => (await buildCheck("1.0.0", list, p, reader(list), channel)).releases.map((r) => r.version);
+  const versions = async (p: ReleasePins, channel: Channel = "dev") => buildCheck("1.0.0", list, p, channel).releases.map((r) => r.version);
   // At most five candidates are read per check, so stable and pre-release are checked apart.
   assert.deepEqual(await versions(pins, "stable"), ["2.0.0"], "a stable manifest signed by pre-release keys is refused");
   assert.deepEqual(await versions(pins), ["2.2.0-dev.1", "2.1.0-dev.1"], "Dev manifests signed by stable keys are refused");
   // A copy with no pre-release keys simply never lists Dev releases.
-  const stableOnly = await buildCheck("1.0.0", list, trust({ ml: mlPin, noPre: true }), reader(list), "dev");
+  const stableOnly = buildCheck("1.0.0", list, trust({ ml: mlPin, noPre: true }), "dev");
   assert.deepEqual(stableOnly.releases.map((r) => r.version), ["2.0.0"]);
   assert.equal(stableOnly.blocked, DASHBOARD_INSTALL);
   // Without stable keys, stable releases aren't listed either.
@@ -175,7 +177,7 @@ test("installable-only: drafts, pre-releases, odd tags and older versions are le
 
 test("without a trusted key, no release is offered", async () => {
   const list = [release("0.2.0")];
-  const check = await buildCheck("0.1.0", list, { stable: { ed: [] }, prerelease: { ed: [] } }, reader(list));
+  const check = buildCheck("0.1.0", list, { stable: { ed: [] }, prerelease: { ed: [] } });
   assert.equal(check.blocked, NO_KEY);
   assert.equal(check.channel, "stable");
   assert.ok(check.checkedAt);
@@ -189,11 +191,11 @@ test("with a trusted key, only releases whose signature, tag, channel and checks
     release("0.4.0", { channel: "dev" }),
     release("0.5.0", { digest: `sha256:${"0".repeat(64)}` }),
   ];
-  const check = await buildCheck("0.1.0", list, trust(), reader(list));
+  const check = buildCheck("0.1.0", list, trust());
   assert.deepEqual(check.releases.map((r) => r.version), ["0.2.0"]);
   const [r] = check.releases;
   assert.equal(r!.verified, true);
-  assert.equal(r!.installer?.name, installerName("0.2.0"));
+  assert.equal(r!.installer?.name, INSTALLER);
   assert.equal(r!.installer?.sha256, sha256(Buffer.from("installer 0.2.0")));
   // The dashboard never installs itself.
   assert.equal(check.blocked, DASHBOARD_INSTALL);
@@ -202,13 +204,13 @@ test("with a trusted key, only releases whose signature, tag, channel and checks
 test("a manifest moved to another tag is rejected", async () => {
   const moved = release("0.9.0");
   const list = [{ ...moved, tag_name: "v0.8.0", html_url: `https://github.com/${repo}/releases/tag/v0.8.0` }];
-  const check = await buildCheck("0.1.0", list, trust(), reader(list));
+  const check = buildCheck("0.1.0", list, trust());
   assert.deepEqual(check.releases, []);
 });
 
 test("a pinned ML-DSA key requires both signatures regardless of release metadata", async () => {
   const check = async (list: TestRelease[], pin = mlPin) =>
-    (await buildCheck("0.1.0", list, trust({ ml: pin || undefined }), reader(list), "stable", "stable")).releases.map((r) => r.version);
+    (buildCheck("0.1.0", list, trust({ ml: pin || undefined }), "stable", "stable")).releases.map((r) => r.version);
   const both = release("1.0.0", { dual: true });
   const edOnly = release("1.0.1");
   assert.deepEqual(await check([both, edOnly, release("1.0.2", { dual: true, noSig: true }), release("1.0.3", { dual: true, key: other })]), ["1.0.0"]);
@@ -216,7 +218,7 @@ test("a pinned ML-DSA key requires both signatures regardless of release metadat
   assert.deepEqual(await check([both], generateKeyPairSync("ml-dsa-65").publicKey.export({ format: "raw-public" }).toString("base64")), []);
   assert.throws(() => trustedKeys([publicKey()], "invalid"));
   // A record that isn't JSON, or whose fields have other types, is refused like a bad signature.
-  for (const record of ["", "[]", "null", "{}", JSON.stringify({ ...JSON.parse(both.record), mldsa65: 1 })]) assert.deepEqual(await check([{ ...both, record }]), [], record);
+  for (const record of ["", "[]", "null", "{}", JSON.stringify({ ...JSON.parse(both.record), mldsa65: 1 })]) assert.deepEqual(await check([withRecord(both, record)]), [], record);
   // So is a release that has the installer twice.
   assert.deepEqual(await check([{ ...both, assets: [...both.assets!, ...both.assets!] }]), []);
 });
@@ -276,7 +278,7 @@ test("the build job says the sign job will sign only when the public key lets th
     return { out, bytes: readFileSync(join(dir, "manifest.json")), signed: existsSync(join(dir, "record.json")) };
   };
   try {
-    writeFileSync(join(dir, installerName(releaseVersion())), "installer");
+    writeFileSync(join(dir, INSTALLER), "installer");
     const key = publicKey();
     const build = run({ REMOTE_RELEASE_SIGN_LATER: "1", REMOTE_RELEASE_PUBLIC_KEY: key, REMOTE_RELEASE_MLDSA65_PUBLIC_KEY: mlPin });
     assert.match(build.out, /The sign job signs this same manifest\./);
@@ -295,10 +297,152 @@ test("the build job says the sign job will sign only when the public key lets th
   }
 });
 
-test("the README's download is the version the app is at", () => {
-  const readme = readFileSync(new URL("../../README.md", import.meta.url), "utf8");
-  const version = releaseVersion();
-  assert.ok(readme.includes(`https://github.com/${repo}/releases/download/${releaseTag(version)}/${installerName(version)}`), `README.md links ${version}`);
+test("the README and Add device download the newest installer, and no fixed version", () => {
+  const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  const downloads = (text: string, name: string) => text.match(new RegExp(`https://github\\.com/useremote/${name}/releases/[^"')\\s]*download[^"')\\s]*`, "g")) ?? [];
+  const { releases } = JSON.parse(read("protocol/protocol.json"));
+  const own = downloads(read("README.md"), "server");
+  assert.ok(own.length, "the README has a download link");
+  for (const link of own) assert.equal(link, `https://github.com/${repo}/releases/latest/download/${INSTALLER}`);
+  assert.deepEqual(downloads(read("dashboard/src/components/pairing-setup.tsx"), "connect"), [`https://github.com/useremote/connect/releases/latest/download/${releases.products.connect.installer}`]);
+});
+
+// ---------- the signed record in the release notes ----------
+
+test("release notes hold exactly one record, by the rules crates/update keeps too", () => {
+  const cases = JSON.parse(readFileSync(new URL("../../protocol/release-notes.json", import.meta.url), "utf8")) as { name: string; notes: string; record?: string; error?: string }[];
+  assert.ok(cases.length > 20);
+  for (const { name, notes, ...expected } of cases) {
+    assert.deepEqual(recordIn(notes), expected, name);
+    assert.ok(!withoutRecord(notes).toLowerCase().includes(RECORD_MARK), `${name}: never shown`);
+  }
+  // The limit is on the record itself, to the byte.
+  const line = (size: number) => `Notes\n\n${recordLine("a".repeat(size))}\n`;
+  assert.deepEqual(recordIn(line(RECORD_MAX_BYTES)), { record: "a".repeat(RECORD_MAX_BYTES) });
+  for (const size of [RECORD_MAX_BYTES + 1, RECORD_MAX_BYTES + 2, RECORD_MAX_BYTES + 3, RECORD_MAX_BYTES * 2]) assert.deepEqual(recordIn(line(size)), { error: "The signed record in the release notes is too large." }, String(size));
+  assert.deepEqual(recordIn(recordLine(Buffer.from([0x7b, 0xff, 0x7d]))), { error: "The signed record in the release notes is damaged." }, "not UTF-8");
+});
+
+test("a release counts only with its own record, whole and once", () => {
+  const good = release("1.0.0", { dual: true });
+  const listed = (r: TestRelease | GitHubRelease, channel: Channel = "stable") => buildCheck("0.1.0", [r], trust({ ml: mlPin, preMl: preMlPin }), channel).releases;
+  const body = (change: (s: string) => string): TestRelease => ({ ...good, body: change(good.body) });
+  const newer = release("2.0.0", { dual: true });
+  const dev = release("1.0.0-dev.3", { dual: true, prerelease: true });
+  const line = recordLine(good.record);
+  for (const [what, r] of Object.entries({
+    "as published": good,
+    "CRLF line breaks": body((s) => s.replaceAll("\n", "\r\n")),
+    "text after it": body((s) => s + "\nMore.\n"),
+    "in a code block": body((s) => s.replace(line, "```\n" + line + "\n```")),
+  })) {
+    const [found] = listed(r);
+    assert.equal(found?.version, "1.0.0", what);
+    assert.ok(!found!.notes.includes(RECORD_MARK) && !found!.notes.includes("<!--"), `${what}: the notes don't show it`);
+    assert.ok(found!.notes.replaceAll("\r", "").startsWith("Notes for 1.0.0\n\n- One change"), what);
+  }
+  assert.equal(listed(good)[0]!.notes, "Notes for 1.0.0\n\n- One change");
+  assert.deepEqual(parseNotes(listed(good)[0]!.notes).map((b) => b.kind), ["paragraph", "list"]);
+  const other = JSON.parse(good.record) as ReleaseRecord;
+  const signedAs = (change: object) => {
+    const bytes = Buffer.from(JSON.stringify({ ...JSON.parse(other.manifest), ...change }));
+    return JSON.stringify({ manifest: bytes.toString(), ed25519: signManifest(bytes, pem).signature, mldsa65: signManifest(bytes, mlPem, "ml-dsa-65").signature });
+  };
+  assert.equal(listed(withRecord(good, signedAs({})))[0]?.version, "1.0.0", "signed again unchanged");
+  for (const [what, r] of Object.entries({
+    "no notes": { ...good, body: null },
+    "empty notes": body(() => ""),
+    "no record": body((s) => s.replace(line, "")),
+    "the same record twice": body((s) => s + line),
+    "another version's record too": body((s) => recordLine(newer.record) + "\n" + s),
+    "a second one in a code block": body((s) => "```\n" + recordLine("{}") + "\n```\n" + s),
+    "another version's record": withRecord(good, newer.record),
+    "another channel's record": withRecord(good, dev.record),
+    "another product's record": withRecord(good, signedAs({ product: "remote" })),
+    "another product's file": withRecord(good, signedAs({ files: [{ ...JSON.parse(other.manifest).files[0], name: "Remote-Connect-Setup-x64.exe" }] })),
+    "cut off": body((s) => s.slice(0, -100)),
+    "cut off inside, comment closed": withRecord(good, good.record.slice(0, 3000)),
+    "too large": withRecord(good, JSON.stringify({ ...other, padding: "x".repeat(RECORD_MAX_BYTES) })),
+    "a versioned file name": { ...good, assets: [{ ...good.assets![0]!, name: "Remote-Server-Setup-1.0.0-x64.exe" }] },
+  })) assert.deepEqual(listed(r), [], what);
+  assert.equal(listed(dev, "dev")[0]?.version, "1.0.0-dev.3");
+  assert.deepEqual(listed(withRecord(dev, good.record), "dev"), [], "a Dev release with a stable record");
+});
+
+// The draft job's own script from release.yml, with a stand-in for GitHub's command line (gh). CI's runners have jq.
+const bash = process.platform === "win32" ? "C:\\Program Files\\Git\\bin\\bash.exe" : "bash";
+const canDraft = spawnSync(bash, ["-c", "jq --version"]).status === 0;
+test("the draft job leaves a draft only when its notes hold exactly the signed record", { skip: !canDraft && !process.env.CI && "needs bash and jq" }, () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  assert.doesNotMatch(workflow, /branch=updates|ref=updates|`updates`/);
+  const job = workflow.split("- name: Create the draft release with its signed record\n")[1]!;
+  const script = job.slice(job.indexOf("        run: |\n") + "        run: |\n".length).replace(/^ {10}/gm, "");
+  const gh = `#!/usr/bin/env bash
+echo "$*" >> calls.txt
+case "$2" in
+  view) if [ "$4" != --json ]; then exit 1; fi; cat view.json ;;
+  create)
+    while [ $# -gt 0 ]; do if [ "$1" = --notes-file ]; then notes="$2"; fi; shift; done
+    eval "$EDIT" < "$notes" | jq -Rs --argjson draft "$DRAFT" '{isDraft: $draft, body: .}' > view.json ;;
+  delete) echo deleted ;;
+esac
+`;
+  const dir = mkdtempSync(join(tmpdir(), "remote-draft-"));
+  let n = 0;
+  /** Runs the job for a release. `EDIT` changes the notes on their way to GitHub. */
+  const draft = ({ version = "1.2.3", channel = "stable", product = PRODUCT as string, installer = "installer", padding = "", EDIT = "cat", DRAFT = "true", CHANNEL = "" } = {}) => {
+    const cwd = join(dir, String(n++));
+    mkdirSync(join(cwd, "out"), { recursive: true });
+    mkdirSync(join(cwd, "bin"));
+    writeFileSync(join(cwd, "bin", "gh"), gh, { mode: 0o755 });
+    writeFileSync(join(cwd, "out", INSTALLER), installer);
+    const manifest = JSON.stringify({ product, channel, version, files: [{ name: INSTALLER, sha256: sha256(Buffer.from("installer")) }] });
+    const record = JSON.stringify({ manifest, ed25519: "a", mldsa65: "b", padding }, null, 2) + "\n";
+    writeFileSync(join(cwd, "out", "record.json"), record);
+    writeFileSync(join(cwd, "draft.sh"), `export PATH="$PWD/bin:$PATH"\n${script}`);
+    const r = spawnSync(bash, ["draft.sh"], { cwd, encoding: "utf8", env: { ...process.env, EDIT, DRAFT, CHANNEL: CHANNEL || channel, SHA: "c".repeat(40) } });
+    const calls = existsSync(join(cwd, "calls.txt")) ? readFileSync(join(cwd, "calls.txt"), "utf8") : "";
+    const body = existsSync(join(cwd, "view.json")) ? (JSON.parse(readFileSync(join(cwd, "view.json"), "utf8")) as { body: string }).body : "";
+    return { status: r.status, out: r.stdout + r.stderr, created: /^release create /m.test(calls), deleted: /^release delete /m.test(calls), calls, body, record };
+  };
+  try {
+    const good = draft();
+    assert.equal(good.status, 0, good.out);
+    assert.match(good.calls, /^release create v1\.2\.3 --draft --target c{40} --title v1\.2\.3 --notes-file notes\.md out\/Remote-Server-Setup-x64\.exe$/m);
+    assert.ok(!good.deleted);
+    assert.deepEqual(recordIn(good.body), { record: good.record }, "the update checks read back the record that sign made");
+    assert.equal(good.body.trimEnd().split("\n").at(-1), recordLine(good.record));
+    assert.deepEqual(parseNotes(withoutRecord(good.body)).map((b) => (b.kind === "list" ? b.items.length : b.kind)), ["paragraph", "heading", 12]);
+    assert.match(draft({ version: "1.2.3-dev.4", channel: "dev" }).calls, /^release create v1\.2\.3-dev\.4 --draft --prerelease /m);
+    assert.equal(draft({ EDIT: "sed 's/$/\\r/'" }).status, 0, "GitHub may return CRLF line breaks");
+
+    for (const [what, options] of Object.entries({
+      "no record": { EDIT: "grep -v remote-release-record" },
+      "two records": { EDIT: "sed 'p'" },
+      "a cut off record": { EDIT: "sed 's/.. -->$//'" },
+      "another record": { EDIT: "sed 's/record:..../record:AAAA/'" },
+      "an indented record": { EDIT: "sed 's/^<!--/ <!--/'" },
+      "empty notes": { EDIT: "head -c 0" },
+      "a published release": { DRAFT: "false" },
+    })) {
+      const r = draft(options);
+      assert.equal(r.status, 1, `${what}: ${r.out}`);
+      assert.ok(r.created && r.deleted, `${what}: the draft is deleted`);
+    }
+    for (const [what, options] of Object.entries({
+      "the other app": { product: "remote" },
+      "another channel": { channel: "dev", version: "1.2.3-dev.4", CHANNEL: "stable" },
+      "a stable release with a Dev version": { version: "1.2.3-dev.4" },
+      "another installer": { installer: "other" },
+      "a record larger than apps read": { padding: "x".repeat(RECORD_MAX_BYTES) },
+    })) {
+      const r = draft(options);
+      assert.notEqual(r.status, 0, what);
+      assert.ok(!r.created, `${what}: nothing is created`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // ---------- release channels ----------
@@ -342,23 +486,23 @@ test("a signed manifest whose channel disagrees with its version suffix is refus
   const relabelled = release("0.2.0-dev.1", { prerelease: true, channel: "stable" });
   const good = release("0.2.0-dev.2", { prerelease: true });
   const list = [relabelled, good];
-  const check = await buildCheck("0.1.0", list, trust(), reader(list), "dev");
+  const check = buildCheck("0.1.0", list, trust(), "dev");
   assert.deepEqual(check.releases.map((r) => [r.version, r.channel]), [["0.2.0-dev.2", "dev"]]);
   assert.equal(check.channel, "dev");
 });
 
 test("switching to a more stable channel never offers an older release", async () => {
   const list = [release("1.0.0"), release("1.0.1"), release("1.1.0-dev.3", { prerelease: true })];
-  const onDev = await buildCheck("1.1.0-dev.3", list, trust(), reader(list), "stable", "dev");
+  const onDev = buildCheck("1.1.0-dev.3", list, trust(), "stable", "dev");
   assert.deepEqual(onDev.releases, [], "the dev build stays until stable is newer");
   const newer = [...list, release("1.1.0")];
-  const later = await buildCheck("1.1.0-dev.3", newer, trust(), reader(newer), "stable", "dev");
+  const later = buildCheck("1.1.0-dev.3", newer, trust(), "stable", "dev");
   assert.deepEqual(later.releases.map((r) => r.version), ["1.1.0"]);
 });
 
 test("a development build is never offered updates", async () => {
   const list = [release("9.0.0")];
-  const check = await buildCheck("0.1.0", list, trust(), reader(list), "dev", "development");
+  const check = buildCheck("0.1.0", list, trust(), "dev", "development");
   assert.deepEqual(check.releases, []);
   assert.equal(check.blocked, DEVELOPMENT_BUILD);
   assert.equal(check.buildChannel, "development");

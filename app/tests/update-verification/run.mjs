@@ -71,8 +71,11 @@ const log = (s) => { console.log(s); evidence.push(s); };
 try {
   const engine = execFileSync("git", ["rev-parse", "HEAD:engine"], { cwd: repoRoot, encoding: "utf8" }).trim();
 
-  const { installableCandidates, installerName, recordUrl, releaseTag } = await import(pathToFileURL(join(repoRoot, "packages/shared/releases.ts")).href);
+  const { INSTALLER, RECORD_PREFIX, RECORD_SUFFIX, installableCandidates, releaseTag } = await import(pathToFileURL(join(repoRoot, "packages/shared/releases.ts")).href);
   const { VERSION_FILES, releaseVersion } = await import(pathToFileURL(join(repoRoot, ".github/release-manifest.mjs")).href);
+
+  /** The line of the release notes that holds a record, as release.yml writes it. */
+  const recordLine = (record) => RECORD_PREFIX + record.toString("base64") + RECORD_SUFFIX;
 
   /** A throwaway copy of the files the release CLI reads, at `version`, committed with `engine` as the submodule pin. */
   function releaseRepo(version, { protocol = 1, cargoVersion = version } = {}) {
@@ -109,7 +112,7 @@ try {
     // Inert bytes with an MZ prefix, never executed. Big enough to arrive in several chunks.
     const installer = Buffer.alloc(size, 0x5a);
     installer.write(`MZ fake ${version} installer for update tests, never executed\n`);
-    writeFileSync(join(out, installerName(version)), installer);
+    writeFileSync(join(out, INSTALLER), installer);
     return out;
   }
   const signed = (repo, out) => cli(repo, out, { GITHUB_REF: "refs/heads/main", ...signingEnv });
@@ -188,10 +191,11 @@ try {
   log(`cli: refuses a signing key that isn't the bundled public key of its channel's set, and versions that disagree; feature-branch builds stay unsigned; dev builds carry their number`);
 
   // ---------- releases as GitHub lists them ----------
-  /** A GitHub release and its signed record, built from a CLI output folder, with damage applied by `edit`. */
+  /** A GitHub release with its signed record, built from a CLI output folder, with damage applied by `edit`. `a.record` is
+   *  what goes into the notes, and `a.notes` changes them after that. */
   function release(name, out, version, expect, edit = () => {}) {
-    const data = read(out, installerName(version));
-    const exe = { name: installerName(version), size: data.length, url: `https://api.github.com/repos/${REPO}/releases/assets/${nextId++}`, digest: `sha256:${sha256(data)}`, data };
+    const data = read(out, INSTALLER);
+    const exe = { name: INSTALLER, size: data.length, url: `https://api.github.com/repos/${REPO}/releases/assets/${nextId++}`, digest: `sha256:${sha256(data)}`, data };
     const tag = releaseTag(version);
     const rel = { tag_name: tag, name: `Remote ${version}`, body: "fixture", html_url: `https://github.com/${REPO}/releases/tag/${tag}`, published_at: "2026-12-01T00:00:00Z", draft: false, prerelease: version.includes("-") };
     const bytes = read(out, "manifest.json");
@@ -199,14 +203,15 @@ try {
     edit(a);
     const serve = Object.fromEntries(a.assets.map((x) => [x.url, (x.serve ?? x.data).toString("base64")]));
     const record = Buffer.isBuffer(a.record) ? a.record : a.record && Buffer.from(JSON.stringify(a.record, null, 2) + "\n");
-    if (record) serve[recordUrl(REPO, a.rel.tag_name)] = record.toString("base64");
+    if (record) a.rel.body += `\n\n${recordLine(record)}\n`;
+    if (a.notes) a.rel.body = a.notes(a.rel.body);
     cases.push({ name, version: edit.version ?? version, release: { ...a.rel, assets: a.assets.map(({ name, size, url, digest }) => ({ name, size, url, digest })) }, serve, ...expect });
   }
   const resign = (a, bytes = a.bytes, key = trusted, mlKey = ml) => { a.record = { manifest: bytes.toString("utf8"), ed25519: signWith(bytes, key), mldsa65: signWith(bytes, mlKey) }; };
   const json = (m) => Buffer.from(JSON.stringify(m, null, 2) + "\n");
   /** Changes the manifest and signs it again with the trusted keys. */
   const remake = (change) => (a) => { const m = JSON.parse(a.bytes); change(m, a); resign(a, json(m)); };
-  const okDownload = (out, version) => ({ download: { expect: "ok", sha256: sha256(read(out, installerName(version))) } });
+  const okDownload = (out) => ({ download: { expect: "ok", sha256: sha256(read(out, INSTALLER)) } });
 
   // dashboard: what dashboard/server/update.ts verifyCandidate should decide.
   const ok = { verify: "ok", protocol: 1, dashboard: "ok" };
@@ -214,28 +219,43 @@ try {
   const untrusted = refused("Untrusted release.");
   const invalidAsset = refused("Invalid release asset.");
   const mismatch = refused("Release metadata mismatch.");
-  release("upgrade 0.1.0 -> 0.1.1", out011, "0.1.1", { ...ok, ...okDownload(out011, "0.1.1") });
-  release("upgrade 0.1.0 -> 0.2.0 (protocol 2)", out020, "0.2.0", { ...ok, protocol: 2, ...okDownload(out020, "0.2.0") });
-  release(`this checkout ${hereManifest.version}`, outHere, hereManifest.version, { ...ok, protocol: hereManifest.protocol, ...okDownload(outHere, hereManifest.version) });
-  release("development build, unsigned", outDevelopment, "0.1.1", untrusted);
+  release("upgrade 0.1.0 -> 0.1.1", out011, "0.1.1", { ...ok, ...okDownload(out011) });
+  release("upgrade 0.1.0 -> 0.2.0 (protocol 2)", out020, "0.2.0", { ...ok, protocol: 2, ...okDownload(out020) });
+  release(`this checkout ${hereManifest.version}`, outHere, hereManifest.version, { ...ok, protocol: hereManifest.protocol, ...okDownload(outHere) });
+  const damaged = refused("The signed record in the release notes is damaged.");
+  release("development build, unsigned", outDevelopment, "0.1.1", damaged);
   release("development build, signed anyway", outDevelopment, "0.1.1", untrusted, (a) => resign(a));
   const legacy = { ...ok, legacy: true };
   const stripML = (a) => { delete a.record.mldsa65; };
   release("Ed-only client, both signatures", out011, "0.1.1", legacy);
   release("Ed-only client, Ed-only release", out011, "0.1.1", legacy, stripML);
   release("dual client, Ed-only release", out011, "0.1.1", untrusted, stripML);
-  release("record not served (404)", out011, "0.1.1", refused("Release asset unavailable."), (a) => { a.record = null; });
-  release("record isn't JSON", out011, "0.1.1", untrusted, (a) => { a.record = Buffer.from("<html>"); });
-  release("record too large", out011, "0.1.1", refused("Release asset too large."), (a) => { a.record.padding = "x".repeat(64 * 1024); });
+  const noRecord = refused("The release notes have no signed record.");
+  const twoRecords = refused("The release notes have more than one signed record.");
+  release("notes without a record", out011, "0.1.1", noRecord, (a) => { a.record = null; });
+  release("no notes", out011, "0.1.1", noRecord, (a) => { a.notes = () => null; });
+  release("notes with CRLF", out011, "0.1.1", ok, (a) => { a.notes = (s) => s.replaceAll("\n", "\r\n"); });
+  release("notes after the record", out011, "0.1.1", ok, (a) => { a.notes = (s) => s + "More.\n"; });
+  release("the only record in a code block", out011, "0.1.1", ok, (a) => { a.notes = (s) => s.replace("<!--", "```\n<!--") + "```\n"; });
+  release("the same record twice", out011, "0.1.1", twoRecords, (a) => { a.notes = (s) => s + recordLine(read(out011, "record.json")); });
+  release("another release's record before it", out011, "0.1.1", twoRecords, (a) => { a.notes = (s) => recordLine(read(out020, "record.json")) + "\n" + s; });
+  release("another record in a code block", out011, "0.1.1", twoRecords, (a) => { a.notes = (s) => "```\n" + recordLine(Buffer.from("{}")) + "\n```\n" + s; });
+  release("notes cut off in the record", out011, "0.1.1", damaged, (a) => { a.notes = (s) => s.slice(0, -100); });
+  release("record cut off, comment closed", out011, "0.1.1", damaged, (a) => { a.record = read(out011, "record.json").subarray(0, 3000); });
+  release("record isn't JSON", out011, "0.1.1", damaged, (a) => { a.record = Buffer.from("<html>"); });
+  release("record too large", out011, "0.1.1", refused("The signed record in the release notes is too large."), (a) => { a.record.padding = "x".repeat(64 * 1024); });
+  release("record of a newer version", out011, "0.1.1", untrusted, (a) => { a.record = recordOf(out020); });
+  release("record of a Dev version", out011, "0.1.1", untrusted, (a) => { a.record = recordOf(outDev); });
+  release("Dev release with a stable record", outDev, "0.1.1-dev.4", untrusted, (a) => { a.record = recordOf(out011); });
   release("ML-DSA wrong signing key", out011, "0.1.1", untrusted, (a) => { a.record.mldsa65 = signWith(a.bytes, otherML); });
   for (const [name, key] of [["ed25519", trusted], ["mldsa65", ml]]) {
     release(`${name} without the context`, out011, "0.1.1", untrusted, (a) => { a.record[name] = signWith(a.bytes, key, ""); });
     release(`${name} noncanonical`, out011, "0.1.1", untrusted, (a) => { a.record[name] = " " + a.record[name]; });
-    release(`${name} not text`, out011, "0.1.1", untrusted, (a) => { a.record[name] = 1; });
+    release(`${name} not text`, out011, "0.1.1", damaged, (a) => { a.record[name] = 1; });
   }
   release("signed by another key", out011, "0.1.1", untrusted, (a) => resign(a, a.bytes, attacker));
   release("manifest changed after signing", out011, "0.1.1", untrusted, (a) => { a.record.manifest += " "; });
-  const retag = (a) => { a.rel.tag_name = releaseTag("0.1.2"); a.rel.html_url = `https://github.com/${REPO}/releases/tag/${a.rel.tag_name}`; a.exe.name = installerName("0.1.2"); };
+  const retag = (a) => { a.rel.tag_name = releaseTag("0.1.2"); a.rel.html_url = `https://github.com/${REPO}/releases/tag/${a.rel.tag_name}`; };
   retag.version = "0.1.2";
   release("0.1.1 record and file moved to 0.1.2", out011, "0.1.1", untrusted, retag);
   release("release page in another repo", out011, "0.1.1", refused("Invalid release origin."), (a) => { a.rel.html_url = a.rel.html_url.replace(REPO, "someone/remote"); });
@@ -249,11 +269,12 @@ try {
   release("installer longer at download", out011, "0.1.1", { ...ok, download: { expect: "Release asset too large." } }, (a) => { a.exe.serve = Buffer.concat([a.exe.data, Buffer.from("x")]); });
   release("installer over 256 MiB", out011, "0.1.1", refused("Installer too large."), remake((m, a) => { m.files[0].size = a.exe.size = 300 * 1024 * 1024; }));
   release("the other app's signed manifest", out011, "0.1.1", untrusted, remake((m) => { m.product = "remote"; }));
-  release("manifest names another file", out011, "0.1.1", refused("Missing signed file."), remake((m) => { m.files[0].name = "Other-Setup-0.1.1-x64.exe"; }));
+  release("manifest names another file", out011, "0.1.1", refused("Missing signed file."), remake((m) => { m.files[0].name = "Remote-Connect-Setup-x64.exe"; }));
+  release("installer under a versioned name", out011, "0.1.1", invalidAsset, (a) => { a.exe.name = "Remote-Server-Setup-0.1.1-x64.exe"; });
   release("manifest lists a second file", out011, "0.1.1", untrusted, remake((m) => { m.files.push({ name: "notes.txt", size: 5, sha256: sha256("sums\n") }); }));
   release("manifest commit in upper case", out011, "0.1.1", untrusted, remake((m) => { m.commit = "A".repeat(40); }));
   // Key sets (review M-1): each channel verifies only against its own set.
-  release("dev signed by the pre-release set", outDev, "0.1.1-dev.4", { ...ok, ...okDownload(outDev, "0.1.1-dev.4") });
+  release("dev signed by the pre-release set", outDev, "0.1.1-dev.4", { ...ok, ...okDownload(outDev) });
   release("stable signed by the pre-release set", out011, "0.1.1", untrusted, (a) => resign(a, a.bytes, pre, preML));
   release("stable, pre-release Ed25519 only", out011, "0.1.1", untrusted, (a) => resign(a, a.bytes, pre, ml));
   release("stable, pre-release ML-DSA only", out011, "0.1.1", untrusted, (a) => resign(a, a.bytes, trusted, preML));
@@ -270,24 +291,17 @@ try {
   const { releaseTrust } = await import(pathToFileURL(join(repoRoot, "dashboard/server/update-trust.ts")).href);
   const mismatched = [];
   for (const c of cases) {
-    const served = new Map(Object.entries(c.serve).map(([u, b]) => [u, Buffer.from(b, "base64")]));
-    const reader = async (tag) => {
-      const data = served.get(recordUrl(REPO, tag));
-      if (!data) throw new Error(`GitHub answered 404 for the signed record of ${tag}.`);
-      if (data.length > 64 * 1024) throw new Error(`The signed record of ${tag} is larger than expected.`);
-      return data.toString("utf8");
-    };
     const [candidate] = installableCandidates("0.0.0", [c.release], "dev");
     const trust = releaseTrust({
       stable: { ed: [trusted.pub], ml: c.legacy ? undefined : ml.pub },
       prerelease: { ed: c.noPrerelease ? [] : [pre.pub], ml: c.legacy || c.noPrerelease ? undefined : preML.pub },
     });
-    const result = candidate ? await verifyCandidate(candidate, trust, reader).catch((e) => e.message) : "not a candidate";
+    const result = candidate ? verifyCandidate(candidate, trust) : "not a candidate";
     const verdict = typeof result === "string" ? "reject" : "ok";
     c.dashboardResult = typeof result === "string" ? result : "ok";
     if (verdict !== c.dashboard) mismatched.push(`${c.name}: dashboard ${verdict} (${c.dashboardResult}), expected ${c.dashboard}`);
   }
-  for (const c of cases) log(`dashboard: ${c.name.padEnd(36)} ${c.dashboardResult}`);
+  for (const c of cases) log(`dashboard: ${c.name.padEnd(40)} ${c.dashboardResult}`);
   assert.deepEqual(mismatched, [], mismatched.join("\n"));
 
   // ---------- the app's verifier, staging and cleanup ----------

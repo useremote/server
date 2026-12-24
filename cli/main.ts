@@ -46,6 +46,8 @@ export function parseArgs(argv: string[]): { words: string[]; flags: Flags } {
     else if (a === "--remember") flags.remember = true;
     else if (a === "--wait") flags.wait = true;
     else if (a === "--skip-check") flags.skipCheck = true;
+    else if (a === "--help" || a === "-h") words.unshift("help");
+    else if (a === "--version") words.unshift("version");
     else if (VALUE_FLAGS.includes(a.split("=")[0]!)) {
       const [name, inline] = a.split(/=(.*)/s) as [string, string | undefined];
       const value = inline ?? argv[++i];
@@ -219,35 +221,50 @@ const print = (e: LogEntry) => process.stdout.write(jsonMode ? JSON.stringify(e)
 
 // ---------- commands ----------
 
-const HELP = `Usage: remote-server <command> [--json] [--data-dir <folder>]
+const HELP = `Usage: remote-server <command> [options]
 
+Server
+  status                          Show the state, address, uptime and load
   start | stop | restart          Run or stop the server in the background
-  stop --remember, resume         For the installer: stop for an upgrade, then start again if it was running
-  restart --firewall              Also let your home network through Windows Firewall (Windows asks once)
-  status                          State, address, uptime, connected computers, load
-  setup [--mode lan|proxy|local] [--port n] [--public-url https://... --skip-check] [--start]
-        [--firewall] [--at-sign-in on|off]
-                                  Choose how the dashboard is reached
-  domain connect <domain> [--wait]
-                                  Use your own domain, after checking that it reaches this server. --wait lets you
-                                  sign in to a page in front of it, such as Cloudflare Access
-  domain find                     Show the web addresses that lead to this server: Cloudflare Tunnel, Tailscale and
-                                  any proxy a request came through
+  restart --firewall              Restart, and let your home network through Windows Firewall
+  logs [count] [--follow]         Show the last log lines (50), or keep showing new ones
+  version                         Show the version and the data folder
+
+Address
+  setup                           Choose who can reach the dashboard. Options:
+    --mode lan|local              Other devices at home, or only this computer
+    --port <number>               The port to use
+    --lan-address <address>       A fixed home network address (lan mode)
+    --firewall                    Let your home network through Windows Firewall (lan mode)
+    --at-sign-in on|off           Start when you sign in to this computer
+    --start                       Start the server afterwards
+  domain connect <domain>         Use your own domain, once it is checked to reach this server
+    --wait                        Wait while you sign in to a page in front of it
+    --skip-check                  Save it without the check
+  domain find                     Show the web addresses that lead to this server
   domain disconnect               Go back to this computer only
-  address seen                    Stop saying that the address changed
-  diagnose [--fix] [--yes]        Check the server, network and data; --fix repairs what it can
-  diagnose export [file]          Save a diagnostics report with secrets removed
-  diagnose report                 Print a short report to share, with names and addresses replaced
-  fix <id> [--yes]                Run one repair from diagnose
-  logs [count] [--follow]         Show recent log lines, or keep showing new ones
-  backup create | list            Make a backup now, or list them
-  backup restore <id|file> [--yes]  Restore one (the current data is backed up first)
+
+Settings
+  config get [key]                Show all settings or one
+  config set <key> <value> ...    Change one or more settings
+
+Backups and data
+  backup create | list            Make a backup, or list them
+  backup restore <id|file>        Restore a backup. The current data is backed up first
   backup export <id> <file>       Copy a backup to a file
   db check | compact | path       Check or compact the activity database, or show where it is
-  config get [key]                Show settings (server.json)
-  config set <key> <value> ...   Change settings (several pairs at once are checked together)
   open data | db                  Show the data folder or the database file
-  version                         Show versions`;
+
+Problems
+  diagnose [--fix]                Check the server, network and data, and repair what it can
+  diagnose report                 Print a short report to share, without names and addresses
+  diagnose export [file]          Save a full report, without passwords and keys
+  fix <id>                        Run one repair that diagnose names
+
+Options for every command
+  --yes                           Don't ask before a change
+  --json                          Print one JSON object: { "ok": true, ... } or { "ok": false, "error": "..." }
+  --data-dir <folder>             Use another data folder`;
 
 const CONFIG_KEYS = ["mode", "port", "publicUrl", "lanAddress", "trustProxy", "discovery", "startup.atSignIn", "startup.minimized",
   "startup.keepRunningWhenClosed", "backups.daily", "backups.hour", "backups.keepDays"];
@@ -477,7 +494,6 @@ async function main(argv: string[]) {
 
   switch (cmd) {
     case "help":
-    case "-h":
       return done({ help: HELP }, HELP);
     case "version": {
       const v = versionInfo();

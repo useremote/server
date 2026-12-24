@@ -299,6 +299,8 @@ test("resources are percentages of the whole computer", () => {
 test("arguments and log lines", () => {
   assert.deepEqual(parseArgs(["backup", "restore", "x", "--yes", "--data-dir=C:\\d"]).flags.values, { "data-dir": "C:\\d" });
   assert.throws(() => parseArgs(["--bogus"]), /Unknown option/);
+  for (const asked of [["--help"], ["-h"], ["setup", "--mode", "lan", "--help"]]) assert.equal(parseArgs(asked).words[0], "help");
+  assert.deepEqual(parseArgs(["--version"]).words, ["version"]);
   const entries = parseLog("2026-12-18T10:00:00.000Z INFO  Started\n2026-12-18T10:00:01.000Z ERROR Boom\n    at x\n");
   assert.deepEqual(entries, [{ at: "2026-12-18T10:00:00.000Z", level: "info", text: "Started" }, { at: "2026-12-18T10:00:01.000Z", level: "error", text: "Boom\n    at x" }]);
 });
