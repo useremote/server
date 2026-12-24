@@ -5,10 +5,13 @@ What Remote Connect and Remote Server must agree on. This folder is byte for byt
 | File | Contents |
 | --- | --- |
 | `protocol.json` | Protocol numbers, message names, close codes, limits, pairing code vectors and release naming |
+| `release-notes.json` | Release notes with the signed record they hold, or the reason they are refused |
 | `uac-channel.json` | Test vectors for the sealed records between the permission prompt helper and the server |
 | `certificates/` | Self-signed test certificates for pinned pairing |
 
 In `protocol.json`, `bridge.toHost` and `bridge.fromHost` are the `op` names on `/api/host`. `toHostElsewhere` and `fromHostElsewhere` are the ones on the short connections for pairing and the emergency lock. `fromHostText` are messages sent as plain text. Sizes are in bytes and times in milliseconds.
+
+A release's signed record is one line in its notes: `releases.recordPrefix`, the record in standard base64, `releases.recordSuffix`. It is an HTML comment, so GitHub doesn't show it. `releases.recordMark` may appear in the notes only once, in that line, in any case. `releases.recordMaxBytes` limits the decoded record.
 
 ## Changing it
 

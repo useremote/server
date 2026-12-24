@@ -2,9 +2,10 @@
 //! trusted Rust process handles asset URLs, hashes, and executable paths.
 //!
 //! Remote Connect and Remote Server share this, and each names itself with a [`Product`]. Each app has its own repository
-//! and releases, tagged `v<version>`, whose only file is the installer. The signed manifest is in the release's record,
-//! `<tag>.json` on the repository's `updates` branch, with both signatures. Its `product` field keeps one app's manifest
-//! from standing for the other's: tags and signing keys don't tell the apps apart.
+//! and releases, tagged `v<version>`, whose only file is the installer. Its name is the same in every release, so only the
+//! signed manifest says which version a file is. That manifest is in the release's signed record, one line in its notes
+//! ([`record_in`]), with both signatures. Its `product` field keeps one app's manifest from standing for the other's: tags
+//! and signing keys don't tell the apps apart.
 use aws_lc_rs::signature::{ML_DSA_65, UnparsedPublicKey};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{VerifyingKey, Signature};
@@ -20,7 +21,7 @@ use channel::Channel;
 pub struct Product {
     /// The manifest's `product`.
     id: &'static str,
-    /// The installer is `<installer>-<version>-x64.exe`.
+    /// The installer's file name, the same in every release.
     installer: &'static str,
     temp_prefix: &'static str,
     agent: &'static str,
@@ -28,14 +29,14 @@ pub struct Product {
 
 pub const CONNECT: Product = Product {
     id: "remote",
-    installer: "Connect-Setup",
+    installer: "Remote-Connect-Setup-x64.exe",
     temp_prefix: "remote-update-",
     agent: "Remote-host",
 };
 
 pub const SERVER: Product = Product {
     id: "remote-server",
-    installer: "Server-Setup",
+    installer: "Remote-Server-Setup-x64.exe",
     temp_prefix: "remote-server-update-",
     agent: "Remote-server",
 };
@@ -50,6 +51,8 @@ pub struct Release<'a> {
     pub tag_name: &'a str,
     pub html_url: &'a str,
     pub prerelease: bool,
+    /// The release notes, which hold the signed record.
+    pub body: Option<&'a str>,
     pub assets: &'a [Asset],
 }
 
@@ -102,6 +105,35 @@ struct Record {
 
 /// The largest record read. One with a manifest of one file and both signatures is about 6 KB.
 const MAX_RECORD: usize = 64 * 1024;
+
+/// The line of the release notes that holds the record: base64 between these two.
+const RECORD_PREFIX: &str = "<!-- remote-release-record:";
+const RECORD_SUFFIX: &str = " -->";
+/// May appear in release notes only once, in that line. Case doesn't matter.
+const RECORD_MARK: &str = "remote-release-record";
+
+const NO_RECORD: &str = "The release notes have no signed record.";
+const MORE_RECORDS: &str = "The release notes have more than one signed record.";
+const BAD_RECORD: &str = "The signed record in the release notes is damaged.";
+const LARGE_RECORD: &str = "The signed record in the release notes is too large.";
+
+/// The signed record's bytes in a release's notes, before any signature check. There must be exactly one, alone on its
+/// line and in full. Markdown means nothing here: a record in a code block counts like any other.
+/// protocol/release-notes.json has examples.
+fn record_in(notes: &str) -> Result<Vec<u8>, &'static str> {
+    match notes.to_ascii_lowercase().matches(RECORD_MARK).count() {
+        0 => return Err(NO_RECORD),
+        1 => {}
+        _ => return Err(MORE_RECORDS),
+    }
+    let text = notes.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line))
+        .find_map(|line| line.strip_prefix(RECORD_PREFIX)?.strip_suffix(RECORD_SUFFIX)).ok_or(BAD_RECORD)?;
+    if text.len() > MAX_RECORD.div_ceil(3) * 4 { return Err(LARGE_RECORD); }
+    // STANDARD requires canonical padding and trailing bits.
+    let bytes = STANDARD.decode(text).ok().filter(|b| !b.is_empty()).ok_or(BAD_RECORD)?;
+    if bytes.len() > MAX_RECORD { return Err(LARGE_RECORD); }
+    Ok(bytes)
+}
 
 #[derive(Clone, Deserialize)]
 struct File { name: String, size: usize, sha256: String }
@@ -205,9 +237,10 @@ fn check(file: &File, bytes: &[u8]) -> bool {
     file.size == bytes.len() && format!("{:x}", Sha256::digest(bytes)) == file.sha256
 }
 
-/// The installer of `release`, once its signed manifest checks out and GitHub lists the same installer.
-pub async fn verify(product: &'static Product, tls: Arc<ClientConfig>, repo: &str, release: &Release<'_>, version: &str,
-    trust: &Trust<'_>, token: Option<&str>) -> Result<Installer, String> {
+/// The installer of `release`, once its signed manifest checks out and GitHub lists the same installer. Everything it needs
+/// is in `release`, so it makes no request.
+pub fn verify(product: &'static Product, tls: Arc<ClientConfig>, repo: &str, release: &Release<'_>, version: &str,
+    trust: &Trust<'_>) -> Result<Installer, String> {
     // The key set comes from the channel the version names. authenticate then requires the signed manifest to name
     // that same channel, so the set that verified it is always the set of the manifest's own channel.
     if version_of(release.tag_name) != Some(version) { return Err("Invalid release version.".into()); }
@@ -216,22 +249,19 @@ pub async fn verify(product: &'static Product, tls: Arc<ClientConfig>, repo: &st
     let page = format!("https://github.com/{repo}/releases/tag/{}", release.tag_name);
     if release.html_url != page { return Err("Invalid release origin.".into()); }
     let prefix = format!("https://api.github.com/repos/{repo}/releases/assets/");
-    let name = format!("{}-{version}-x64.exe", product.installer);
-    let mut matches = release.assets.iter().filter(|a| a.name == name);
+    let mut matches = release.assets.iter().filter(|a| a.name == product.installer);
     let exe = matches.next().ok_or("Invalid release asset.")?;
     if matches.next().is_some() || !exe.url.strip_prefix(&prefix).is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())) {
         return Err("Invalid release asset.".into());
     }
-    let url = format!("https://api.github.com/repos/{repo}/contents/{}.json?ref=updates", release.tag_name);
-    let record = read(product, &tls, &url, "application/vnd.github.raw+json", token, MAX_RECORD).await?;
-    let record: Record = serde_json::from_slice(&record).map_err(|_| "Untrusted release.")?;
+    let record: Record = serde_json::from_slice(&record_in(release.body.unwrap_or_default())?).map_err(|_| BAD_RECORD)?;
     let ml = match set.ml {
         Some(pin) => Some((pin, record.mldsa65.as_deref().ok_or("Untrusted release.")?)),
         None => None,
     };
     let (m, channel) = authenticate(product, record.manifest.as_bytes(), &record.ed25519, set.ed, ml, version, Some(release.prerelease)).ok_or("Untrusted release.")?;
     if channel != version_channel { return Err("Untrusted release.".into()); }
-    let file = m.files.into_iter().next().filter(|f| f.name == name).ok_or("Missing signed file.")?;
+    let file = m.files.into_iter().next().filter(|f| f.name == product.installer).ok_or("Missing signed file.")?;
     if exe.size == 0 || exe.size != file.size || exe.digest.as_deref() != Some(&format!("sha256:{}", file.sha256)) {
         return Err("Release metadata mismatch.".into());
     }
@@ -259,6 +289,7 @@ struct Listed {
     draft: bool,
     #[serde(default)]
     prerelease: bool,
+    body: Option<String>,
     #[serde(default)]
     assets: Vec<Asset>,
 }
@@ -296,8 +327,8 @@ pub async fn newer(product: &'static Product, tls: Arc<ClientConfig>, repo: &str
     let list: Vec<Listed> = serde_json::from_slice(&bytes).map_err(|_| "GitHub sent an answer that couldn't be read.")?;
     let mut failed = None;
     for (version, r) in newer_than(current, following, list).into_iter().take(3) {
-        let release = Release { tag_name: &r.tag_name, html_url: &r.html_url, prerelease: r.prerelease, assets: &r.assets };
-        match verify(product, tls.clone(), repo, &release, &version, trust, token).await {
+        let release = Release { tag_name: &r.tag_name, html_url: &r.html_url, prerelease: r.prerelease, body: r.body.as_deref(), assets: &r.assets };
+        match verify(product, tls.clone(), repo, &release, &version, trust) {
             Ok(installer) => return Ok(Some(installer)),
             Err(e) => failed = failed.or(Some(e)),
         }
@@ -386,7 +417,7 @@ fn signed_metadata_and_file_integrity() {
     let bytes = serde_json::to_vec(&serde_json::json!({
         "schema":1,"product":"remote","version":"1.2.3","channel":"stable",
         "engineCommit":"a".repeat(40),"commit":"b".repeat(40),
-        "files":[{"name":"Connect-Setup-1.2.3-x64.exe","size":1,"sha256":"b"}]
+        "files":[{"name":"Remote-Connect-Setup-x64.exe","size":1,"sha256":"b"}]
     })).unwrap();
     let signature = STANDARD.encode(signing.sign(&[b"remote-release-manifest-v1\n".as_slice(), &bytes].concat()).to_bytes());
     assert_eq!(authenticate(&CONNECT, &bytes, &signature, &key, None, "1.2.3", None).map(|(m, _)| (m.protocol, m.data_schema)), Some((1, 1)), "older manifests speak protocol 1 and read data schema 1");
@@ -447,7 +478,7 @@ fn signed_metadata_and_file_integrity() {
 fn node_signed_manifest_verifies_strictly() {
     use ed25519_dalek::{Signer, SigningKey, Verifier};
     const KEY: &str = "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc=";
-    const SIG: &str = "2eQ1a1jHPAUYAROrJHD2hgF0UUAXZYJVWhh+rsRclDVINkBaEePTRzw6uJTpPFtKVXSQSF7Sm1W1Z0gO3u3kCA==";
+    const SIG: &str = "b6gzCCqob4uniS/w4F1qzs/aUe2PpFzFhfs1HZ1iZ3G9PHMwjstUDLzo+ZMZQcKvSVmPDb18G+FeRjDJfhfvBw==";
     let bytes = concat!(
         "{\n",
         "  \"schema\": 1,\n",
@@ -459,7 +490,7 @@ fn node_signed_manifest_verifies_strictly() {
         "  \"protocol\": 1,\n",
         "  \"files\": [\n",
         "    {\n",
-        "      \"name\": \"Connect-Setup-1.2.3-x64.exe\",\n",
+        "      \"name\": \"Remote-Connect-Setup-x64.exe\",\n",
         "      \"size\": 9,\n",
         "      \"sha256\": \"9c0d294c05fc1d88d698034609bb81c0c69196327594e4c69d2915c80fd9850c\"\n",
         "    }\n",
@@ -511,7 +542,7 @@ fn node_signed_manifest_verifies_strictly() {
 
 #[test]
 fn only_newer_releases_of_the_followed_channel_are_offered() {
-    let release = |tag: &str, draft: bool, prerelease: bool| Listed { tag_name: tag.into(), html_url: String::new(), draft, prerelease, assets: Vec::new() };
+    let release = |tag: &str, draft: bool, prerelease: bool| Listed { tag_name: tag.into(), html_url: String::new(), draft, prerelease, body: None, assets: Vec::new() };
     let list = || vec![
         release("v0.1.0", false, false), release("v0.2.0", false, false), release("v0.3.0", true, false),
         release("v0.2.1-dev.3", false, true), release("v0.2.1-dev.10", false, true), release("v0.9.0-dev.1", false, false),
@@ -535,6 +566,9 @@ fn releases_match_the_protocol_folder() {
         assert_eq!(releases["products"][name]["installer"], product.installer);
     }
     assert_eq!(releases["signatureContext"], "remote-release-manifest-v1\n");
+    assert_eq!(releases["recordPrefix"], RECORD_PREFIX);
+    assert_eq!(releases["recordSuffix"], RECORD_SUFFIX);
+    assert_eq!(releases["recordMark"], RECORD_MARK);
     assert_eq!(releases["recordMaxBytes"], MAX_RECORD);
     let list = |name: &str| releases[name].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect::<Vec<_>>();
     for version in list("versions") {
@@ -542,4 +576,17 @@ fn releases_match_the_protocol_folder() {
         assert_eq!(version_of(&version), None, "{version} without the v");
     }
     for version in list("notVersions") { assert_eq!(version_of(&format!("v{version}")), None, "{version}"); }
+}
+
+#[test]
+fn release_notes_hold_exactly_one_record() {
+    let shared: serde_json::Value = serde_json::from_str(include_str!("../../../protocol/release-notes.json")).unwrap();
+    for case in shared.as_array().unwrap() {
+        let got = record_in(case["notes"].as_str().unwrap()).map(|b| String::from_utf8(b).unwrap());
+        assert_eq!(got.as_deref().map_err(|e| *e), case["record"].as_str().ok_or_else(|| case["error"].as_str().unwrap()), "{}", case["name"]);
+    }
+    // The limit is on the record itself, to the byte.
+    let line = |size: usize| format!("Notes\n\n{RECORD_PREFIX}{}{RECORD_SUFFIX}\n", STANDARD.encode(vec![b'a'; size]));
+    assert_eq!(record_in(&line(MAX_RECORD)).map(|b| b.len()), Ok(MAX_RECORD));
+    for size in [MAX_RECORD + 1, MAX_RECORD + 2, MAX_RECORD + 3, MAX_RECORD * 2] { assert_eq!(record_in(&line(size)), Err(LARGE_RECORD), "{size}"); }
 }

@@ -98,11 +98,13 @@
   },
   "releases": {
     "products": {
-      "connect": { "product": "remote", "installer": "Connect-Setup" },
-      "server": { "product": "remote-server", "installer": "Server-Setup" }
+      "connect": { "product": "remote", "installer": "Remote-Connect-Setup-x64.exe" },
+      "server": { "product": "remote-server", "installer": "Remote-Server-Setup-x64.exe" }
     },
     "tagPrefix": "v",
-    "recordsBranch": "updates",
+    "recordPrefix": "<!-- remote-release-record:",
+    "recordSuffix": " -->",
+    "recordMark": "remote-release-record",
     "recordMaxBytes": 65536,
     "signatureContext": "remote-release-manifest-v1\n",
     "versions": ["0.0.0", "1.2.3", "10.20.30", "999999999.0.0", "1.2.3-dev.0", "1.2.3-dev.10", "1.2.3-rc-1.x7", "1.2.3-0a"],
