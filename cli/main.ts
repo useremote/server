@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // remote-server: runs and looks after Remote Server on this computer. Every action of the Remote Server app calls it
-// with --json and reads one JSON object back ({ ok: true, ... } or { ok: false, error }). See docs/server.md.
+// with --json and reads one JSON object back ({ ok: true, ... } or { ok: false, error }). See docs/commands.md.
 import { createInterface } from "node:readline/promises";
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync, openSync, readSync, closeSync } from "node:fs";
 import { hostname } from "node:os";

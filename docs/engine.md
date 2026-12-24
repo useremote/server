@@ -1,8 +1,8 @@
 # Streaming engine
 
-Streams come from `remote-engine.exe`, which Remote Connect starts for each stream. Remote Server never runs it. How it is built, started and kept current with upstream is in [Remote Connect's engine page](https://github.com/useremote/connect/blob/main/docs/engine.md).
+Which parts of Remote Engine this repository uses, how the pinned version is updated, and the license. Streams come from `remote-engine.exe`, which Remote Connect starts for each stream. Remote Server never runs it. How it is built, started and kept current with upstream is in [Remote Connect's engine page](https://github.com/useremote/connect/blob/main/docs/engine.md).
 
-[useremote/engine](https://github.com/useremote/engine) is a public fork of [Moonlight Web](https://github.com/linckosz/moonlight-web) by Bruno Martin (linckosz), a GPL-3.0 streaming server.
+[Remote Engine](https://github.com/useremote/engine) is a public fork of [Moonlight Web](https://github.com/linckosz/moonlight-web) by Bruno Martin (linckosz), a GPL-3.0 streaming server.
 
 ## What this repository uses
 

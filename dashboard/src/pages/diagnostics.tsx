@@ -1,6 +1,6 @@
 // Settings > Server > Diagnostics: the owner runs Remote Server's checks from the dashboard (GET /api/diagnostics) and
 // applies the fixes that are safe from here (POST /api/diagnostics/fix, after "Confirm it's you"). Everything else says
-// what to do, and where: most repairs need the Remote Server app on the server computer. See docs/server.md.
+// what to do, and where: most repairs need the Remote Server app on the server computer. See docs/troubleshooting.md.
 import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@cloudflare/kumo/components/badge";
 import { Banner } from "@cloudflare/kumo/components/banner";

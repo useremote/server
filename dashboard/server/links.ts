@@ -1,4 +1,4 @@
-// Finds the web addresses that already lead to this server's local address (docs/server.md#links-to-this-server).
+// Finds the web addresses that already lead to this server's local address (docs/configuration.md#your-own-domain).
 //
 // - Tunnels on this computer say where they send requests: cloudflared on its local metrics address (also for tunnels
 //   set up on Cloudflare's site), and Tailscale through `tailscale serve status`.

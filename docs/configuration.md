@@ -1,60 +1,126 @@
 # Configuration
 
-## Dashboard server
+Who can reach the dashboard, every setting of Remote Server, the files it keeps and the environment variables it reads. Remote Connect has [its own page](https://github.com/useremote/connect/blob/main/docs/configuration.md).
 
-Read by `dashboard/server/config.ts` from `server.json` in the data folder, then from the environment. An environment variable wins over its part of `server.json`. Without `server.json` the server behaves as with the defaults below. Remote Server's CLI and app write `server.json`; see [Remote Server](server.md).
+Most people only need the app's **Settings** page. What you set in the dashboard itself is in [using the dashboard](settings.md).
 
-| Variable | Default | Effect |
-| --- | --- | --- |
-| `REMOTE_ORIGIN` | from `server.json`: `http://localhost:<port>`, `https://<lanAddress>:<port>` or `publicUrl` | Address people open in the browser. Passkeys are bound to its hostname, so set it before creating one. Must be https except for `localhost` |
-| `REMOTE_PORT` | `PORT`, then `server.json`'s `port`, then the origin's port, then `5173` | Port to listen on |
-| `REMOTE_HOST` | `127.0.0.1`, or in `lan` mode the chosen LAN address plus `127.0.0.1` | Interface to listen on. Setting it replaces both `lan` mode listeners with this one |
-| `REMOTE_AUTH_FILE` | `%LOCALAPPDATA%\Remote\dashboard\auth.json` (Windows), `~/Library/Application Support/Remote/dashboard/auth.json` (macOS), `$XDG_DATA_HOME/remote/dashboard/auth.json` (Linux) | Stores the account, sign-in methods and sessions. The default is outside the checkout, so deleting the dashboard keeps it; delete that folder to remove the data. See [file permissions](security.md#dashboard-server) |
-| `REMOTE_SESSION_HOURS` | `24` | Lifetime of a sign-in |
-| `REMOTE_TRUST_PROXY` | on in `proxy` mode, off otherwise | `1` takes the client address from the last `X-Forwarded-For` entry, for pairing limits, the activity log and session details. Set it only behind a proxy that sets that header. Refused (the server doesn't start) unless the server listens on loopback only. `0` turns it off |
-| `REMOTE_UPDATE_REPO` | `useremote/server` | GitHub repository whose releases the update check reads |
-| `REMOTE_UPDATE_TOKEN` | `GITHUB_TOKEN`, then none | Token that can read that repository's releases |
-| `REMOTE_UPDATE_CHANNEL` | the build's channel, or `stable` | `stable` or `dev`: the release channel to follow until the Owner or an Admin picks one in Settings > Server > Updates. The saved choice is kept in `auth.json` and wins |
-| `REMOTE_RELEASE_PUBLIC_KEY` | built in | Read at run time. Base64 of the raw 32-byte Ed25519 public key that signs release manifests. Required for Stable releases |
-| `REMOTE_RELEASE_MLDSA65_PUBLIC_KEY` | built in | Base64 of the raw 1,952-byte ML-DSA-65 public key. When set, both signatures are required. Ed25519 alone provides no post-quantum protection |
-| `REMOTE_PRERELEASE_PUBLIC_KEY` | built in | Separate 32-byte Ed25519 public key in base64 for Dev |
-| `REMOTE_PRERELEASE_MLDSA65_PUBLIC_KEY` | built in | Separate 1,952-byte ML-DSA-65 public key in base64 for Dev. When set, both signatures are required |
-| `REMOTE_ENROLL_SHARE` | `50` | The percentage (1–100) of the 500 waiting pairings that networks' second and later ones may hold together. Each network's first always fits. See [pairing limits](security.md#pairing-and-device-credentials) |
-| `REMOTE_WAKE_DIRECT` | off | `1` lets the dashboard server send Wake-on-LAN packets itself, to the computer's subnet broadcast address on UDP ports 9 and 7, when no relay computer is on that network. Set it only when the dashboard runs on the same network as the computers: routers don't forward broadcasts. See [host controls](security.md#host-controls) |
-| `REMOTE_LOG_FILE` | none | Set by `remote-server start`: the server writes its output to this file with a time and level, rotated at 5 MB |
-| `REMOTE_SERVER_MAIN` | `dashboard/server/main.ts` | For the CLI: the dashboard server entry point, for packaged builds |
-| `REMOTE_SERVER_NODE`, `REMOTE_SERVER_CLI` | Node from PATH, `cli/main.ts` | For the Remote Server app: the Node and CLI it runs |
+## Who can reach the dashboard
 
-### server.json
+| Mode | Who | Address | How to choose it |
+| --- | --- | --- | --- |
+| `local` | Only this computer | `http://localhost:<port>` | The default |
+| `lan` | Devices on your home network | `https://<this computer's address>:<port>` | **Let devices on my home network connect directly**, under **Settings > Address** |
+| `proxy` | Anyone who can open your domain | Your domain, and `http://localhost:<port>` on this computer | **Use** beside the link, under **Settings > Address** |
 
-Beside `auth.json`. Validated strictly: an unknown key or a wrong value stops the server with a message naming it, and `remote-server diagnose` offers to reset the file. Missing keys take their defaults.
+In a terminal, use `remote-server setup --mode local`, `remote-server setup --mode lan` or `remote-server domain connect <domain>`.
 
-| Key | Default | Effect |
+## Home network
+
+- **Certificate warning.** The server makes its own certificate, so each browser warns once. Passkeys need a trusted certificate, so people sign in with a password here, and an authenticator code if they set one up.
+- **Firewall.** The app offers to let the server through Windows Firewall. Windows asks once. Only devices on your own network get through, and only while Windows treats the network as private.
+- **Address.** Reserve this computer's address in your router. If it changes, the app restarts the server on the new one and says so, and the other computers have to be paired again.
+- **Which network.** The server listens on one private address and on this computer itself, so a VPN or a second network can't reach it. It never uses a public address. To choose the address yourself, set `lanAddress`.
+
+The certificate is valid for two years and renews itself with the same key, so paired computers keep working. Don't delete `tls/server.key`: every computer would have to be paired again.
+
+## Your own domain
+
+The server runs at `http://localhost:<port>`. A Cloudflare Tunnel, Tailscale Serve or reverse proxy on the same computer puts your domain in front of it.
+
+1. Point the tunnel or proxy at `http://localhost:<port>`. In a Cloudflare Tunnel that is the service of the public hostname. Send every path there and pass WebSocket upgrades.
+2. The link shows up in the app under **Settings > Address**. Choose **Use**, or run `remote-server domain connect remote.example.com`.
+
+The domain is saved only after a request through it reached this server. Otherwise nothing changes and the app says why.
+
+**Before you rely on it,** add a password or a second passkey. A passkey works only at the address it was made at. `http://localhost:<port>` keeps working on this computer, so a broken tunnel locks nobody out.
+
+**If the link doesn't show up,** open your domain once in a browser. The app finds Cloudflare Tunnel and Tailscale by itself, and any other proxy when a request comes through it. Anyone who can send a request through a proxy can put a name in it, so use such a link only if it's yours.
+
+**With a sign-in page in front,** such as Cloudflare Access, the app asks you to open the domain and sign in, and then finishes. Remote Connect on other computers can't sign in there, so let `/api/enroll` and `/api/host*` through without it. Both check the computer's own code or credential.
+
+**If your proxy answers only from outside your network,** `remote-server domain connect <domain> --skip-check` saves the domain unchecked.
+
+If the proxy adds its own content security policy, it must still allow `script-src 'self'`, `style-src 'self'` and `connect-src 'self'`. The server trusts only the last address in `X-Forwarded-For`.
+
+## server.json
+
+The app, `remote-server setup` and `remote-server config set` write this file in the [data folder](#data-folder). Restart the server after changing how it is reached.
+
+| Key | Default | What it does |
 | --- | --- | --- |
 | `schema` | `1` | File format |
-| `mode` | `local` | `local` (this computer, http on 127.0.0.1), `lan` (built-in HTTPS on the LAN address and 127.0.0.1 with a self-signed certificate), `proxy` (behind your proxy or tunnel on 127.0.0.1). See [Remote Server](server.md#choosing-how-it-is-reached) |
-| `port` | `5173` | Port to listen on |
-| `publicUrl` | empty | `proxy` mode, required: the https address people open, with no path. Set it with `domain connect`, which checks that the address reaches this server first. `http://localhost:<port>` keeps working on this computer |
-| `lanAddress` | empty | `lan` mode: the IPv4 address in the dashboard address and the one the server listens on (with 127.0.0.1). Empty (automatic) follows this computer's main LAN address. A public address is refused, and the firewall rule covers only the server's own program |
-| `trustProxy` | `true` in `proxy` mode | Client addresses from `X-Forwarded-For`. Refused outside `proxy` mode |
-| `discovery` | `true` in `lan` mode | No longer used: pairing codes carry the address. Kept so older files still load |
-| `startup.atSignIn` | `false` | Start Remote Server when the user signs in. The app's first setup turns it on unless switched off |
-| `startup.minimized` | `true` | At sign-in, start the app in the notification area |
-| `startup.keepRunningWhenClosed` | `true` | Closing the app's window keeps it in the notification area |
-| `backups.daily` | `true` | One automatic backup a day while the server runs |
-| `backups.hour` | `3` | Hour (0 to 23, local time) after which the day's backup runs |
-| `backups.keepDays` | `14`, `30` for a new setup | Automatic backups older than this are deleted (1 to 365) |
+| `mode` | `local` | [Who can reach the dashboard](#who-can-reach-the-dashboard). Changing it resets `lanAddress`, `trustProxy` and `discovery` |
+| `port` | `5173` | Port to listen on. The first setup moves to the next free one when it is taken |
+| `publicUrl` | empty | `proxy` mode, required: the https address people open, with no path |
+| `lanAddress` | empty | `lan` mode: this computer's IPv4 address. Empty follows its main address on the network. If a saved address is gone and there is another private one, the server uses that |
+| `trustProxy` | `true` in `proxy` mode | Takes client addresses from `X-Forwarded-For`. Refused in other modes |
+| `discovery` | `true` in `lan` mode | No longer used. Kept so that older files load |
+| `startup.atSignIn` | `false` | Starts Remote Server when you sign in. The app's first setup turns it on unless you switch it off |
+| `startup.minimized` | `true` | At sign-in, starts the app in the notification area |
+| `startup.keepRunningWhenClosed` | `true` | Closing the window keeps the app in the notification area |
+| `backups.daily` | `true` | Makes one backup a day while the server runs |
+| `backups.hour` | `3` | The hour, 0 to 23, after which the day's backup is made |
+| `backups.keepDays` | `14`, or `30` for a new setup | Deletes automatic backups older than this, 1 to 365 days |
 
-The dashboard server caches successful checks for 30 minutes and failed checks for 5 minutes. The next request after the cache expires checks GitHub again. It compares the dashboard's version (from `dist/build-info.json`, see [release channels](development.md#release-channels)) with published releases of the configured channels. A development build, one not made from a release tag or stamped with `--channel-stamp`, is never offered updates. For a private repository, the check needs a token with read access. Without one, the dashboard displays an update warning. Set `REMOTE_UPDATE_REPO` to check another repository. There is no install route. Only the Owner and Admins can see update status, check for updates and change the server's update channel. See [update checks](security.md#update-checks).
+An unknown key or a wrong value stops the server with a message that names it. `remote-server fix reset-settings` goes back to the defaults.
 
-Serve a built dashboard behind a reverse proxy with `proxy` mode in `server.json`, or `REMOTE_ORIGIN` set to the public address. The proxy must keep `/api` on the same origin as the pages. If it adds its own content security policy, that policy must still allow `script-src 'self'`, `style-src 'self'` and `connect-src 'self'`.
+`startup.atSignIn` writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `Remote Server`. From a checkout on Linux it writes `~/.config/autostart/remote-server.desktop`, and on macOS `~/Library/LaunchAgents/dev.remote.server.plist`. It starts the app when the app made the change, and otherwise `remote-server start`, which shows a console briefly on Windows.
 
-## Activity journal
+## Data folder
 
-Session history and activity use a SQLite file beside the configured account file with the suffix `.activity.sqlite`. Keep the directory private and back up both files. Run a single dashboard process per account file. The dashboard shows the latest 500 completed streams and the latest 500 events, plus 100 refused sign-ins listed with them, so refused sign-ins cannot push other events out of the list. Refused sign-ins are deleted after 30 days, and at most 5,000 are kept (see [the activity log](security.md#sign-in-and-the-activity-log)). Session history and other events are never deleted automatically. An interrupted stream with no recorded end is marked with the restart time as an estimate.
+Accounts, settings and backups are in `%LOCALAPPDATA%\Remote\dashboard`, outside the install folder. `remote-server open data` shows it. From a checkout on macOS it is `~/Library/Application Support/Remote/dashboard`, and on Linux `$XDG_DATA_HOME/remote/dashboard`.
 
-## Remote Server app
+| File | Contents |
+| --- | --- |
+| `auth.json` | Accounts, devices, sign-in methods, sessions and the dashboard's own settings |
+| `auth.json.activity.sqlite` | The activity database: session history and events |
+| `auth.json.invite-key` | The key that seals open invitations |
+| `auth.json.backup-*` | Copies made before a [data migration](releases.md#data-versions-and-rollback) |
+| `server.json` | The settings above |
+| `backups/*.rsbak` | [Backups](backups.md) |
+| `tls/server.key`, `tls/server.crt` | The certificate for `lan` mode |
+| `setup-secret` | The setup code while there is no owner |
+| `server.log`, `server.log.1` to `.3` | The log, with a new file every 5 MB |
+| `server-start.log` | Errors from the last start, before logging began |
+| `server-status.json` | Written by the running server every 5 seconds for `status` |
+| `server-exit.json`, `server-last-crash.json` | How the server last ended, and the last crash |
+| `dashboard.lock`, `maintenance.lock` | Held by the running server, and by a restore |
+| `maintenance.json` | When the database was last checked and compacted |
+| `address.json` | The current and previous address in `lan` mode |
+| `links-seen.json` | Up to five names that proxied requests came for in the last week |
+| `resume.json` | Left by an upgrade until the server runs again |
 
-The app's own update check always reads `useremote/server`. It reads the release public keys above when it is built, not at run time. Without them it offers no updates. The release workflow signs with both Ed25519 and ML-DSA-65, so set both public variables for a build. Keep private keys exclusively in the signing environment. See [release signing](security.md#release-signing).
+Installed copies are in `%LOCALAPPDATA%\Remote Server`. Its `bin` folder, on your PATH, holds the `remote-server` command.
 
-Remote Connect's settings are in [its own configuration page](https://github.com/useremote/connect/blob/main/docs/configuration.md).
+### Activity database
+
+Run one dashboard for each account file. The dashboard shows the newest 500 streams and 500 events, plus 100 refused sign-ins listed apart, so that these can't push out other events. What is kept, and for how long, is in [the activity log](security.md#sign-in-and-the-activity-log). An interrupted stream with no recorded end gets the restart time as an estimate.
+
+## Environment variables
+
+An environment variable wins over its part of `server.json`. Installed copies need none of these.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `REMOTE_ORIGIN` | from `server.json` | Address people open. Must be https except for `localhost`. Passkeys are bound to its name, so set it before making one |
+| `REMOTE_PORT` | `PORT`, then `server.json`, then the port in `REMOTE_ORIGIN`, then `5173` | Port to listen on |
+| `REMOTE_HOST` | from the mode | Address to listen on. Replaces both of `lan` mode's |
+| `REMOTE_TRUST_PROXY` | on in `proxy` mode | `1` takes the client address from the last `X-Forwarded-For` entry, `0` doesn't. The server refuses to start with it unless it listens on this computer only |
+| `REMOTE_AUTH_FILE` | `auth.json` in the [data folder](#data-folder) | The account file. Its folder becomes the data folder |
+| `REMOTE_SESSION_HOURS` | `24` | How long a sign-in lasts |
+| `REMOTE_ENROLL_SHARE` | `50` | The percentage, 1 to 100, of the 500 waiting pairings that networks' second and later ones may hold together. Each network's first always fits. See [pairing limits](security.md#pairing-and-device-credentials) |
+| `REMOTE_WAKE_DIRECT` | off | `1` lets the server send Wake-on-LAN packets itself, to the computer's broadcast address on UDP ports 9 and 7, when no other computer there can. Only for a server on the same network. See [host controls](security.md#host-controls) |
+| `REMOTE_UPDATE_REPO` | `useremote/server` | GitHub repository to look for updates in |
+| `REMOTE_UPDATE_TOKEN` | `GITHUB_TOKEN`, then none | Token to read that repository's releases with. A private repository needs one |
+| `REMOTE_UPDATE_CHANNEL` | the build's channel, or `stable` | `stable` or `dev`, until someone picks a channel in the dashboard |
+| `REMOTE_RELEASE_PUBLIC_KEY`, `REMOTE_RELEASE_MLDSA65_PUBLIC_KEY` | built in | Public keys for Stable releases, in base64: 32 bytes of Ed25519 and 1,952 of ML-DSA-65. With both, both signatures are required |
+| `REMOTE_PRERELEASE_PUBLIC_KEY`, `REMOTE_PRERELEASE_MLDSA65_PUBLIC_KEY` | built in | The same for Dev releases |
+| `REMOTE_LOG_FILE` | none | The log file. `remote-server start` sets it |
+| `REMOTE_SERVER_MAIN` | `dashboard/server/main.ts` | For the command: the server program to start |
+| `REMOTE_SERVER_NODE`, `REMOTE_SERVER_CLI` | Node from PATH, `cli/main.ts` | For the app: the Node and command it runs. Development builds only |
+
+The app reads the release public keys when it is built, not when it runs. Never put a private key in these. See [signing keys](releases.md#signing-keys).
+
+## Update checks
+
+The dashboard tells the owner and Admins about new versions, and the app installs them. The dashboard asks GitHub at most every 30 minutes, or 5 minutes after a failed check. Which versions it offers is in [releases](releases.md#channels).

@@ -5,7 +5,7 @@
 //   user_version. A build that reads an older auth.json backs it up to auth.json.backup-<schema>-<time> and migrates
 //   it. A build older than either file refuses to start, so a downgraded dashboard never rewrites data it doesn't
 //   understand. To roll back, run the newer version again, or restore the backup taken before the upgrade and start the
-//   older one. See docs/development.md.
+//   older one. See docs/releases.md.
 // - Backups hold every secret in auth.json. They are written owner-only where the platform has modes, and deleted
 //   after BACKUP_DAYS or when more than BACKUPS exist (pruneBackups, at every start).
 import { randomBytes } from "node:crypto";
