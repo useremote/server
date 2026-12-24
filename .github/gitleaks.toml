@@ -1,34 +1,34 @@
 # Used by .github/workflows/security.yml. Extends the default gitleaks rules.
-title = "remote gitleaks config"
+title = "server gitleaks config"
 
 [extend]
 useDefault = true
 
 [[allowlists]]
-description = "Settings table (and its archived copy on the scrapped branch): field names such as `key: \"hdr_enabled\"` match the generic key rule"
+description = "Settings table (and its archived copy): field names such as `key: \"hdr_enabled\"` match the generic key rule"
 targetRules = ["generic-api-key"]
-paths = ['''apps/dashboard/src/lib/settings\.ts''', '''moonlight-web-settings/removal\.diff''']
+paths = ['''dashboard/src/lib/settings\.ts''', '''moonlight-web-settings/removal\.diff''']
 
 [[allowlists]]
 description = "RFC 6455 sample WebSocket key used by raw upgrade tests"
 condition = "AND"
 targetRules = ["generic-api-key"]
 regexes = ['''dGhlIHNhbXBsZSBub25jZQ==''']
-paths = ['''apps/dashboard/server/access\.test\.ts''']
+paths = ['''dashboard/server/access\.test\.ts''']
 
 [[allowlists]]
 description = "Truncated, unusable PEM key that the diagnostics redaction test expects to be removed"
 condition = "AND"
 targetRules = ["private-key"]
 regexes = ['''MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg''']
-paths = ['''apps/dashboard/server/diagnostics\.test\.ts''']
+paths = ['''dashboard/server/diagnostics\.test\.ts''']
 
 [[allowlists]]
 description = "Example X25519 keys, after RFC 7748 section 6.1, in the UAC channel's shared test vectors"
 condition = "AND"
 targetRules = ["generic-api-key"]
 regexes = ['''77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a''', '''5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb''']
-paths = ['''apps/desktop/helper/channel-vectors\.json''']
+paths = ['''protocol/uac-channel\.json''', '''helper/channel-vectors\.json''']
 
 [[allowlists]]
 description = "Public halves of the release signing keys, which every copy of Remote carries"

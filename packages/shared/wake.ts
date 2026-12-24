@@ -2,7 +2,7 @@
 //
 // A magic packet is 6 bytes of 0xFF followed by the target's MAC address 16 times: 102 bytes. It is sent as a UDP
 // broadcast, so it only reaches computers on the sender's own network. The host app builds the same packet in
-// apps/desktop/src/wake.rs, and both are tested against the same bytes.
+// Remote Connect's src/wake.rs, and both are tested against the same bytes.
 
 /** What Windows says about the adapter's "Wake on Magic Packet" setting. Unknown when it couldn't be read. */
 export type WakeSupport = "enabled" | "disabled" | "unsupported" | "unknown";

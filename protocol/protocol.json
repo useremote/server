@@ -1,0 +1,114 @@
+{
+  "bridge": {
+    "protocol": 1,
+    "enrollVersion": 2,
+    "closeCodes": { "replaced": 4000, "codeRefused": 4003, "removed": 4401, "updateNeeded": 4426 },
+    "toHost": [
+      "access", "consent-request", "files", "files-close", "files-open", "identity", "input", "keyframe", "paired",
+      "participants", "permissions", "power", "start", "stats", "stop", "terminal-close", "terminal-input",
+      "terminal-open", "terminal-resize", "transfer", "tune", "uac-key", "uac-ready", "wake"
+    ],
+    "toHostElsewhere": ["challenge", "emergency-lock-recorded", "enrolled"],
+    "fromHost": [
+      "consent", "files", "files-closed", "files-opened", "health", "participant-end", "power-result", "secure-desktop",
+      "terminal-closed", "terminal-opened", "terminal-output", "transfer", "uac-begin", "uac-link", "wake-result"
+    ],
+    "fromHostElsewhere": ["emergency-lock", "enroll", "redeem"],
+    "fromHostText": ["ended", "unpair"]
+  },
+  "pairing": {
+    "codePrefix": "RMT1-",
+    "secretBytes": 16,
+    "pinBytes": 32,
+    "checkBytes": 4,
+    "originMaxBytes": 255,
+    "idLabel": "remote-enroll-id-v2",
+    "proofLabel": "remote-enroll-proof-v2",
+    "secret": "000102030405060708090a0b0c0d0e0f",
+    "nonce": "bm9uY2U",
+    "pinned": {
+      "origin": "https://192.168.1.20:8443",
+      "pin": "Z4VEFU0mgUOi6Zg4g2Izym0BnD_JrfVlIxQ3j9kU4DE",
+      "code": "RMT1-AQABAgMEBQYHCAkKCwwNDg9nhUQVTSaBQ6LpmDiDYjPKbQGcP8mt9WUjFDeP2RTgMWh0dHBzOi8vMTkyLjE2OC4xLjIwOjg0NDPjBZo2",
+      "id": "Fb_PSvm24Rvwa2zsLKZOWxPXqnRmV7J1W3VC2C1_QSo",
+      "proof": "PHBf6uv2NWghdHWokt_nwtGMZMG-Njpl3a5fyXNMLpc"
+    },
+    "local": {
+      "origin": "http://localhost:5173",
+      "code": "RMT1-AAABAgMEBQYHCAkKCwwNDg9odHRwOi8vbG9jYWxob3N0OjUxNzOIrFmB",
+      "id": "DqVpxXfRIF6AJaxEANkTSe75EXa_YZmQWNpLdcCCXQw"
+    }
+  },
+  "certificates": {
+    "pinned-ec.der": "Z4VEFU0mgUOi6Zg4g2Izym0BnD_JrfVlIxQ3j9kU4DE",
+    "pinned-rsa.der": "aFnvTDhS2ZHC3JKqCyGlTRfxhYLVopHL3I0eKFxlAts"
+  },
+  "files": {
+    "segmentMax": 255,
+    "depthMax": 32,
+    "entriesMax": 2000,
+    "maxReplyBytes": 524288,
+    "sessionsMax": 4,
+    "frameUp": 18,
+    "frameDown": 19
+  },
+  "transfer": {
+    "protocol": 1,
+    "clipMaxBytes": 65536,
+    "fileMaxBytes": 268435456,
+    "chunkBytes": 32768,
+    "windowBytes": 1048576,
+    "nameMax": 120,
+    "frameUp": 16,
+    "frameDown": 17
+  },
+  "terminal": {
+    "protocol": 1,
+    "inputMaxBytes": 4096,
+    "inputBytesPerSecond": 16384,
+    "inputBurstBytes": 65536,
+    "outputChunkBytes": 8192,
+    "outputBytesPerSecond": 262144,
+    "idleMs": 900000,
+    "lifetimeMs": 14400000,
+    "openMs": 10000,
+    "minCols": 20,
+    "maxCols": 400,
+    "minRows": 5,
+    "maxRows": 200,
+    "hostCloseReasons": ["disabled", "disconnected", "error", "exited", "idle", "lifetime", "local", "locked", "refused"]
+  },
+  "power": { "actions": ["restart", "sleep", "shutdown"] },
+  "wake": {
+    "maxAdapters": 8,
+    "maxMacs": 4,
+    "ports": [9, 7],
+    "packetBytes": 102,
+    "mac": "02:23:45:67:89:ab",
+    "packet": "ffffffffffff0223456789ab0223456789ab0223456789ab0223456789ab0223456789ab0223456789ab0223456789ab0223456789ab0223456789ab0223456789ab0223456789ab0223456789ab0223456789ab0223456789ab0223456789ab0223456789ab"
+  },
+  "engine": { "statsMaxBytes": 2048 },
+  "uac": {
+    "relayTag": "remote-uac-relay",
+    "challenge": "RUH1",
+    "key": "RUK1",
+    "messages": { "hello": 1, "ping": 2, "pong": 3, "answer": 4, "input": 5, "prompt": 6, "closed": 7, "refused": 8 },
+    "maxPayloadBytes": 524288,
+    "maxFrameBytes": 524389
+  },
+  "releases": {
+    "products": {
+      "connect": { "product": "remote", "installer": "Connect-Setup" },
+      "server": { "product": "remote-server", "installer": "Server-Setup" }
+    },
+    "tagPrefix": "v",
+    "recordsBranch": "updates",
+    "recordMaxBytes": 65536,
+    "signatureContext": "remote-release-manifest-v1\n",
+    "versions": ["0.0.0", "1.2.3", "10.20.30", "999999999.0.0", "1.2.3-dev.0", "1.2.3-dev.10", "1.2.3-rc-1.x7", "1.2.3-0a"],
+    "notVersions": [
+      "01.2.3", "1.02.3", "1.2.03", "1.2.3-dev.01", "1.2.3-00", "1000000000.0.0", "1.2.3-dev.1234567890", "1.2.3-",
+      "1.2.3-dev..1", "1.2.3-dev.", "1.2", "1.2.3.4", "v1.2.3", " 1.2.3", "1.2.3 ", "1.2.3+x"
+    ]
+  }
+}

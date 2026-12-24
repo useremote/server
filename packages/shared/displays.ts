@@ -2,7 +2,6 @@ export type Screen = {
   id: number; virtualized: boolean; x: number; y: number;
   width: number; height: number; hz: number; rotation: number; stream?: number | null;
 };
-export type DisplayChange = "add" | { remove: number } | { arrange: Screen[] };
 
 /**
  * A display as every viewer may see it, whatever their role: its kind, size and place on the host.

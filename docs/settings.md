@@ -8,9 +8,9 @@
 - **Account** holds your profile, sign-in methods, signed-in browsers and account deletion.
 - **Server** is for the Owner and Admins: the server name and, under **Advanced**, the idle timeout, stream limits and update channel. The Owner also sets **Admins can add devices**, runs diagnostics and transfers ownership.
 - A device's **Settings** tab is for people who manage it: name and icon, automatic removal, session approval, muting, removal and, under **Advanced**, video, sound and privacy settings.
-- Use the gear in the Windows host app to open its own settings. See [Host app](../apps/desktop/README.md#current-behavior).
+- Use the gear in the Windows host app to open its own settings. See [Remote Connect](https://github.com/useremote/connect).
 
-Account preferences and server settings are stored in `auth.json`. Device settings are stored with their device record. Changes made from the stream toolbar are stored per device in the browser under `remote.sessionSettings.v2`. Field definitions and validation live in [dashboard settings](../apps/dashboard/src/lib/settings.ts) and [server settings](../apps/dashboard/server/settings.ts).
+Account preferences and server settings are stored in `auth.json`. Device settings are stored with their device record. Changes made from the stream toolbar are stored per device in the browser under `remote.sessionSettings.v2`. Field definitions and validation live in [dashboard settings](../dashboard/src/lib/settings.ts) and [server settings](../dashboard/server/settings.ts).
 
 ## Devices
 
@@ -55,7 +55,7 @@ Automatic bitrate follows the picture size: Performance streams a third less, Qu
 - The statistics panel shows bitrate, the round trip from browser to host, picture and frame rate. Turn on **Advanced** for the dashboard and host round trips, added delay, decode timing and what adaptation holds. Host engine measurements are available to the Owner with **Share system details** enabled on the host.
 - The viewer retries eligible drops 8 times over about a minute. If those run out because the computer went offline, the stream starts again by itself when the computer is back. If the host stops sharing, start it again and choose **Reconnect** in the viewer.
 - When an authorized Owner or Admin connects to a busy device, **Disconnect and connect?** names the session they would replace. If that session changes before confirmation, connect again to confirm the new session.
-- While Windows shows a permission prompt or the lock screen, remote input pauses. The session says so and offers **Ask for help**, which notifies the other people who manage the device. With **Answer Windows permission prompts remotely** on in Remote Connect, the owner can approve or deny a prompt from their notifications, and an Administrative session can use it ([remote permission prompts](uac.md)).
+- While Windows shows a permission prompt or the lock screen, remote input pauses. The session says so and offers **Ask for help**, which notifies the other people who manage the device. With **Answer Windows permission prompts remotely** on in Remote Connect, the owner can approve or deny a prompt from their notifications, and an Administrative session can use it ([remote permission prompts](https://github.com/useremote/connect/blob/main/docs/uac.md)).
 - On a phone or tablet, a keyboard button types into the computer (US layout). A tap clicks, holding right-clicks and two fingers scroll. View only offers none of these.
 
 ### Hidden tabs
@@ -66,7 +66,7 @@ A tab in the background drops to 5 fps, half size and a quarter of the bitrate a
 
 Use the stream toolbar's monitor menu to switch displays. It groups physical monitors and virtual displays. The Owner can add a virtual display or click its trash icon twice to remove it when the Windows driver and host permissions allow.
 
-A named stream resolution can exceed the physical display size. Virtual display width and height each accept 480 to 4096 pixels. Choose **Landscape** or **Portrait** for a virtual display. On Windows, remote relative mouse motion stays within the streamed display. Switching displays leaves the pointer in place. See [virtual display](architecture.md#virtual-display).
+A named stream resolution can exceed the physical display size. Virtual display width and height each accept 480 to 4096 pixels. Choose **Landscape** or **Portrait** for a virtual display. On Windows, remote relative mouse motion stays within the streamed display. Switching displays leaves the pointer in place. See [virtual display](https://github.com/useremote/connect/blob/main/docs/architecture.md).
 
 ## Accounts, roles and invitations
 
@@ -78,7 +78,7 @@ A username is 3 to 32 lowercase letters, digits, dots, hyphens or underscores. E
 - The old username stays on the account in `oldUsernames` and is reserved for 30 days (`RESERVED_DAYS` in `server/accounts.ts`). In that time nobody else can take it, so nobody can pass as the person right after a rename. The account itself can take its own name back. Sign-in only ever matches current usernames. The name becomes available to others after 30 days. The account keeps its prior names until they are reused by that account or the account is deleted.
 - History records "Username changed from X to Y", and "by Name" when someone else did it.
 - `PUT /api/account/username` takes `{ username }`. `PUT /api/users/:id/username` takes the same for another account, where `:id` is the account id.
-- The server's administrator can rename an account from the command line, with the dashboard stopped: `node scripts/rename-account.ts <current-username> <new-username>` from `apps/dashboard` (add `--dry-run` to check first, and set `REMOTE_AUTH_FILE` for a data file other than the default). It writes History too.
+- The server's administrator can rename an account from the command line, with the dashboard stopped: `node scripts/rename-account.ts <current-username> <new-username>` from `dashboard` (add `--dry-run` to check first, and set `REMOTE_AUTH_FILE` for a data file other than the default). It writes History too.
 
 ### Deleting an account
 

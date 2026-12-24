@@ -1,5 +1,5 @@
 // The owner's remote terminal, relayed by the dashboard between the owner's browser and a host.
-// No imports and no DOM: the dashboard server and page both use these rules, and apps/desktop/src/terminal.rs
+// No imports and no DOM: the dashboard server and page both use these rules, and Remote Connect's src/terminal.rs
 // mirrors the limits (a test there checks they match).
 //
 // Wire format
@@ -95,7 +95,7 @@ export const validInput = (data: unknown): data is string =>
 /**
  * An answer a terminal sends by itself to the shell's query, such as a cursor position (`ESC[12;5R`), device
  * attributes (`ESC[?1;0c`) or status (`ESC[0n`). Only these may be marked automatic, so typing can't pass as one.
- * apps/desktop/src/terminal.rs `vt_reply` is the same check.
+ * Remote Connect's src/terminal.rs `vt_reply` is the same check.
  */
 export const isVtReply = (data: string) => /^\u001b\[[?>]?[0-9;]{0,32}[Rcn]$/.test(data);
 

@@ -1,18 +1,15 @@
-// Writes the release manifest of one app and, when both signing keys are given, its signed record.
-//   node .github/release-manifest.mjs <connect|server> <dir>
-// <dir> holds the app's installer. manifest.json gives its size and SHA-256. record.json holds that manifest's exact text
+// Writes the release manifest of Remote Server and, when both signing keys are given, its signed record.
+//   node .github/release-manifest.mjs <dir>
+// <dir> holds the installer. manifest.json gives its size and SHA-256. record.json holds that manifest's exact text
 // with both signatures, and is what the app's update check reads: release.yml commits it to the `updates` branch as
 // <tag>.json, so a release itself carries nothing but the installer.
 //
-// Each app has its own version, and the build stops when the app's own files disagree about it (VERSION_FILES).
+// The build stops when the files that name the version disagree about it (VERSION_FILES).
 //
 // The channel comes from the branch (GITHUB_REF): main is stable (v1.2.3), dev is Dev (v1.2.3-dev.N, with N from
-// REMOTE_PRERELEASE). Any other branch is a development build,
-// whose manifest is never signed. The manifest also records the host's data schema (apps/desktop/src/datadir.rs), so
-// an app only offers an older release that can read its data.
+// REMOTE_PRERELEASE). Any other branch is a development build, whose manifest is never signed.
 //
-// The manifest records BRIDGE_PROTOCOL (packages/shared/releases.ts), so Remote Connect skips releases
-// its dashboard can't serve.
+// The manifest records BRIDGE_PROTOCOL (packages/shared/releases.ts), the version of the link to Remote Connect.
 //
 // The protected sign job supplies both PKCS#8 secrets and the same raw public pins as the build. There are two key sets:
 // stable releases are signed with the stable set (environment `release`, main only) and checked against
@@ -25,24 +22,21 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BRIDGE_PROTOCOL, RELEASE_APPS, SIGNATURE_CONTEXT, channelForBranch, channelMismatch, installerName, stampVersion } from "../packages/shared/releases.ts";
+import { BRIDGE_PROTOCOL, PRODUCT, SIGNATURE_CONTEXT, channelForBranch, channelMismatch, installerName, stampVersion } from "../packages/shared/releases.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 export const MANIFEST_FILE = "manifest.json";
 export const RECORD_FILE = "record.json";
-/** Where each app's version is written. All of them must agree. */
-export const VERSION_FILES = {
-  connect: ["apps/desktop/tauri.conf.json", "apps/desktop/Cargo.toml"],
-  server: ["apps/server/desktop/tauri.conf.json", "apps/server/desktop/Cargo.toml", "apps/server/package.json", "apps/dashboard/package.json"],
-};
+/** Where the version is written. All of them must agree. */
+export const VERSION_FILES = ["app/tauri.conf.json", "app/Cargo.toml", "cli/package.json", "dashboard/package.json"];
 
 function fail(message) {
   console.error(message);
   process.exit(1);
 }
 
-export function releaseVersion(app, repo = root) {
-  const found = VERSION_FILES[app].map((file) => {
+export function releaseVersion(repo = root) {
+  const found = VERSION_FILES.map((file) => {
     const text = readFileSync(join(repo, file), "utf8");
     return [file, file.endsWith(".toml") ? /^version\s*=\s*"([^"]+)"/m.exec(text)?.[1] : JSON.parse(text).version];
   });
@@ -52,15 +46,8 @@ export function releaseVersion(app, repo = root) {
   return version;
 }
 
-/** DATA_SCHEMA in apps/desktop/src/datadir.rs: the newest host data schema this release reads. */
-export function dataSchema(repo = root) {
-  const n = Number(/pub const DATA_SCHEMA: u32 = (\d+);/.exec(readFileSync(join(repo, "apps/desktop/src/datadir.rs"), "utf8"))?.[1]);
-  if (!Number.isSafeInteger(n) || n < 1) throw new Error("apps/desktop/src/datadir.rs has no DATA_SCHEMA.");
-  return n;
-}
-
-export function buildManifest({ app, dir, version, commit, engineCommit, channel = "stable", schema = dataSchema() }) {
-  const name = installerName(app, version);
+export function buildManifest({ dir, version, commit, engineCommit, channel = "stable" }) {
+  const name = installerName(version);
   const path = join(dir, name);
   if (!existsSync(path)) throw new Error(`${name} is missing from ${dir}.`);
   const data = readFileSync(path);
@@ -69,8 +56,7 @@ export function buildManifest({ app, dir, version, commit, engineCommit, channel
   for (const [what, sha] of [["commit", commit], ["engine commit", engineCommit]]) if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`The ${what} ${sha} isn't a full SHA-1.`);
   const mismatch = channelMismatch(channel, version);
   if (mismatch) throw new Error(mismatch);
-  // dataSchema is Remote Connect's data; only its manifest carries it.
-  return { schema: 1, product: RELEASE_APPS[app].product, channel, version, commit, engineCommit, protocol: BRIDGE_PROTOCOL, ...(app === "connect" && { dataSchema: schema }), files };
+  return { schema: 1, product: PRODUCT, channel, version, commit, engineCommit, protocol: BRIDGE_PROTOCOL, files };
 }
 
 /** Signs the manifest bytes. Returns the base64 signature and the base64 raw public key. */
@@ -113,23 +99,23 @@ function generateKeys(set = "stable") {
 }
 
 function main() {
-  const [app, dir, ...rest] = process.argv.slice(2);
-  if (app === "--generate-keys" && !rest.length) return generateKeys(dir);
-  if (!Object.hasOwn(RELEASE_APPS, app ?? "") || !dir || rest.length) fail("Usage: node .github/release-manifest.mjs <connect|server> <dir> | --generate-keys [stable|prerelease]");
+  const [dir, set, ...rest] = process.argv.slice(2);
+  if (dir === "--generate-keys" && !rest.length) return generateKeys(set);
+  if (!dir || set !== undefined) fail("Usage: node .github/release-manifest.mjs <dir> | --generate-keys [stable|prerelease]");
   try {
     const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
     const ref = process.env.GITHUB_REF ?? "";
     const build = channelForBranch(ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : "");
     const channel = build === "development" ? "stable" : build;
-    const version = stampVersion(releaseVersion(app), channel, channel === "stable" ? undefined : process.env.REMOTE_PRERELEASE);
+    const version = stampVersion(releaseVersion(), channel, channel === "stable" ? undefined : process.env.REMOTE_PRERELEASE);
     const commit = git("rev-parse", "HEAD");
     const engineCommit = git("rev-parse", "HEAD:engine");
-    const manifest = buildManifest({ app, dir, version, channel, commit, engineCommit });
+    const manifest = buildManifest({ dir, version, channel, commit, engineCommit });
     if (build === "development") manifest.channel = "development";
     const bytes = Buffer.from(JSON.stringify(manifest, null, 2) + "\n", "utf8");
     const written = manifest.channel;
     writeFileSync(join(dir, MANIFEST_FILE), bytes);
-    console.log(`Wrote ${MANIFEST_FILE} for ${RELEASE_APPS[app].title} ${version} (${written}).`);
+    console.log(`Wrote ${MANIFEST_FILE} for Remote Server ${version} (${written}).`);
     const pem = process.env.REMOTE_RELEASE_SIGNING_KEY;
     const mlPem = process.env.REMOTE_RELEASE_MLDSA65_SIGNING_KEY;
     const pins = expectedPins(written);

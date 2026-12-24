@@ -1,9 +1,8 @@
-// Release checks shared by the dashboard (server and page) and the host app's window.
+// Release checks shared by the dashboard's server and page.
 // No imports and no DOM, so the Node server and the browser can both use it.
 //
-// Each app has its own releases and version: Remote Connect (connect-v1.2.3) and Remote Server (server-v1.2.3), each with
-// one file, its installer. A release counts only when it is installable: published, with a tag that is exactly its app
-// and version, and with a signed record on the repository's `updates` branch (recordPath). The record holds the release
+// A release (v1.2.3) has one file, the Remote Server installer. It counts only when it is installable: published, with a tag
+// that is exactly its version, and with a signed record on the repository's `updates` branch (recordPath). The record holds the release
 // manifest's exact text and its Ed25519 and ML-DSA-65 signatures. The manifest names the same product, channel and
 // version and gives the installer's size and SHA-256. The ML-DSA-65 signature is required when its public key is
 // configured (update-trust.ts).
@@ -12,31 +11,27 @@
 // signs Dev releases, from dev. A manifest is accepted only when the key set of its own
 // channel signed it, so a pre-release key can never produce a stable release. A copy with no pre-release keys never
 // accepts Dev releases. See docs/security.md#release-signing.
-// The host independently verifies the signed manifest and the downloaded bytes before installation.
+// The Remote Server app independently verifies the signed manifest and the downloaded bytes before installation
+// (crates/update).
 //
-// Release channels. One app and one dashboard follow whichever channel their owner picks:
+// Release channels. The app follows its build's own channel, the dashboard whichever its owner picks:
 //   stable        main          1.2.3                      accepts stable
 //   dev           dev           1.2.3-dev.N (prerelease)   accepts dev and stable
 // The newest version among the accepted channels wins. A build made from any other branch is "development" and is
-// never offered updates. apps/desktop/src/channel.rs keeps the same rules for the host app.
+// never offered updates. crates/update/src/channel.rs keeps the same rules for the app.
 
 export const CHANNELS = ["stable", "dev"] as const;
 export type Channel = (typeof CHANNELS)[number];
-/** The two apps, by the names packages/update checks. `product` is the manifest's. */
-export const RELEASE_APPS = {
-  connect: { product: "remote", title: "Connect", installer: "Connect-Setup" },
-  server: { product: "remote-server", title: "Server", installer: "Server-Setup" },
-} as const;
-export type ReleaseApp = keyof typeof RELEASE_APPS;
+/** The manifest's `product`, which crates/update checks too. Remote Connect's releases name another one. */
+export const PRODUCT = "remote-server";
 
-export const releaseTag = (app: ReleaseApp, version: string) => `${app}-v${version}`;
+export const releaseTag = (version: string) => `v${version}`;
 /** The one file of a release. */
-export const installerName = (app: ReleaseApp, version: string) => `${RELEASE_APPS[app].installer}-${version}-x64.exe`;
-/** The version a tag of `app` names, or null when the tag is anything but the app and a canonical version. */
-export function versionOfTag(app: ReleaseApp, tag: string): string | null {
-  const prefix = `${app}-v`;
-  const version = tag.slice(prefix.length);
-  return tag.startsWith(prefix) && isCanonicalVersion(version) ? version : null;
+export const installerName = (version: string) => `Server-Setup-${version}-x64.exe`;
+/** The version a tag names, or null when the tag is anything but "v" and a canonical version. */
+export function versionOfTag(tag: string): string | null {
+  const version = tag.slice(1);
+  return tag.startsWith("v") && isCanonicalVersion(version) ? version : null;
 }
 
 /** What a build was made as. Development builds (local, or another branch) take no published updates. */
@@ -44,7 +39,7 @@ export type BuildChannel = Channel | "development";
 
 export const isChannel = (value: unknown): value is Channel => typeof value === "string" && (CHANNELS as readonly string[]).includes(value);
 
-/** Names and one-line descriptions for the channel picker, the same in the dashboard and the host app. */
+/** Names and one-line descriptions for the channel picker. */
 export const CHANNEL_INFO: Record<BuildChannel, { label: string; description: string }> = {
   stable: { label: "Stable", description: "Tested releases from main. Recommended." },
   dev: { label: "Dev", description: "Upcoming features from dev, and stable releases when they are newer." },
@@ -125,8 +120,8 @@ export type KeySet = "stable" | "prerelease";
 export const KEY_SETS: readonly KeySet[] = ["stable", "prerelease"];
 export const keySetFor = (channel: Channel): KeySet => (channel === "stable" ? "stable" : "prerelease");
 /**
- * The version of the link between the host app and the dashboard (/api/host). Raise it when either side
- * changes it incompatibly. Each release manifest records its protocol, and the dashboard sends its own when
+ * The version of the link between Remote Connect and the dashboard (/api/host). Raise it in both repositories
+ * (protocol/) when either side changes it incompatibly. Each release manifest records its protocol, and the dashboard sends its own when
  * a host connects, so a host app installs only releases its dashboard can serve.
  */
 export const BRIDGE_PROTOCOL = 1;
@@ -167,12 +162,6 @@ export interface ReleaseCheck {
   error?: string;
   /** Why the listed releases can't be installed here, such as no trusted signing key. Install stays off while set. */
   blocked?: string;
-  /**
-   * The host app only: after switching to a more stable channel, its newest release when that is older than this
-   * build. Never installed by itself, only by an explicit "Install <version> from <channel>", and only offered when
-   * that release can read this computer's data (its manifest's dataSchema).
-   */
-  downgrade?: Release;
 }
 
 /** What to tell people when GitHub refuses the check. It answers 404 for a private repository it can't read. */
@@ -234,7 +223,7 @@ export function compareVersions(a: Version, b: Version) {
 
 // ---------- installable releases ----------
 
-// The canonical version grammar, the same as canonical_version in apps/desktop/src/channel.rs: major.minor.patch, each
+// The canonical version grammar, the same as canonical_version in crates/update/src/channel.rs: major.minor.patch, each
 // 0 or a number of up to 9 digits without a leading zero, then optionally "-" and dot-separated identifiers. A numeric
 // identifier follows the same rule; any other is letters, digits and "-". 01.2.3, 1.2.3-dev.01 and 1.2.3- are refused.
 const NUMBER = "(?:0|[1-9]\\d{0,8})";
@@ -247,7 +236,7 @@ export const isCanonicalVersion = (version: string) => CANONICAL.test(version);
 /** The signed release manifest, written by .github/release-manifest.mjs. */
 export interface ReleaseManifest {
   schema: 1;
-  product: (typeof RELEASE_APPS)[ReleaseApp]["product"];
+  product: typeof PRODUCT;
   channel: string;
   version: string;
   /** The source commit the release was built from. */
@@ -255,27 +244,14 @@ export interface ReleaseManifest {
   engineCommit: string;
   /** BRIDGE_PROTOCOL of the release. Manifests from before this field speak protocol 1. */
   protocol?: number;
-  /** The newest host data schema the release reads (apps/desktop/src/datadir.rs). Manifests from before the field read 1. */
-  dataSchema?: number;
   files: ReleaseFile[];
-}
-
-/** The bridge protocol a manifest's release speaks. */
-export const manifestProtocol = (m: Pick<ReleaseManifest, "protocol">) => m.protocol ?? 1;
-
-/**
- * Whether a host app may install a release. `dashboard` is the protocol its dashboard sent; while that is
- * unknown, only releases that keep the host app's own protocol qualify.
- */
-export function protocolCompatible(m: Pick<ReleaseManifest, "protocol">, dashboard: number | undefined, running = BRIDGE_PROTOCOL) {
-  return manifestProtocol(m) === (dashboard ?? running);
 }
 
 const hex = (n: number) => new RegExp(`^[0-9a-f]{${n}}$`);
 const fileName = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
-/** Reads the manifest of one of `app`'s releases and checks every field. Returns why it's unusable instead of throwing. */
-export function parseManifest(text: string, app: ReleaseApp): ReleaseManifest | string {
+/** Reads a release's manifest and checks every field. Returns why it's unusable instead of throwing. */
+export function parseManifest(text: string): ReleaseManifest | string {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -284,11 +260,10 @@ export function parseManifest(text: string, app: ReleaseApp): ReleaseManifest | 
   }
   const m = raw as Partial<ReleaseManifest> | null;
   if (!m || typeof m !== "object" || m.schema !== 1) return "The release manifest has an unknown format.";
-  if (m.product !== RELEASE_APPS[app].product) return "The release manifest is for another product.";
+  if (m.product !== PRODUCT) return "The release manifest is for another product.";
   if (typeof m.channel !== "string" || typeof m.version !== "string" || !isCanonicalVersion(m.version)) return "The release manifest has no valid channel and version.";
   if (typeof m.commit !== "string" || !hex(40).test(m.commit) || typeof m.engineCommit !== "string" || !hex(40).test(m.engineCommit)) return "The release manifest has no valid commits.";
   if (m.protocol !== undefined && (!Number.isSafeInteger(m.protocol) || m.protocol < 1)) return "The release manifest has no valid protocol.";
-  if (m.dataSchema !== undefined && (!Number.isSafeInteger(m.dataSchema) || m.dataSchema < 1)) return "The release manifest has no valid data schema.";
   if (!Array.isArray(m.files) || m.files.length !== 1) return "The release manifest doesn't list exactly one file.";
   for (const f of m.files as Partial<ReleaseFile>[]) {
     if (!f || typeof f.name !== "string" || !fileName.test(f.name)) return "The release manifest lists a file with an invalid name.";
@@ -298,12 +273,12 @@ export function parseManifest(text: string, app: ReleaseApp): ReleaseManifest | 
 }
 
 /** Checks a verified manifest against the GitHub release it came with. Returns why they disagree, or "". */
-export function manifestMismatch(app: ReleaseApp, manifest: ReleaseManifest, release: GitHubRelease): string {
-  if (versionOfTag(app, release.tag_name) !== manifest.version) return `The manifest is for ${manifest.version}, but the release is tagged ${release.tag_name}.`;
+export function manifestMismatch(manifest: ReleaseManifest, release: GitHubRelease): string {
+  if (versionOfTag(release.tag_name) !== manifest.version) return `The manifest is for ${manifest.version}, but the release is tagged ${release.tag_name}.`;
   const mismatch = channelMismatch(manifest.channel, manifest.version, release.prerelease);
   if (mismatch) return mismatch;
   const [f] = manifest.files;
-  if (f?.name !== installerName(app, manifest.version)) return "The manifest names no installer of this app.";
+  if (f?.name !== installerName(manifest.version)) return "The manifest names no installer of this app.";
   const [asset, ...others] = release.assets?.filter((a) => a.name === f.name) ?? [];
   if (!asset || others.length) return `The release doesn't have exactly one ${f.name}.`;
   if (asset.size !== f.size) return `${f.name} on GitHub isn't the size the manifest gives.`;
@@ -330,16 +305,16 @@ export interface Candidate {
 }
 
 /**
- * Published releases of `app` newer than `current` from the channels `selected` takes, newest first. A release's channel comes from its version, and GitHub's pre-release
+ * Published releases newer than `current` from the channels `selected` takes, newest first. A release's channel comes from its version, and GitHub's pre-release
  * flag must agree with it (stable is never a pre-release, Dev always is).
  */
-export function installableCandidates(app: ReleaseApp, current: string, list: GitHubRelease[], selected: Channel = "stable"): Candidate[] {
+export function installableCandidates(current: string, list: GitHubRelease[], selected: Channel = "stable"): Candidate[] {
   const now = parseVersion(current);
   if (!now) return [];
   const out: { v: Version; c: Candidate }[] = [];
   for (const r of list) {
     if (r.draft) continue;
-    const version = versionOfTag(app, r.tag_name);
+    const version = versionOfTag(r.tag_name);
     const v = version && parseVersion(version);
     const channel = version && channelOfVersion(version);
     if (!v || !channel || !acceptsChannel(selected, channel) || r.prerelease !== (channel !== "stable") || compareVersions(v, now) <= 0) continue;

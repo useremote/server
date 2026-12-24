@@ -1,0 +1,716 @@
+//! Remote's look for its native windows, shared by Remote Connect and Remote Server: the dashboard's theme
+//! (packages/ui/theme.css in useremote/server) applied to Kumo, and the pieces both windows draw (title bar, sections,
+//! rows, dialogs, banners and toasts). Class strings match what `@cloudflare/kumo` 2.20 renders in the web apps,
+//! so the native windows look the same.
+
+pub use kumo_native;
+pub use kumo_native::kumo;
+use kumo_native::kumo::components::{Badge, BadgeVariant, Button, ButtonShape, ButtonVariant, Radio, RadioAppearance, RadioItem, Size};
+use kumo_native::kumo::node::{div, el, icon, span, Component, El, Icon, Node, Vector};
+use kumo_native::kumo::theme::Mode;
+pub use kumo_native::kumo::Appearance;
+use kumo_native::ui::{keyed, Cx, Key};
+use std::time::Instant;
+
+/// Key Kumo's radio labels and give each group one Tab stop. The selection message
+/// moves focus to the picked label (`<key>-<value>`) for the next arrow press.
+pub fn radio<M: Clone + 'static>(cx: &mut Cx<M>, key: &str, radio: Radio, pick: impl Fn(usize) -> M) -> Node {
+    let mut node = radio.render();
+    let Node::El(fieldset) = &mut node else { return node };
+    let enabled: Vec<_> = radio.items.iter().enumerate().filter_map(|(i, item)| (!item.disabled).then_some(i)).collect();
+    let selected = enabled.iter().position(|&i| Some(&radio.items[i].value) == radio.value.as_ref()).unwrap_or(0);
+    for child in &mut fieldset.children {
+        let Node::El(part) = child else { continue };
+        // Kumo 2.20 draws the legend as a plain line above the options.
+        if part.tag == "legend" {
+            part.tag = "div".into();
+        }
+        if part.get_attr("data-kumo-part") != Some("items") {
+            continue;
+        }
+        // A segment's own radio is hidden and takes no room, so the segment says what it is to a screen reader.
+        if radio.appearance == RadioAppearance::Segmented {
+            for (item, child) in radio.items.iter().zip(&mut part.children) {
+                let Node::El(label) = child else { continue };
+                let checked = radio.value.as_ref() == Some(&item.value);
+                label.attrs.push(("role".into(), "radio".into()));
+                label.attrs.push(("aria-checked".into(), checked.to_string()));
+                if item.disabled {
+                    label.attrs.push(("aria-disabled".into(), "true".into()));
+                }
+            }
+        }
+        for (at, &i) in enabled.iter().enumerate() {
+            let Some(Node::El(label)) = part.children.get_mut(i) else { continue };
+            let k = format!("{key}-{}", radio.items[i].value);
+            label.attrs.push(("data-key".into(), k.clone()));
+            label.class.push_str(" focus-visible:ring-2 focus-visible:ring-kumo-brand");
+            // Cards sit in a box that clips them, so their ring goes inside, with the box's corners.
+            if radio.appearance == RadioAppearance::Card {
+                label.class.push_str(" focus-visible:ring-inset first:rounded-t-lg last:rounded-b-lg");
+            }
+            cx.on_radio(&k, at == selected, pick(i));
+            let prev = pick(enabled[(at + enabled.len() - 1) % enabled.len()]);
+            let next = pick(enabled[(at + 1) % enabled.len()]);
+            cx.on_key(&k, move |press| match press.key {
+                Key::Left | Key::Up => Some(prev.clone()),
+                Key::Right | Key::Down => Some(next.clone()),
+                _ => None,
+            });
+        }
+    }
+    node
+}
+
+/// Apply Remote's theme. Call once, before the first frame.
+pub fn init() {
+    theme(&[]);
+}
+
+/// Remote Server's theme: the same with a purple accent instead of blue, to tell its window from Remote Connect's.
+pub fn init_server() {
+    theme(&[
+        (None, "color-kumo-brand", "#7c3aed"),
+        (None, "color-kumo-brand-hover", "#6d28d9"),
+        // Kumo's switch names its blues directly.
+        (None, "color-blue-600", "#7c3aed"),
+        (None, "color-blue-500", "#8b5cf6"),
+        (None, "color-blue-300", "#ddd6fe"),
+        (Some(Mode::Dark), "text-color-kumo-brand", "#c4b5fd"),
+        (Some(Mode::Light), "text-color-kumo-brand", "#7c3aed"),
+    ]);
+}
+
+/// `own` is one app's colors, over the shared ones.
+fn theme(own: &[(Option<Mode>, &str, &str)]) {
+    let both = |k: &str, v: &str| (None, k.to_string(), v.to_string());
+    let dark = |k: &str, v: &str| (Some(Mode::Dark), k.to_string(), v.to_string());
+    let light = |k: &str, v: &str| (Some(Mode::Light), k.to_string(), v.to_string());
+    let mut set = vec![
+        both("color-kumo-muted", "#d4d4d4"),
+        both("color-kumo-star", "#facc15"),
+        dark("color-kumo-canvas", "#000"),
+        dark("color-kumo-base", "#0f0f0f"),
+        dark("color-kumo-elevated", "#060606"),
+        dark("color-kumo-recessed", "#0b0b0b"),
+        dark("color-kumo-control", "#18181b"),
+        dark("color-kumo-tint", "#262626"),
+        dark("color-kumo-fill", "#262626"),
+        dark("color-kumo-hairline", "#262626"),
+        dark("color-kumo-line", "#333"),
+        dark("color-kumo-brand", "#056dff"),
+        dark("text-color-kumo-brand", "#056dff"),
+        dark("text-color-kumo-placeholder", "#8f8f8f"),
+        light("text-color-kumo-placeholder", "#737373"),
+        // As the dashboard's app.css has them.
+        light("color-kumo-muted", "#555"),
+        light("text-color-kumo-subtle", "#686868"),
+        light("text-color-kumo-warning", "#994c00"),
+        // Kumo's brand text is Cloudflare's orange. Blue here too, as in the dark theme.
+        light("text-color-kumo-brand", "var(--color-kumo-brand)"),
+    ];
+    // The last one set wins.
+    set.extend(own.iter().map(|(mode, k, v)| (*mode, k.to_string(), v.to_string())));
+    kumo_native::kumo::theme::set_overrides(set);
+    // Inter everywhere, including text Kumo would set in a monospace face.
+    kumo_native::kumo::text::set_mono_is_sans(true);
+    kumo_native::paint::set_lcd_text(true, 1.6);
+}
+
+// ------------------------------------------------------------------ buttons
+
+/// A Kumo button. Square buttons draw their icon at 16px (18px at size-10), as `theme.css` does.
+pub fn button(label: &str) -> Button {
+    Button::new(label)
+}
+
+pub fn primary(label: &str) -> Button {
+    Button::new(label).variant(ButtonVariant::Primary)
+}
+
+pub fn destructive(label: &str) -> Button {
+    Button::new(label).variant(ButtonVariant::Destructive)
+}
+
+/// An icon-only square button with its accessible name.
+pub fn icon_button(name: &str, label: &str) -> Button {
+    Button::icon_only(name, label).icon_el(icon(name).class("size-4"))
+}
+
+/// A square ghost button, small: the title bar's controls and inline edit buttons.
+pub fn ghost_icon(i: impl Into<Node>, label: &str) -> Button {
+    let mut b = Button { variant: ButtonVariant::Ghost, size: Size::Sm, shape: ButtonShape::Square, aria_label: Some(label.into()), ..Default::default() };
+    match i.into() {
+        Node::Icon(ic) => b.icon = Some(ic.class("size-4")),
+        other => b.children.push(other),
+    }
+    b
+}
+
+/// Draw a button, keyed for its handlers. `busy` shows Kumo's loader and disables it.
+pub fn btn(key: &str, b: Button) -> Node {
+    keyed(key, b.render())
+}
+
+// ------------------------------------------------------------------ window chrome
+
+/// Window control glyphs on a 12px grid with 1px strokes; `theme.css` draws them at 16px in the square buttons.
+fn glyph(body: &str) -> Node {
+    Node::Vector(Vector {
+        width: 16.0,
+        height: 16.0,
+        view_box: (0.0, 0.0, 12.0, 12.0),
+        body: format!(r#"<g fill="none" stroke="currentColor" stroke-width="1">{body}</g>"#),
+        class: String::new(),
+    })
+}
+
+pub fn minimize_glyph() -> Node {
+    glyph(r#"<path d="M1 6.5h10"/>"#)
+}
+pub fn maximize_glyph() -> Node {
+    glyph(r#"<rect x="1.5" y="1.5" width="9" height="9" rx="1"/>"#)
+}
+pub fn restore_glyph() -> Node {
+    glyph(r#"<path d="M3.5 3.5v-1a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-1"/><rect x="1.5" y="3.5" width="7" height="7" rx="1"/>"#)
+}
+pub fn close_glyph() -> Node {
+    glyph(r#"<path d="M2 2l8 8M10 2l-8 8" stroke-linecap="round"/>"#)
+}
+
+/// The useremote logo's lines (docs/assets/logo.svg) without its background, in the text color of `class`.
+pub fn logo(class: &str) -> Node {
+    Node::Vector(Vector {
+        width: 24.0,
+        height: 24.0,
+        view_box: (8.0, 7.5, 48.0, 48.0),
+        body: r#"<g fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 45V20a8 8 0 0 1 8-8h24a8 8 0 0 1 8 8v22a9 9 0 0 1-9 9H23"/><path d="M23 25v7a9 9 0 0 0 18 0v-7"/></g>"#.into(),
+        class: class.into(),
+    })
+}
+
+/// What the title bar's buttons send.
+#[derive(Clone)]
+pub struct TitleMsgs<M> {
+    pub minimize: M,
+    pub maximize: M,
+    pub close: M,
+}
+
+/// The window has no system title bar: this header drags the window and holds its controls.
+/// `title` is the app's name; `badge` the dot badge beside the controls (Paired, Not paired ...).
+pub fn title_bar<M: Clone>(cx: &mut Cx<M>, title: &str, badge: Option<&str>, maximized: bool, close_label: &str, msgs: TitleMsgs<M>) -> Node {
+    let badge = badge.map(|b| Badge::new(b).variant(BadgeVariant::Neutral).dot().render());
+    title_bar_with(cx, "text-kumo-default", title, badge, maximized, close_label, msgs)
+}
+
+/// An app's name without the "(Dev)" a build from the dev branch carries, and whether it had one.
+pub fn split_dev(name: &str) -> (&str, bool) {
+    name.strip_suffix(" (Dev)").map_or((name, false), |n| (n, true))
+}
+
+/// The title bar with the logo in another color (`logo_class`) and any badge. "(Dev)" in the name shows as a pill.
+pub fn title_bar_with<M: Clone>(cx: &mut Cx<M>, logo_class: &str, title: &str, badge: Option<Node>, maximized: bool, close_label: &str, msgs: TitleMsgs<M>) -> Node {
+    cx.drag_region("titlebar");
+    cx.on_double_click("titlebar", msgs.maximize.clone());
+    cx.on_click("win-min", msgs.minimize);
+    cx.on_click("win-max", msgs.maximize);
+    cx.on_click("win-close", msgs.close);
+    cx.tooltip("win-close", close_label);
+    let close_hover = cx.is_hovered("win-close");
+    let close = if close_hover {
+        // Close turns into Kumo's destructive button while hovered.
+        Button { variant: ButtonVariant::Destructive, size: Size::Sm, shape: ButtonShape::Square, aria_label: Some(close_label.into()), ..Default::default() }
+            .child(close_glyph())
+    } else {
+        ghost_icon(close_glyph(), close_label)
+    };
+    let divider = badge.as_ref().map(|_| span().class("mx-1.5 h-4 w-px bg-kumo-line"));
+    keyed(
+        "titlebar",
+        el("header")
+            // Clipped, so its glyphs count as inside it and the page under it can scroll by moving what was drawn.
+            .class("flex overflow-hidden h-[58px] shrink-0 items-center gap-2.5 border-b border-kumo-line pr-3 pl-6")
+            .child(span().class("inline-flex size-6 shrink-0 items-center justify-center").child(logo(logo_class)))
+            .child(span().class("text-base font-semibold text-kumo-default").text(split_dev(title).0))
+            .child_opt(split_dev(title).1.then(|| Badge::new("Dev").variant(BadgeVariant::Orange).render()))
+            .child(div().class("flex-1 self-stretch"))
+            .child_opt(badge)
+            .child_opt(divider)
+            .child(
+                div()
+                    .class("flex items-center gap-1")
+                    .child(btn("win-min", ghost_icon(minimize_glyph(), "Minimize")))
+                    .child(btn(
+                        "win-max",
+                        ghost_icon(if maximized { restore_glyph() } else { maximize_glyph() }, if maximized { "Restore" } else { "Maximize" }),
+                    ))
+                    .child(span().class("inline-flex cursor-default").child(btn("win-close", close))),
+            ),
+    )
+}
+
+// ------------------------------------------------------------------ sections and rows
+
+/// A heading over a card of rows.
+pub fn section(title: &str, action: Option<Node>, rows: Vec<Node>) -> Node {
+    el("section")
+        .class("grid grid-cols-1 gap-2")
+        .child(
+            div()
+                .class("flex min-h-7 items-end justify-between gap-2")
+                .child(el("h2").class("text-kumo-default text-lg font-semibold").text(title))
+                .child_opt(action),
+        )
+        .child(card(rows))
+        .into()
+}
+
+/// A page's title with an optional quiet note, a back button and actions on the right.
+pub fn page_heading<M: Clone>(cx: &mut Cx<M>, title: &str, meta: Option<String>, back: Option<M>, actions: Vec<Node>) -> Node {
+    let mut head = div().class("flex min-w-72 flex-1 items-center gap-2");
+    if let Some(back) = back {
+        cx.on_click("back", back);
+        cx.tooltip("back", "Back");
+        head = head.child(btn(
+            "back",
+            Button::icon_only("arrow-left", "Back").variant(ButtonVariant::Ghost).icon_el(icon("arrow-left").class("size-4")).class("-ml-2 text-kumo-subtle"),
+        ));
+    }
+    head = head.child(
+        div()
+            .class("flex min-w-0 flex-1 items-baseline gap-3")
+            .child(keyed("page-heading", el("h1").class("text-kumo-default font-semibold min-w-0 truncate rounded-sm text-2xl leading-8 outline-none").text(title)))
+            .child_opt(meta.map(|m| span().class("truncate text-sm text-kumo-subtle tabular-nums").text(m))),
+    );
+    // In a narrow window the actions go under the title instead of cutting it short.
+    div()
+        .class("flex min-h-9 flex-wrap items-center gap-2")
+        .child(head)
+        .child_opt((!actions.is_empty()).then(|| div().class("flex shrink-0 items-center gap-2").children(actions)))
+        .into()
+}
+
+/// A row that opens another page, with how things stand there. `tone` puts a green or amber dot before it.
+pub fn nav_row<M: Clone>(cx: &mut Cx<M>, key: &str, label: &str, value: &str, tone: Option<bool>, go: M) -> Node {
+    cx.on_click(key, go);
+    keyed(
+        key,
+        el("button")
+            .attr("type", "button")
+            .class("flex min-h-12 w-full cursor-pointer items-center gap-4 border-t border-kumo-hairline px-4 py-2.5 text-left first:border-t-0 hover:bg-kumo-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kumo-brand")
+            .child(span().class("w-32 shrink-0 text-sm text-kumo-default").text(label))
+            .child(
+                span()
+                    .class("flex min-w-0 flex-1 items-center gap-2 text-sm text-kumo-subtle")
+                    .child_opt(tone.map(dot))
+                    .child(span().class("truncate").text(value)),
+            )
+            .child(icon("caret-right").class("size-4 shrink-0 text-kumo-subtle")),
+    )
+}
+
+/// The small green (fine) or amber dot before a status.
+pub fn dot(fine: bool) -> El {
+    span().class(if fine { "size-1.5 shrink-0 rounded-full bg-kumo-success" } else { "size-1.5 shrink-0 rounded-full bg-kumo-warning" })
+}
+
+/// A percentage as Kumo's Meter, or `missing` in words without one.
+pub fn meter(label: &str, value: Option<f64>, missing: &str) -> Node {
+    let m = kumo_native::kumo::components::Meter::new(label, value.unwrap_or(0.0) as f32);
+    m.custom_value(value.map_or_else(|| missing.to_string(), |v| format!("{}%", v.round()))).render()
+}
+
+/// Kumo's LayerCard with no padding, holding rows.
+pub fn card(rows: Vec<Node>) -> Node {
+    div().class("overflow-hidden rounded-lg bg-kumo-base shadow-xs ring ring-kumo-line p-0").children(rows).into()
+}
+
+pub fn row(children: Vec<Node>) -> Node {
+    div().class("flex min-h-12 items-center gap-4 border-t border-kumo-hairline px-4 py-2.5 first:border-t-0").children(children).into()
+}
+
+/// A label and a value.
+pub fn fact(label: &str, value: Vec<Node>) -> Node {
+    row(vec![
+        span().class("w-32 shrink-0 text-sm text-kumo-subtle").text(label).into(),
+        div().class("flex min-w-0 flex-1 items-center gap-2 text-sm").children(value).into(),
+    ])
+}
+
+/// A row around a control, as high with a button or a segmented control as with a switch. Its label brings `py-1` of its
+/// own, for when it wraps. The line above it comes on top of the 48px, so its text sits on whole pixels.
+pub fn control_row(children: Vec<Node>) -> Node {
+    div().class("flex min-h-[49px] items-center gap-4 border-t border-kumo-hairline px-4 py-1 first:min-h-12 first:border-t-0").children(children).into()
+}
+
+/// A setting with a switch. `state` is a short value or a Badge before the switch. `why` disables the switch and says
+/// why (see [`with_reason`]).
+pub fn setting_row<M: Clone>(cx: &mut Cx<M>, key: &str, label: &str, state: Option<Node>, checked: bool, why: Option<&str>, toggle: M) -> Node {
+    let mut control = switch(key, label, checked, why.is_some());
+    match why {
+        Some(why) => control = with_reason(cx, key, label, why, control),
+        None => cx.on_click(key, toggle),
+    }
+    let mut c = vec![span().class("min-w-0 flex-1 py-1 text-sm").text(label).into()];
+    c.extend(state);
+    c.push(control);
+    control_row(c)
+}
+
+/// A disabled control keyed `key`, with the reason as its tooltip. Tab skips a disabled control, so the space around it
+/// takes the focus and shows the same tooltip. A screen reader finds the reason on both.
+pub fn with_reason<M: Clone>(cx: &mut Cx<M>, key: &str, label: &str, why: &str, control: Node) -> Node {
+    let stop = format!("{key}-why");
+    cx.tooltip(key, why);
+    cx.tooltip(&stop, why);
+    cx.focusable(&stop);
+    keyed(
+        &stop,
+        span()
+            .attr("aria-label", label)
+            .class("inline-flex shrink-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-kumo-brand")
+            .child(control),
+    )
+}
+
+/// The Appearance setting. Each option is keyed `appearance-<name>`.
+pub fn appearance_row<M: Clone + 'static>(cx: &mut Cx<M>, now: Appearance, pick: impl Fn(Appearance) -> M) -> Node {
+    let options = Appearance::ALL.map(|a| RadioItem::new(a.label(), a.name())).to_vec();
+    let group = Radio::new(options).appearance(RadioAppearance::Segmented).horizontal().value(now.name());
+    let mut group = radio(cx, "appearance", group, |i| pick(Appearance::ALL[i]));
+    if let Node::El(fieldset) = &mut group {
+        for child in &mut fieldset.children {
+            if let Node::El(items) = child {
+                items.attrs.push(("aria-label".into(), "Appearance".into()));
+            }
+        }
+    }
+    action_row("Appearance", None, vec![group])
+}
+
+/// A short value on the right of a row.
+pub fn value(text: impl Into<String>) -> El {
+    span().class("min-w-0 max-w-[60%] truncate text-sm text-kumo-subtle tabular-nums").text(text.into())
+}
+
+/// Kumo's switch, keyed: a click toggles it.
+pub fn switch(key: &str, label: &str, checked: bool, disabled: bool) -> Node {
+    use kumo_native::kumo::components::Switch;
+    let mut s = Switch::bare().checked(checked);
+    if disabled {
+        s = s.disabled();
+    }
+    let mut n = s.render();
+    // The row shows the label; the switch carries it only for assistive tech.
+    if let Node::El(e) = &mut n {
+        e.attrs.retain(|(k, _)| k != "aria-label");
+        e.attrs.push(("aria-label".into(), label.to_string()));
+    }
+    keyed(key, n)
+}
+
+/// A row with a label, an optional value on the right and actions.
+pub fn action_row(label: &str, value: Option<Node>, actions: Vec<Node>) -> Node {
+    let mut c = vec![span().class("min-w-0 flex-1 py-1 text-sm").text(label).into()];
+    c.extend(value);
+    c.extend(actions);
+    control_row(c)
+}
+
+/// A warning line with its icon, for a row.
+pub fn warning_line(text: &str) -> Node {
+    span()
+        .class("flex min-w-0 flex-1 items-start gap-2 text-sm text-kumo-default")
+        .child(span().class("flex h-lh items-center").child(icon("warning-circle").class("text-kumo-warning")))
+        .text(text)
+        .into()
+}
+
+/// A label with the red required marker, as in the dashboard's forms.
+pub fn required(label: &str) -> El {
+    span().text(label).child(span().class("ml-0.5 text-kumo-danger").text("*"))
+}
+
+/// A figure under its name, for a row of them.
+pub fn detail(label: &str, value: impl Into<String>) -> Node {
+    div()
+        .class("grid min-w-0 content-start gap-0.5 text-sm")
+        .child(span().class("text-kumo-subtle").text(label))
+        .child(span().class("tabular-nums").text(value.into()))
+        .into()
+}
+
+/// A row of three meters or details, in equal columns.
+pub fn thirds(children: Vec<Node>) -> Node {
+    row(vec![div().class("grid flex-1 grid-cols-3 gap-6 py-1").children(children).into()])
+}
+
+/// "3 days 4 hours", in the two largest units.
+pub fn format_uptime(seconds: u64) -> String {
+    let unit = |n: u64, name: &str| format!("{n} {name}{}", if n == 1 { "" } else { "s" });
+    let (d, h, m) = (seconds / 86400, seconds / 3600 % 24, seconds / 60 % 60);
+    match (d, h) {
+        (0, 0) => unit(m, "minute"),
+        (0, _) => format!("{} {}", unit(h, "hour"), unit(m, "minute")),
+        _ => format!("{} {}", unit(d, "day"), unit(h, "hour")),
+    }
+}
+
+// ------------------------------------------------------------------ diagnostics
+
+/// One test and its result, for [`tests`]. `status` is "pass", "warn", "fail" or anything else for not tested.
+pub struct Test<'a> {
+    pub status: &'a str,
+    pub title: &'a str,
+    pub detail: &'a str,
+    /// The button that fixes it.
+    pub fix: Option<Node>,
+}
+
+/// Every test by result: what needs attention first (failures, then warnings), then the rest.
+pub fn tests(list: Vec<Test>) -> Vec<Node> {
+    let (mut fail, mut warn, mut pass, mut other) = (vec![], vec![], vec![], vec![]);
+    for t in list {
+        match t.status {
+            "fail" => &mut fail,
+            "warn" => &mut warn,
+            "pass" => &mut pass,
+            _ => &mut other,
+        }
+        .push(test_row(t));
+    }
+    fail.append(&mut warn);
+    [("Needs attention", fail), ("Passed", pass), ("Not tested", other)]
+        .into_iter()
+        .filter(|(_, rows)| !rows.is_empty())
+        .map(|(title, rows)| section(title, None, rows))
+        .collect()
+}
+
+fn test_row(t: Test) -> Node {
+    let ic = match t.status {
+        "pass" => icon("check-circle").class("text-kumo-success"),
+        "warn" => icon("warning-circle").class("text-kumo-warning"),
+        "fail" => icon("x-circle").class("text-kumo-danger"),
+        _ => icon("minus-circle").class("text-kumo-subtle"),
+    };
+    // What is wrong is the result. A test that passed or didn't run has nothing to add to its name.
+    let says = if matches!(t.status, "warn" | "fail") && !t.detail.is_empty() { format!("{}: {}", t.title, t.detail) } else { t.title.to_string() };
+    let mut r = vec![span()
+        .class("flex min-w-0 flex-1 items-start gap-2 py-1 text-sm text-kumo-default")
+        .child(span().class("flex h-lh items-center").child(ic))
+        .child(span().class("min-w-0").text(says))
+        .into()];
+    r.extend(t.fix);
+    control_row(r)
+}
+
+/// The report as it will be copied, so nothing leaves the computer unseen. None while it is written.
+pub fn report_dialog<M: Clone>(cx: &mut Cx<M>, class: &str, report: Option<&str>, cancel: M, copy: M) -> Node {
+    cx.on_click("report-cancel", cancel.clone());
+    cx.on_click("report-copy", copy);
+    cx.selectable("report-text");
+    let body: Vec<Node> = match report {
+        // A blank line keeps its height.
+        Some(t) => t.lines().map(|l| div().class("whitespace-pre-wrap break-words").class_if(l.is_empty(), "h-lh").text(l).into()).collect(),
+        None => vec![div().class("text-kumo-subtle").text("Writing the report.").into()],
+    };
+    let shown = scroll_box(cx, "report-box", vec![keyed("report-text", div().class("grid grid-cols-1 px-4 py-3 text-sm text-kumo-default").children(body))]);
+    dialog(
+        cx,
+        "report-dialog",
+        DialogSize::Xl,
+        class,
+        Some(cancel),
+        vec![
+            dialog_heading("Copy report", Some(Node::Text("Names, addresses and secrets are replaced. Read it before you share it.".into()))),
+            shown,
+            dialog_actions(vec![btn("report-cancel", button("Cancel")), btn("report-copy", primary("Copy").icon("copy").disabled(report.is_none()))]),
+        ],
+    )
+}
+
+/// A list or text that scrolls inside a dialog.
+pub fn scroll_box<M: Clone>(cx: &mut Cx<M>, key: &str, kids: Vec<Node>) -> Node {
+    cx.scroll(key);
+    div().attr("data-key", key).class("max-h-[min(50vh,380px)] overflow-y-auto rounded-lg bg-kumo-recessed ring ring-kumo-line").children(kids).into()
+}
+
+// ------------------------------------------------------------------ banners
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Alert,
+    Error,
+}
+
+/// Kumo's Banner as 2.20 draws it: tinted, an icon, a title, an optional description and actions.
+pub fn banner(tone: Tone, icon_name: &str, title: &str, description: Option<Node>, actions: Vec<Node>) -> Node {
+    let tint = match tone {
+        Tone::Alert => "bg-kumo-warning-tint text-kumo-warning",
+        Tone::Error => "bg-kumo-danger-tint text-kumo-danger",
+    };
+    div()
+        .class(format!("flex w-full {tint} flex-wrap items-center gap-y-2 rounded-lg px-4 py-3 text-base"))
+        .child(
+            // The icon stays on the text's first line, however high the actions are. They go under the text where it
+            // would get too narrow to read, in line with it (`ml-7` is the icon and its gap).
+            div()
+                .class("flex min-w-71 flex-1 items-start gap-3")
+                .child(span().class("flex shrink-0 items-center h-[1.375em]").child(icon(icon_name)))
+                .child(
+                    div()
+                        .class("flex min-w-0 flex-1 flex-col gap-0.5")
+                        .child(el("p").class("leading-snug font-medium").text(title))
+                        .child_opt(description.map(|d| div().class("text-sm leading-snug").child(d))),
+                ),
+        )
+        .child_opt((!actions.is_empty()).then(|| div().class("ml-7 flex shrink-0 items-center gap-2").children(actions)))
+        .into()
+}
+
+/// A banner's action button: secondary is an outline in the banner's colour, primary is filled with it.
+pub fn banner_action(tone: Tone, primary: bool, label: &str, icon_name: Option<&str>, busy: bool, disabled: bool) -> Button {
+    let tok = match tone {
+        Tone::Alert => "warning",
+        Tone::Error => "danger",
+    };
+    let mut b = Button::new(label).size(Size::Sm).loading(busy).disabled(disabled);
+    if let Some(i) = icon_name {
+        b = b.icon(i);
+    }
+    if primary {
+        b.variant(ButtonVariant::Primary)
+    } else {
+        b.variant(ButtonVariant::Outline)
+            .class(&format!("text-inherit ring-kumo-{tok}/50 fill-kumo-{tok} hover:!text-inherit hover:!ring-kumo-{tok}/50 hover:bg-kumo-{tok}/10"))
+    }
+}
+
+/// Render a banner action, keyed. Primary banner actions take the banner's colour for their emphasis. Kumo's orange is
+/// too light for a white label, so Alert is filled with the light theme's text orange and shades of it: 4.5:1 or more,
+/// hovered (`bg` at the top) included.
+pub fn banner_btn(key: &str, tone: Tone, b: Button) -> Node {
+    let [ring, bg, start, end] = match tone {
+        Tone::Alert => ["#8a4400", "#b35a00", "#a65300", "#994c00"].map(String::from),
+        Tone::Error => {
+            let tok = "var(--color-kumo-danger)";
+            [format!("color-mix(in oklch, {tok}, black 10%)"), format!("color-mix(in oklch, {tok}, white 30%)"), format!("color-mix(in oklch, {tok}, white 15%)"), tok.into()]
+        }
+    };
+    let primary = b.variant == ButtonVariant::Primary;
+    let mut n = b.render();
+    if primary {
+        if let Node::El(e) = &mut n {
+            e.vars.retain(|(k, _)| !k.starts_with("kumo-button-emphasis"));
+            e.vars.push(("kumo-button-emphasis-ring".into(), ring));
+            e.vars.push(("kumo-button-emphasis-bg".into(), bg));
+            e.vars.push(("kumo-button-emphasis-gradient-start".into(), start));
+            e.vars.push(("kumo-button-emphasis-gradient-end".into(), end));
+        }
+    }
+    keyed(key, n)
+}
+
+// ------------------------------------------------------------------ dialogs
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DialogSize {
+    Sm,
+    Base,
+    Lg,
+    Xl,
+}
+
+/// Kumo's Dialog: a dimmed backdrop and the popup, keyed as a modal. `class` is what the app passes to
+/// `<Dialog className>`; `dismiss` is sent by Escape and by a press outside it.
+pub fn dialog<M: Clone>(cx: &mut Cx<M>, key: &str, size: DialogSize, class: &str, dismiss: Option<M>, children: Vec<Node>) -> Node {
+    cx.modal(key, dismiss);
+    cx.scroll(key);
+    let w = match size {
+        DialogSize::Sm => "sm:w-72",
+        DialogSize::Base => "sm:w-96",
+        DialogSize::Lg => "sm:w-[32rem]",
+        DialogSize::Xl => "sm:w-[48rem]",
+    };
+    div()
+        .class("absolute inset-0 z-10 flex flex-col items-center pt-8 sm:pt-16")
+        .child(div().class("absolute inset-0 bg-kumo-recessed opacity-80"))
+        .child(keyed(
+            key,
+            el("div")
+                .attr("role", "dialog")
+                .attr("data-kumo-scrollbar", "none")
+                .class(format!(
+                    "overflow-hidden shadow-none ring ring-kumo-line relative shrink-0 w-full max-w-[calc(100vw-2rem)] sm:max-h-[calc(100dvh-6rem)] overflow-x-hidden rounded-xl bg-kumo-base text-kumo-default {w} {class}"
+                ))
+                .children(children),
+        ))
+        .into()
+}
+
+/// The title and description at the top of a dialog.
+pub fn dialog_heading(title: &str, description: Option<Node>) -> Node {
+    match description {
+        Some(d) => div()
+            .class("grid gap-1.5")
+            .child(el("h2").class("text-pretty text-lg font-semibold").text(title))
+            .child(el("p").class("text-sm text-kumo-subtle").child(d))
+            .into(),
+        None => div().class("grid gap-1.5").child(el("h2").class("text-pretty text-lg font-semibold").text(title)).into(),
+    }
+}
+
+pub fn dialog_title(title: &str) -> Node {
+    el("h2").class("text-pretty text-lg font-semibold").text(title).into()
+}
+
+/// Buttons at the end of a dialog.
+pub fn dialog_actions(buttons: Vec<Node>) -> Node {
+    div().class("flex justify-end gap-2").children(buttons).into()
+}
+
+// ------------------------------------------------------------------ toasts
+
+/// A notice in the corner. Ordinary ones go after 5 seconds; failures stay until closed.
+#[derive(Clone, Debug)]
+pub struct Toast {
+    pub id: u64,
+    pub title: String,
+    pub description: Option<String>,
+    pub error: bool,
+    pub until: Option<Instant>,
+}
+
+/// Toasts, newest in front, in Kumo's corner stack. Each has a close button keyed `toast-close-<id>`.
+pub fn toasts<M: Clone>(cx: &mut Cx<M>, list: &[Toast], close: impl Fn(u64) -> M) -> Option<Node> {
+    if list.is_empty() {
+        return None;
+    }
+    let mut stack = div().class("absolute right-8 bottom-8 z-20 flex w-[340px] flex-col-reverse gap-2");
+    for t in list.iter().rev().take(3) {
+        let key = format!("toast-close-{}", t.id);
+        cx.on_click(&key, close(t.id));
+        stack = stack.child(
+            div()
+                .attr("role", if t.error { "alert" } else { "status" })
+                .class("relative flex w-full flex-col gap-1 rounded-xl bg-kumo-base p-4 pr-10 text-sm shadow-lg ring ring-kumo-line")
+                .child(
+                    div()
+                        .class(if t.error { "font-medium text-kumo-danger" } else { "font-medium text-kumo-default" })
+                        .text(t.title.clone()),
+                )
+                .child_opt(t.description.as_ref().map(|d| div().class("text-kumo-subtle break-words").text(d.clone())))
+                .child(
+                    div().class("absolute top-2 right-2").child(btn(&key, ghost_icon(icon("x"), "Close"))),
+                ),
+        );
+    }
+    Some(stack.into())
+}
+
+/// Give a list of icons as Kumo icon nodes.
+pub fn ic(name: &str) -> Icon {
+    icon(name)
+}

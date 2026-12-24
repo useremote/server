@@ -1,8 +1,8 @@
-# Proposes moving the engine submodule to the current head of remote-engine main.
+# Proposes moving the engine submodule to the current head of engine main.
 # The change is a pull request in this repository, so CI runs against it. Nothing is merged
 # automatically.
 #
-# Requires a GitHub App installed on useremote/remote (Contents and Pull requests: read and
+# Requires a GitHub App installed on useremote/server (Contents and Pull requests: read and
 # write), with repository variable REPO_APP_ID and secret REPO_APP_KEY. The App token is used
 # instead of GITHUB_TOKEN so pull request CI can run without a separate workflow approval.
 # See docs/engine.md.
@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     if: vars.REPO_APP_ID != ''
     env:
-      ENGINE: useremote/remote-engine
+      ENGINE: useremote/engine
       BRANCH: automation/engine-update
     steps:
       - id: app
@@ -33,7 +33,7 @@ jobs:
         with:
           app-id: ${{ vars.REPO_APP_ID }}
           private-key: ${{ secrets.REPO_APP_KEY }}
-          repositories: remote
+          repositories: server
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ steps.app.outputs.token }}
@@ -46,7 +46,7 @@ jobs:
         run: |
           old=$(git rev-parse HEAD:engine)
           new=$(git ls-remote "https://github.com/$ENGINE.git" refs/heads/main | cut -f1)
-          if [ -z "$new" ]; then echo "Could not read remote-engine main." >&2; exit 1; fi
+          if [ -z "$new" ]; then echo "Could not read engine main." >&2; exit 1; fi
           echo "old=$old" >> "$GITHUB_OUTPUT"
           echo "new=$new" >> "$GITHUB_OUTPUT"
           if [ "$old" = "$new" ]; then
@@ -88,7 +88,7 @@ jobs:
           NEW: ${{ steps.compare.outputs.new }}
         run: |
           {
-            echo "Moves the \`engine\` submodule to the current head of remote-engine main."
+            echo "Moves the \`engine\` submodule to the current head of engine main."
             echo
             echo "| | Commit |"
             echo "|---|---|"

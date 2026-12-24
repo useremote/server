@@ -1,5 +1,5 @@
 // A keyboard shortcut as chips: one per key, joined with "+". The chips are <kbd> elements, so they are not buttons,
-// take no focus and do nothing when clicked. Both apps use it wherever a shortcut is shown (styles in theme.css).
+// take no focus and do nothing when clicked. Used wherever a shortcut is shown (styles in theme.css).
 import type { ReactNode } from "react";
 
 /** One key. */

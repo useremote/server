@@ -1,0 +1,18 @@
+{
+  "name": "remote-server",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "bin": {
+    "remote-server": "main.ts"
+  },
+  "scripts": {
+    "check": "tsc -p .",
+    "test": "node --test *.test.ts",
+    "cli": "node main.ts"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "7.0.2"
+  }
+}
