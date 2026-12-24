@@ -1,5 +1,0 @@
-# Tauri's Windows dependencies need MSVC to build; the machine's default GNU toolchain lacks the
-# import-library tools they use. Visual Studio Build Tools provide the linker.
-[toolchain]
-channel = "stable-x86_64-pc-windows-msvc"
-profile = "minimal"
