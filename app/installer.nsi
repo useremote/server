@@ -38,6 +38,7 @@ ManifestDPIAwareness PerMonitorV2
 !include "Win\RestartManager.nsh"
 !include "StrFunc.nsh"
 ${StrCase}
+${StrLoc}
 
 ; The tauri directory, i.e. the one holding `tauri.conf.json`. Defined here
 ; rather than with the other defines below because the installer hooks are
