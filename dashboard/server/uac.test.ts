@@ -148,7 +148,7 @@ const notes = async (as: string) => ((await (await api("/api/notifications", "GE
 const journal = async () => JSON.stringify(((await (await api("/api/dashboard")).json()) as { events: unknown }).events);
 
 test("the code is the helper's own, however it is typed", () => {
-  const vectors = JSON.parse(readFileSync(new URL("../../desktop/helper/channel-vectors.json", import.meta.url), "utf8"));
+  const vectors = JSON.parse(readFileSync(new URL("../../protocol/uac-channel.json", import.meta.url), "utf8"));
   const code = enrollmentCode(Buffer.from(vectors.device, "hex").toString("ascii"), Buffer.from(vectors.serverPublic, "hex"), Buffer.from(vectors.helperPublic, "hex"));
   assert.equal(code, vectors.code.replaceAll(" ", ""));
   assert.equal(readCode(vectors.code.toLowerCase().replaceAll(" ", "-").replaceAll("1", "l").replaceAll("0", "o")), code);

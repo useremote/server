@@ -1,4 +1,4 @@
-// Windows permission prompts of a device, through the helper installed on it (apps/desktop/helper, docs/uac-internals.md).
+// Windows permission prompts of a device, through the helper installed on it (Remote Connect's helper; docs/uac-internals.md in useremote/connect).
 //
 // The helper and this server talk through Remote Connect, which can only pass sealed records on or lose them. The server
 // checks who may do what. The helper checks the prompt on screen, and nothing older than a few seconds counts there.

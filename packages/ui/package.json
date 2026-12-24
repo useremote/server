@@ -3,7 +3,6 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./display-layout": "./display-layout.tsx",
     "./select-with-custom": "./select-with-custom.tsx",
     "./keys": "./keys.tsx",
     "./theme.css": "./theme.css",

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { bareImports, checkLock, excluded, importsOf, NODE, packageOf, renameTsSpecifiers, runtimeClosure, shasumFor } from "./bundle.mjs";
+import { bareImports, checkLock, excluded, importsOf, NODE, packageOf, renameTsSpecifiers, runtimeClosure, shasumFor, staged, stagedCli } from "./bundle.mjs";
 
 test("the pinned Node is a Node 26 release with a full SHA-256", () => {
   assert.match(NODE.version, /^26\.\d+\.\d+$/);
@@ -61,7 +61,7 @@ test("the closure follows dependencies the way Node resolves them, skipping miss
     pkg(join(modules, "c"), { name: "c" });
     pkg(join(modules, "b", "node_modules", "c"), { name: "c", version: "nested" });
     pkg(join(modules, "unused"), { name: "unused" });
-    const app = join(root, "apps", "server");
+    const app = join(root, "dashboard", "server");
     mkdirSync(app, { recursive: true });
     const found = [...runtimeClosure(new Set(["a"]), app, root).keys()].map((d) => d.slice(root.length + 1).replace(/\\/g, "/"));
     assert.deepEqual(found.sort(), ["node_modules/a", "node_modules/b", "node_modules/b/node_modules/c"], "b's own nested c, never the unused package");
@@ -72,10 +72,20 @@ test("the closure follows dependencies the way Node resolves them, skipping miss
 });
 
 test("tests, test helpers, end-to-end and demo scripts never ship", () => {
-  for (const name of ["apps/dashboard/server/codec.test.ts", "apps/dashboard/server/pair-for-tests.ts", "apps/dashboard/server/pairing-e2e.ts",
-    "apps/dashboard/server/demo-user.ts", "apps/server/cli/tsconfig.json", "apps/dashboard/tests/viewer.mjs", "x\\y-tests.ts"]) assert.ok(excluded(name), name);
-  for (const name of ["apps/dashboard/server/main.ts", "apps/dashboard/server/pairing.ts", "apps/dashboard/server/reset.ts", "apps/dashboard/src/lib/settings.ts"])
+  for (const name of ["dashboard/server/codec.test.ts", "dashboard/server/pair-for-tests.ts", "dashboard/server/pairing-e2e.ts",
+    "dashboard/server/demo-user.ts", "cli/tsconfig.json", "cli/tests/server-state.json", "dashboard/tests/viewer.mjs", "x\\y-tests.ts"]) assert.ok(excluded(name), name);
+  for (const name of ["dashboard/server/main.ts", "dashboard/server/pairing.ts", "dashboard/server/reset.ts", "dashboard/src/lib/settings.ts"])
     assert.ok(!excluded(name), name);
+});
+
+test("the server and CLI keep the installed copies' paths, and the CLI finds the dashboard there", () => {
+  assert.equal(staged("dashboard\\server\\main.ts"), "apps/dashboard/server/main.ts");
+  assert.equal(staged("cli/main.ts"), "apps/server/cli/main.ts");
+  assert.equal(staged("cli/package.json"), "apps/server/package.json");
+  assert.equal(staged("node_modules/ws"), "node_modules/ws");
+  assert.equal(staged("dashboard/node_modules/ws"), "apps/dashboard/node_modules/ws");
+  assert.equal(stagedCli('import { a } from "../dashboard/server/a.ts";\nnew URL("../dashboard/", import.meta.url);\nimport "./lifecycle.ts";'),
+    'import { a } from "../../dashboard/server/a.ts";\nnew URL("../../dashboard/", import.meta.url);\nimport "./lifecycle.ts";');
 });
 
 test("staged packages must match package-lock.json", () => {

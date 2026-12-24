@@ -3,8 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { arrived, CHECK_PATH, type Outcome, type Question } from "../../dashboard/server/domain-check.ts";
-import { defaultSettings, primaryLanAddress, readSettings, writeSettings } from "../../dashboard/server/server-config.ts";
+import { arrived, CHECK_PATH, type Outcome, type Question } from "../dashboard/server/domain-check.ts";
+import { defaultSettings, primaryLanAddress, readSettings, writeSettings } from "../dashboard/server/server-config.ts";
 import { connectDomain, disconnectDomain, domainOrigin } from "./domain.ts";
 import { serverState, startServer, stopServer, type Paths } from "./lifecycle.ts";
 

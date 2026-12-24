@@ -1,4 +1,4 @@
-//! What the remote-server CLI answers (`--json`), as apps/server/cli writes it. Fields the window doesn't read are
+//! What the remote-server CLI answers (`--json`), as cli/ writes it. Fields the window doesn't read are
 //! left out; unknown ones are ignored.
 
 use serde::Deserialize;

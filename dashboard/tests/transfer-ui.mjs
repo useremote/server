@@ -1,4 +1,4 @@
-// Run with node apps/dashboard/tests/transfer-ui.mjs. Fake sockets and in-memory files only: no host, no
+// Run with node dashboard/tests/transfer-ui.mjs. Fake sockets and in-memory files only: no host, no
 // dashboard, and the system clipboard is never read or written.
 import assert from "node:assert/strict";
 import { build } from "esbuild";

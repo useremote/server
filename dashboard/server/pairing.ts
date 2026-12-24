@@ -20,7 +20,7 @@ import { defaultDeviceSettings } from "../src/lib/types.ts";
 import { hashToken, identity, isAdministrator, load, memberAccount, ownerUserId, requireStepUp, update, type AuthData } from "./store.ts";
 import { notify } from "./notifications.ts";
 
-/** Close codes on /api/enroll, which Remote Connect reads (apps/desktop/src/bridge.rs). */
+/** Close codes on /api/enroll, which Remote Connect reads (Remote Connect's src/bridge.rs). */
 export const EnrollClose = { refused: 4003, update: 4426 };
 
 export const CODE_MS = 600_000;

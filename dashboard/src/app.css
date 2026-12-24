@@ -11,7 +11,7 @@
 
 /* Kumo sources are added by build.mjs from the files esbuild bundled. */
 @source "./";
-@source "../../../packages/ui/select-with-custom.tsx";
+@source "../../packages/ui/select-with-custom.tsx";
 
 body {
   overflow: hidden;

@@ -1,4 +1,4 @@
-// Tests only: pairs a computer the way Remote Connect does (apps/desktop/src/bridge.rs `redeem`). Asks Add device for a
+// Tests only: pairs a computer the way Remote Connect does (Remote Connect's src/bridge.rs `redeem`). Asks Add device for a
 // code as `cookie`, reads it, opens /api/enroll and answers the challenge with the HMAC, then checks the server's proof.
 import assert from "node:assert/strict";
 import { once } from "node:events";

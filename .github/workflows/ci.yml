@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   web:
-    name: Dashboard and desktop UI
+    name: Dashboard
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,69 +28,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
-      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/scripts/annotate.mjs --test-reporter-destination=stderr apps/dashboard/server/*.test.ts
-      # The Remote Server installer bundle's checksum, import and package closure rules.
-      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/scripts/annotate.mjs --test-reporter-destination=stderr apps/server/desktop/scripts/*.test.mjs
+      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/scripts/annotate.mjs --test-reporter-destination=stderr dashboard/server/*.test.ts
+      # The installer bundle's checksum, import and package closure rules.
+      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/scripts/annotate.mjs --test-reporter-destination=stderr app/scripts/*.test.mjs
       - run: npm run build
 
   desktop:
-    name: Desktop host
+    name: Remote Server app
     runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # The installer test hashes the signed driver files in the engine submodule.
-          submodules: true
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          cache: npm
-      - run: npm ci
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: |
-            apps/desktop
-            apps/desktop/view
-            apps/server/desktop
-            apps/server/desktop/view
-            packages/update
-      # The updater both apps share, then every kind of release through it and the dashboard's verifier.
-      - run: cargo test --locked
-        working-directory: packages/update
-      - run: node apps/desktop/tests/update-verification/run.mjs
-      # The windows are native Kumo (packages/remote-ui over kumo/): their views and behavior are tested on their own.
-      - run: bash "$GITHUB_WORKSPACE/.github/scripts/cargo-test.sh"
-        shell: bash
-        working-directory: kumo
-      - run: bash "$GITHUB_WORKSPACE/.github/scripts/cargo-test.sh"
-        shell: bash
-        working-directory: packages/remote-ui
-      - run: bash "$GITHUB_WORKSPACE/.github/scripts/cargo-test.sh"
-        shell: bash
-        working-directory: apps/desktop/view
-      - run: cargo check --locked
-        working-directory: apps/desktop
-      - run: bash "$GITHUB_WORKSPACE/.github/scripts/cargo-test.sh"
-        shell: bash
-        working-directory: apps/desktop
-      # The server doesn't start without the page.
-      - run: npm run build
-      # Remote Server: the CLI starts and stops a real server and checks Windows file permissions.
-      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/scripts/annotate.mjs --test-reporter-destination=stderr apps/server/cli/*.test.ts
-      - run: bash "$GITHUB_WORKSPACE/.github/scripts/cargo-test.sh"
-        shell: bash
-        working-directory: apps/server/desktop/view
-      - run: cargo check --locked
-        working-directory: apps/server/desktop
-      - run: bash "$GITHUB_WORKSPACE/.github/scripts/cargo-test.sh"
-        shell: bash
-        working-directory: apps/server/desktop
-
-  uac-helper:
-    name: Windows UAC helper service
-    runs-on: windows-2022
-    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -102,25 +47,46 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            app
+            app/view
+            crates/update
+      # The updater Remote Connect uses too, then every kind of release through it and the dashboard's verifier.
       - run: cargo test --locked
-        working-directory: apps/desktop/helper
-      - run: node --test apps/desktop/helper/uac-channel.test.mts
-      - run: cargo build --locked --target-dir target
-        working-directory: apps/desktop/helper
-      # The real service, on this throwaway computer only: installed and removed by the script Remote Connect runs elevated.
-      - shell: bash
-        run: .github/scripts/show.sh node apps/desktop/helper/smoke-service.mts apps/desktop/helper/target/debug/remote-uac-helper.exe
+        working-directory: crates/update
+      - run: node app/tests/update-verification/run.mjs
+      # The windows are native Kumo (crates/remote-ui over kumo/): their views and behavior are tested on their own.
+      - run: bash "$GITHUB_WORKSPACE/.github/scripts/cargo-test.sh"
+        shell: bash
+        working-directory: kumo
+      - run: bash "$GITHUB_WORKSPACE/.github/scripts/cargo-test.sh"
+        shell: bash
+        working-directory: crates/remote-ui
+      # The server doesn't start without the page.
+      - run: npm run build
+      # The CLI starts and stops a real server and checks Windows file permissions.
+      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/scripts/annotate.mjs --test-reporter-destination=stderr cli/*.test.ts
+      - run: bash "$GITHUB_WORKSPACE/.github/scripts/cargo-test.sh"
+        shell: bash
+        working-directory: app/view
+      - run: cargo check --locked
+        working-directory: app
+      - run: bash "$GITHUB_WORKSPACE/.github/scripts/cargo-test.sh"
+        shell: bash
+        working-directory: app
 
-  # Builds both installers and runs them silently on the throwaway runner: install, start, upgrade, uninstall. This is
-  # the only place the installers and their hooks run before a release.
-  installers:
-    name: Installers
+  # Builds the installer and runs it silently on the throwaway runner: install, start, upgrade, uninstall. This is the
+  # only place the installer and its hooks run before a release.
+  installer:
+    name: Installer
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: recursive
+          submodules: true
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -129,24 +95,15 @@ jobs:
       - run: npm ci
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: |
-            apps/desktop
-            apps/server/desktop
-      - name: Build the Remote Connect installer
-        shell: bash
-        run: .github/scripts/show.sh npm run host -- --installer
-      - name: Build the Remote Server installer
-        # Runs even when Remote Connect's build failed, so one run shows both results.
-        if: ${{ !cancelled() }}
+          workspaces: app
+      - name: Build the installer
         shell: bash
         run: |
           npm run build
-          .github/scripts/show.sh node apps/server/desktop/scripts/bundle.mjs --installer
-      - name: Install, start, upgrade and uninstall both
+          .github/scripts/show.sh node app/scripts/bundle.mjs --installer
+      - name: Install, start, upgrade and uninstall
         shell: bash
-        run: |
-          .github/scripts/show.sh node .github/scripts/installer-test.mjs apps/server/desktop/target/release/bundle/nsis/Server-Setup-*-x64.exe \
-            apps/desktop/target/release/bundle/nsis/Connect-Setup-*-x64.exe
+        run: .github/scripts/show.sh node .github/scripts/installer-test.mjs app/target/release/bundle/nsis/Server-Setup-*-x64.exe
 
   engine-pin:
     name: Engine submodule
@@ -163,11 +120,22 @@ jobs:
             echo "A submodule is missing, modified or conflicted." >&2
             exit 1
           fi
-      # remote-engine is public, so no token is needed to fetch the submodule. The API token below only
+      # useremote/engine is public, so no token is needed to fetch the submodule. The API token below only
       # raises the rate limit for the branch comparisons.
-      - name: Pinned commit is on a remote-engine branch this target may use
+      - name: Pinned commit is on an engine branch this target may use
         env:
           GH_TOKEN: ${{ github.token }}
           # Pull requests are judged by the branch they merge into; pushes by the branch pushed.
           TARGET: ${{ github.base_ref || github.ref_name }}
         run: .github/scripts/engine-pin.sh "$TARGET"
+
+  # kumo/, crates/remote-ui, crates/update and protocol/ are the same in useremote/connect. Only a warning here, since a
+  # shared change reaches one repository first; release.yml refuses to release while they differ.
+  shared-folders:
+    name: Shared folders
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash .github/scripts/shared-folders.sh --warn

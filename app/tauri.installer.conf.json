@@ -1,6 +1,6 @@
 {
   "bundle": {
-    "windows": { "nsis": { "template": "../../desktop/installer.nsi" } },
+    "windows": { "nsis": { "template": "installer.nsi" } },
     "resources": {
       "bundle/node/": "node/",
       "bundle/server/": "server/",

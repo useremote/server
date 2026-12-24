@@ -4,12 +4,12 @@
   "version": "1.0.0",
   "type": "module",
   "bin": {
-    "remote-server": "cli/main.ts"
+    "remote-server": "main.ts"
   },
   "scripts": {
-    "check": "tsc -p cli",
-    "test": "node --test cli/*.test.ts",
-    "cli": "node cli/main.ts"
+    "check": "tsc -p .",
+    "test": "node --test *.test.ts",
+    "cli": "node main.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

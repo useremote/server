@@ -1,6 +1,6 @@
 // Starting, stopping and finding the dashboard server process for the remote-server CLI.
 //
-// The server runs detached from the CLI (apps/dashboard/server/main.ts under the same Node). Its process id comes from
+// The server runs detached from the CLI (dashboard/server/main.ts under the same Node). Its process id comes from
 // the data folder's lock file (data-dir.ts lockDataDir), not a second pid file: the lock is the one record that a
 // server holds the folder. While it runs it also writes server-status.json (managed.ts) with its address and load.
 // Stopping writes { pid, nonce } into dashboard.stop, the nonce being the random one in the lock (private to this
@@ -13,16 +13,15 @@ import { closeSync, existsSync, openSync, readFileSync, rmSync, statSync } from 
 import { hostname, uptime } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { LOCK_FILE, LOCK_STALE_MS } from "../../dashboard/server/data-dir.ts";
-import { EXIT_FILE, LOG_FILE, START_LOG, STATUS_FILE, STOP_FILE, stopRequested, type Exit, type Status } from "../../dashboard/server/managed.ts";
-import { tryListen, portOwner } from "../../dashboard/server/diagnostics.ts";
-import { isHomeAddress, lanAddresses, primaryLanAddress, readSettings, resolveNetwork, writeSettings } from "../../dashboard/server/server-config.ts";
-import { maintenanceHolder } from "../../dashboard/server/maintenance.ts";
-import { writePrivateFile } from "../../dashboard/server/private-files.ts";
+import { LOCK_FILE, LOCK_STALE_MS } from "../dashboard/server/data-dir.ts";
+import { EXIT_FILE, LOG_FILE, START_LOG, STATUS_FILE, STOP_FILE, stopRequested, type Exit, type Status } from "../dashboard/server/managed.ts";
+import { tryListen, portOwner } from "../dashboard/server/diagnostics.ts";
+import { isHomeAddress, lanAddresses, primaryLanAddress, readSettings, resolveNetwork, writeSettings } from "../dashboard/server/server-config.ts";
+import { maintenanceHolder } from "../dashboard/server/maintenance.ts";
+import { writePrivateFile } from "../dashboard/server/private-files.ts";
 
-const here = dirname(fileURLToPath(import.meta.url));
 /** The dashboard server's entry point. A packaged build sets REMOTE_SERVER_MAIN. */
-export const serverMain = () => resolve(process.env.REMOTE_SERVER_MAIN || join(here, "..", "..", "dashboard", "server", "main.ts"));
+export const serverMain = () => resolve(process.env.REMOTE_SERVER_MAIN || fileURLToPath(new URL("../dashboard/server/main.ts", import.meta.url)));
 export const START_TIMEOUT_MS = 30_000;
 export const STOP_GRACE_MS = 10_000;
 
@@ -258,7 +257,7 @@ function noteAddress(dataDir: string, origin: string) {
 }
 
 /**
- * Written by the Remote Server app on Force Quit (apps/server/desktop/src/quit.rs). A command that began before it, such
+ * Written by the Remote Server app on Force Quit (app/src/quit.rs). A command that began before it, such
  * as a restore or a domain change, finishes its work but no longer starts the server. Commands that begin later may.
  */
 export const QUIT_FILE = "app.quit";

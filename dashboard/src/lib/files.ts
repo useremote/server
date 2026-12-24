@@ -1,4 +1,4 @@
-// The page's side of the file manager (server/files.ts, apps/desktop/src/files.rs). One socket per open page; one
+// The page's side of the file manager (server/files.ts, Remote Connect's src/files.rs). One socket per open page; one
 // transfer at a time. Downloads are saved as opaque data under the computer's name for them and never opened.
 // Wire format: packages/shared/files.ts.
 import {

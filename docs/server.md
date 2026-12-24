@@ -1,10 +1,10 @@
 # Remote Server
 
-Remote Server is the computer that runs the dashboard. It is three pieces in `apps/server` and `apps/dashboard`:
+Remote Server is the computer that runs the dashboard. It is three pieces:
 
-- The dashboard server (`apps/dashboard/server`), the Node process people's browsers and every copy of Remote Connect use.
-- The `remote-server` CLI (`apps/server/cli`), which starts, stops, configures, checks, repairs and backs up that process. It works whether or not the server is running.
-- The Remote Server app (`apps/server/desktop`, window in `view/`), a native window over the CLI with a notification area icon. Every button runs a CLI command with `--json`. The window never passes a file path to the app: opening or showing the database, the data and backups folders, exporting and restoring from a file are fixed operations whose paths the app gets from the CLI or from a native file dialog, and the CLI commands that take a path (`backup export`, `diagnose export`, `backup restore <file>`, `--data-dir`) are refused from the window.
+- The dashboard server (`dashboard/server`), the Node process people's browsers and every copy of Remote Connect use.
+- The `remote-server` CLI (`cli/`), which starts, stops, configures, checks, repairs and backs up that process. It works whether or not the server is running.
+- The Remote Server app (`app/`, window in `view/`), a native window over the CLI with a notification area icon. Every button runs a CLI command with `--json`. The window never passes a file path to the app: opening or showing the database, the data and backups folders, exporting and restoring from a file are fixed operations whose paths the app gets from the CLI or from a native file dialog, and the CLI commands that take a path (`backup export`, `diagnose export`, `backup restore <file>`, `--data-dir`) are refused from the window.
 
 People, devices, invitations and sessions are managed in the dashboard. The app and CLI only manage the server and the computer it runs on.
 
@@ -12,7 +12,7 @@ People, devices, invitations and sessions are managed in the dashboard. The app 
 
 Which computer: one that stays on while you want to connect, usually a desktop at home. It can also be one of the computers you control.
 
-Download `Server-Setup-<version>-x64.exe` from the [releases](https://github.com/useremote/remote/releases), run it and open Remote Server. Its first page asks nothing about addresses: the server runs at `http://localhost:<port>` on a free port, and starts with Windows unless switched off. It has four pages: Home, Backups, Settings and Diagnostics (every test with the failed ones first, Run tests, Fix issues, and Copy report, which shows a report with secrets, names and addresses replaced before copying it).
+Download `Server-Setup-<version>-x64.exe` from the [releases](https://github.com/useremote/server/releases), run it and open Remote Server. Its first page asks nothing about addresses: the server runs at `http://localhost:<port>` on a free port, and starts with Windows unless switched off. It has four pages: Home, Backups, Settings and Diagnostics (every test with the failed ones first, Run tests, Fix issues, and Copy report, which shows a report with secrets, names and addresses replaced before copying it).
 
 From a checkout (Node 26):
 
@@ -23,12 +23,12 @@ npm run server -- setup       # asks how the dashboard is reached
 npm run server -- start
 ```
 
-`npm run server --` is `node apps/server/cli/main.ts`. Link it as `remote-server` with `npm link -w apps/server` if you want the short name.
+`npm run server --` is `node cli/main.ts`. Link it as `remote-server` with `npm link -w cli` if you want the short name.
 
-The app is a Rust program in `apps/server/desktop`:
+The app is a Rust program in `app/`:
 
 ```sh
-cd apps/server/desktop && cargo build --release   # target/release/remote-server-app.exe
+cd app && cargo build --release   # target/release/remote-server-app.exe
 ```
 
 A debug build from a checkout runs the CLI with Node from PATH, or with `REMOTE_SERVER_NODE` and `REMOTE_SERVER_CLI`. A release build runs only the Node and CLI bundled beside it and says to reinstall when they are missing; it ignores both variables. Explorer, rundll32, where and PowerShell are always started by their full Windows paths.
@@ -39,16 +39,16 @@ The installer carries everything the server needs, so a fresh computer needs not
 
 ```sh
 npm ci
-npm run build -w apps/dashboard
-node apps/server/desktop/scripts/bundle.mjs --installer   # target/release/bundle/nsis/Server-Setup-<version>-x64.exe
+npm run build
+node app/scripts/bundle.mjs --installer   # app/target/release/bundle/nsis/Server-Setup-<version>-x64.exe
 ```
 
-The version and channel come from `dist/build-info.json` (see [release channels](development.md#release-channels)). CI installs, starts, upgrades and uninstalls both installers silently (`.github/scripts/installer-test.mjs`).
+The version and channel come from `dist/build-info.json` (see [release channels](development.md#release-channels)). CI installs, starts, upgrades and uninstalls it silently (`.github/scripts/installer-test.mjs`).
 
-`bundle.mjs` stages `apps/server/desktop/bundle/` (never committed) and `--installer` then builds the app with cargo and runs Tauri's bundler (`tauri bundle`) with `tauri.installer.conf.json`, which adds the staged folders as resources. Without `--installer` it only stages.
+`bundle.mjs` stages `app/bundle/` (never committed) and `--installer` then builds the app with cargo and runs Tauri's bundler (`tauri bundle`) with `tauri.installer.conf.json`, which adds the staged folders as resources. Without `--installer` it only stages.
 
 - `node/`: `node.exe` and its license from a pinned Node 26 release (`NODE` in the script). The zip is downloaded from nodejs.org once into `bundle/cache`. A download must match both the SHA-256 pinned in the script and the release's `SHASUMS256.txt`, and a cached zip is checked against the pin on every run. To move to a newer Node 26, change the version and hash together from that release's `SHASUMS256.txt`.
-- `server/`: in the repository's layout, the dashboard server and the CLI, every repository file they load by a relative path, `apps/dashboard/dist`, and in `node_modules` only the packages the server code imports and their dependencies, copied from this checkout's `npm ci` install. Source files come only from what git tracks (their working copies), never tests, test helpers (`*-for-tests.ts`), end-to-end or demo scripts; a runtime import of an untracked or test file fails the build. Each package must match `package-lock.json` (path, version, not a development dependency), or the build fails and says to run `npm ci`. The workspace packages `@remote/shared` and `@remote/engine-client` are copied with their types stripped, since Node doesn't strip types inside `node_modules`, and the engine's JavaScript they import comes along with the engine's GPL notices.
+- `server/`: the dashboard server and the CLI, every repository file they load by a relative path, `dashboard/dist`, and in `node_modules` only the packages the server code imports and their dependencies, copied from this checkout's `npm ci` install. Source files come only from what git tracks (their working copies), never tests, test helpers (`*-for-tests.ts`), end-to-end or demo scripts; a runtime import of an untracked or test file fails the build. Each package must match `package-lock.json` (path, version, not a development dependency), or the build fails and says to run `npm ci`. The workspace packages `@remote/shared` and `@remote/engine-client` are copied with their types stripped, since Node doesn't strip types inside `node_modules`, and the engine's JavaScript they import comes along with the engine's GPL notices. The dashboard is in `apps/dashboard` and the CLI in `apps/server/cli` there, the paths every installed copy has had, because upgrades, the uninstaller and sign-in entries name them.
 - `remote-server.cmd`: runs the bundled CLI with the bundled Node, for the same commands from a console: `"%LOCALAPPDATA%\Remote Server\remote-server.cmd" status`.
 
 Before building, the script runs the bundled CLI (`version`) and loads the server's modules with the bundled Node, so a missing file or package fails the build rather than the installed app. The app finds `node\node.exe` and `server\apps\server\cli\main.ts` beside itself; the CLI starts the server with the Node that runs it, so the bundled one throughout.
@@ -59,7 +59,7 @@ It installs to `%LOCALAPPDATA%\Remote Server`; data is in `%LOCALAPPDATA%\Remote
 
 ### Updates
 
-Settings > About > Check for updates looks for a newer release on the build's channel. Install update downloads it, checks it against its signed manifest (the same keys and checks as Remote Connect's, `packages/update`), stops the server, backs up, and runs the installer, which starts the server again. If the backup or the installer fails, the server starts again. A build not made by a release, or without release keys, doesn't update itself.
+Settings > About > Check for updates looks for a newer release on the build's channel. Install update downloads it, checks it against its signed manifest (the same keys and checks as Remote Connect's, `crates/update`), stops the server, backs up, and runs the installer, which starts the server again. If the backup or the installer fails, the server starts again. A build not made by a release, or without release keys, doesn't update itself.
 
 ## Choosing how it is reached
 
@@ -86,7 +86,7 @@ The server runs at `http://localhost:<port>`, and a Cloudflare Tunnel, Tailscale
 1. Point the tunnel or proxy for your domain at `http://localhost:<port>`. In a Cloudflare Tunnel that is the public hostname's service. Send every path there and pass WebSocket upgrades.
 2. The link shows up in the app under Settings > Address. Choose **Use**, or run `remote-server domain connect remote.example.com`.
 
-The app finds links by itself (`apps/dashboard/server/links.ts`, or `remote-server domain find`):
+The app finds links by itself (`dashboard/server/links.ts`, or `remote-server domain find`):
 
 - Cloudflare Tunnel: every `cloudflared` running on this computer reports its hostnames on its local metrics address, also when the tunnel is managed on Cloudflare's site.
 - Tailscale: `tailscale serve status`.
@@ -176,7 +176,7 @@ Changing `mode` resets `trustProxy`, `discovery` and `lanAddress` to that mode's
 
 ## Diagnostics and repairs
 
-Each check is `{ id, area, title, status: pass|warn|fail|skip, detail, fix?: { id, label, needsConfirmation, needsAdmin } }`, from `apps/dashboard/server/diagnostics.ts`.
+Each check is `{ id, area, title, status: pass|warn|fail|skip, detail, fix?: { id, label, needsConfirmation, needsAdmin } }`, from `dashboard/server/diagnostics.ts`.
 
 | Check | Fix |
 | --- | --- |

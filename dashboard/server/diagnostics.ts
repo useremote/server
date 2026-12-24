@@ -46,7 +46,7 @@ export type Context = {
   /** Called from the dashboard: skips checks only the CLI can do (whether the server runs, the firewall prompt). */
   inServer: boolean;
   version: string;
-  /** How a stopped server ended without being asked (apps/server/cli/lifecycle.ts crashOf), from the CLI only. */
+  /** How a stopped server ended without being asked (cli/lifecycle.ts crashOf), from the CLI only. */
   crash?: { pid: number; at: string; code: number | null; kind: "exited" | "ended" } | null;
 };
 

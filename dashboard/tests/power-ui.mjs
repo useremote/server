@@ -1,5 +1,5 @@
 // Build the dashboard first. It uses a loopback mock host. The host window's power settings are tested natively
-// (apps/desktop/view).
+// (Remote Connect's view).
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";

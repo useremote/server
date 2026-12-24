@@ -1,6 +1,6 @@
 // Clipboard text and file transfer between a viewer and a host, relayed by the dashboard.
 // No imports and no DOM: the dashboard server and page both parse with these rules, and
-// apps/desktop/src/transfer.rs mirrors the limits (a test there checks they match).
+// Remote Connect's src/transfer.rs mirrors the limits (a test there checks they match).
 //
 // Wire format
 // - JSON control messages. Viewer to dashboard: a text frame `{"transfer":{...}}`. Dashboard to host:

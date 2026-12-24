@@ -1,6 +1,6 @@
-//! Remote's look for its native windows, shared by Remote Connect and Remote Server: the theme from
-//! `packages/ui/theme.css` applied to Kumo, and the pieces both windows draw (title bar, sections, rows,
-//! dialogs, banners and toasts). Class strings match what `@cloudflare/kumo` 2.20 renders in the web apps,
+//! Remote's look for its native windows, shared by Remote Connect and Remote Server: the dashboard's theme
+//! (packages/ui/theme.css in useremote/server) applied to Kumo, and the pieces both windows draw (title bar, sections,
+//! rows, dialogs, banners and toasts). Class strings match what `@cloudflare/kumo` 2.20 renders in the web apps,
 //! so the native windows look the same.
 
 pub use kumo_native;

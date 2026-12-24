@@ -3,10 +3,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { LOCK_STALE_MS } from "../../dashboard/server/data-dir.ts";
+import { LOCK_STALE_MS } from "../dashboard/server/data-dir.ts";
 import { crashOf, serverState, stateOf, STATUS_STALE_MS } from "./lifecycle.ts";
 
-const fixture = JSON.parse(readFileSync(new URL("../server-state.json", import.meta.url), "utf8"));
+const fixture = JSON.parse(readFileSync(new URL("./tests/server-state.json", import.meta.url), "utf8"));
 
 function contents(value: unknown) {
   try {

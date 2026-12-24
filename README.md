@@ -1,52 +1,44 @@
 <p align="center"><img src="docs/assets/useremote-wordmark.svg" alt="useremote" width="320"></p>
 
 <p align="center">
-  <a href="https://github.com/useremote/remote/releases/latest"><img alt="Remote Connect release" src="https://img.shields.io/github/v/release/useremote/remote?filter=connect-v*&label=release&style=flat-square"></a>
-  <a href="https://github.com/useremote/remote/actions/workflows/ci.yml"><img alt="CI workflow" src="https://img.shields.io/github/actions/workflow/status/useremote/remote/ci.yml?branch=main&label=build&style=flat-square"></a>
-  <a href="https://github.com/useremote/remote/actions/workflows/security.yml"><img alt="Security workflow" src="https://img.shields.io/github/actions/workflow/status/useremote/remote/security.yml?branch=main&label=security%20scans&style=flat-square"></a>
+  <a href="https://github.com/useremote/server/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/useremote/server?label=release&style=flat-square"></a>
+  <a href="https://github.com/useremote/server/actions/workflows/ci.yml"><img alt="CI workflow" src="https://img.shields.io/github/actions/workflow/status/useremote/server/ci.yml?branch=main&label=build&style=flat-square"></a>
+  <a href="https://github.com/useremote/server/actions/workflows/security.yml"><img alt="Security workflow" src="https://img.shields.io/github/actions/workflow/status/useremote/server/security.yml?branch=main&label=security%20scans&style=flat-square"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-97CA00?style=flat-square"></a>
-  <a href="https://github.com/useremote/remote/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/useremote/remote/main?style=flat-square"></a>
-  <img alt="Languages: Rust and TypeScript" src="https://img.shields.io/badge/language-Rust%20%2B%20TypeScript-B7410E?style=flat-square">
+  <a href="https://github.com/useremote/server/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/useremote/server/main?style=flat-square"></a>
+  <img alt="Languages: TypeScript and Rust" src="https://img.shields.io/badge/language-TypeScript%20%2B%20Rust-3178C6?style=flat-square">
   <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat-square">
-  <a href="https://github.com/useremote/remote-engine"><img alt="Engine: remote-engine" src="https://img.shields.io/badge/engine-remote--engine-8957E5?style=flat-square"></a>
 </p>
 
 <p align="center">
-  <em><b>Remote</b> is a <b>self-hosted remote desktop</b>: control your Windows PCs from any browser, through a server you run yourself.</em>
+  <em><b>Remote Server</b> runs your own <b>remote desktop dashboard</b>: control your Windows PCs from any browser, through a server you run yourself.</em>
 </p>
 
 <p align="center">
-  <a href="https://github.com/useremote/remote/releases/download/connect-v1.0.0/Connect-Setup-1.0.0-x64.exe"><img alt="Download Remote Connect, for each PC you want to control" src="https://img.shields.io/badge/Download-Remote%20Connect-0B62D6?style=for-the-badge"></a>
-  &nbsp;
-  <a href="https://github.com/useremote/remote/releases/download/server-v1.0.0/Server-Setup-1.0.0-x64.exe"><img alt="Download Remote Server, for one computer that stays on" src="https://img.shields.io/badge/Download-Remote%20Server-6E40C9?style=for-the-badge"></a>
+  <a href="https://github.com/useremote/server/releases/download/v1.0.0/Server-Setup-1.0.0-x64.exe"><img alt="Download Remote Server, for one computer that stays on" src="https://img.shields.io/badge/Download-Remote%20Server-6E40C9?style=for-the-badge"></a>
 </p>
 
 <p align="center">
-  <b>Remote Connect</b> goes on each PC you want to control. <b>Remote Server</b> goes on one computer that stays on.
+  Install it on one computer that stays on. Each PC you want to control runs <a href="https://github.com/useremote/connect">Remote Connect</a>.
 </p>
 
 ---
 
 ## What it is
 
-**Remote** is a self-hosted remote desktop product made of three parts:
+- **Dashboard.** A web app and Node server. It lists your computers, decides who may connect and how, and relays the stream to a browser.
+- **Remote Server app.** A native Windows window that installs, starts, updates and backs up the dashboard.
+- **`remote-server` CLI.** The same controls from a console. The app runs it for every action.
 
-- **Dashboard.** A web app and Node server you run yourself. It lists your computers, decides who may connect and how, and relays the stream to a browser.
-- **Remote Connect.** A Windows desktop app (Rust, with a native Kumo window) that runs on each computer you want to reach. The person at that computer can always narrow what the dashboard allows.
-- **Engine.** A headless C++ capture and encode process, a fork of [Moonlight Web](https://github.com/linckosz/moonlight-web), that the host app starts only while someone is streaming.
-
-The host app connects **out** to the dashboard over an authenticated WebSocket, so the computers need no inbound ports. The dashboard relays video, audio and checked input between the host and the viewer's browser.
+Remote Connect connects **out** to the dashboard over an authenticated WebSocket, so the computers need no inbound ports.
 
 ## Install
 
-Two kinds of computer: **the server**, one that stays on (usually at home), and **each Windows computer you want to control**. Each app has its own [releases](https://github.com/useremote/remote/releases).
-
-1. On the server, install [**Remote Server**](https://github.com/useremote/remote/releases/download/server-v1.0.0/Server-Setup-1.0.0-x64.exe), open it, choose **Start Remote Server**, then **Done**. To use it from other computers at home, open Settings, turn on **Let devices on my home network connect directly** and choose **Save changes**. For access from anywhere, connect [your own domain](docs/server.md).
+1. On a computer that stays on, usually at home, install [**Remote Server**](https://github.com/useremote/server/releases/download/v1.0.0/Server-Setup-1.0.0-x64.exe), open it, choose **Start Remote Server**, then **Done**. To use it from other computers at home, open Settings, turn on **Let devices on my home network connect directly** and choose **Save changes**. For access from anywhere, connect [your own domain](docs/server.md#links-to-this-server).
 2. Choose **Open dashboard** and create the owner account. At home the browser warns once about the server's own certificate.
-3. On each computer you want to control, install [**Remote Connect**](https://github.com/useremote/remote/releases/download/connect-v1.0.0/Connect-Setup-1.0.0-x64.exe).
-4. In the dashboard choose **Add device**. Choose **Pair on this device**, or copy the pairing code and paste it under **Pair** in Remote Connect.
+3. In the dashboard choose **Add device** and follow the steps for each computer you want to control. It offers the Remote Connect download and a pairing code.
 
-Both apps check for signed updates. Details are in [docs/server.md](docs/server.md).
+The app checks for signed updates. Details are in [docs/server.md](docs/server.md).
 
 ## Features
 
@@ -57,59 +49,57 @@ Both apps check for signed updates. Details are in [docs/server.md](docs/server.
 - Restart, sleep, shut down or wake a device when its settings allow it.
 - See who is connected, end connections and review history.
 
-Features set aside for now, such as guest links and single sign-on, are on [the scrapped branch](https://github.com/useremote/remote/tree/scrapped).
-
-## Architecture
+## Layout
 
 ```text
 Browser (Preact + Kumo)  --HTTPS-->  Reverse proxy  --HTTP-->  Dashboard server (Node)
                                                                    ^
                                                                    | WSS /api/enroll, /api/host
                                                                    |
-                                          Host app (Rust)          --stdin/stdout-->  remote-engine.exe
+                                                              Remote Connect
 ```
 
-| Part | Path | Role |
-| --- | --- | --- |
-| Dashboard page | `apps/dashboard/src` | Preact app using `@cloudflare/kumo` |
-| Dashboard server | `apps/dashboard/server` | Sign-in, devices, permissions, invitations, relay, history and update API on one origin |
-| Host app | `apps/desktop` | Rust app: state and commands in `src/`, the native window in `view/` |
-| Server app | `apps/server` | The `remote-server` CLI and the native Remote Server app |
-| Shared packages | `packages/ui`, `packages/shared`, `packages/engine-client`, `packages/update` | Theme and list motion, release and wire-format logic, engine protocol helpers, the verified updater |
-| Native windows | `packages/remote-ui`, `kumo/` | Kumo components in Rust and the pieces both desktop windows share |
-| Engine | `engine/` | Git submodule of [useremote/remote-engine](https://github.com/useremote/remote-engine) |
+| Path | What |
+| --- | --- |
+| `dashboard/src` | The page: a Preact app using `@cloudflare/kumo` |
+| `dashboard/server` | Sign-in, devices, permissions, invitations, relay, history and update API on one origin |
+| `cli/` | The `remote-server` command |
+| `app/` | The Remote Server app: commands in `src/`, the native window in `view/`, the installer |
+| `packages/` | `ui` (theme and list motion), `shared` (release and wire-format logic), `engine-client` (engine protocol helpers) |
+| `crates/`, `kumo/` | The native window's components and the verified updater. The same in both repositories |
+| `protocol/` | What this server and Remote Connect must agree on. The same in both repositories |
+| `engine/` | Git submodule of [useremote/engine](https://github.com/useremote/engine) |
 
 More in [docs/architecture.md](docs/architecture.md).
 
 ## Build from source
 
-With **Node 26** (the engine has nested submodules, so clone recursively):
+With **Node 26**:
 
 ```sh
-git clone --recurse-submodules https://github.com/useremote/remote.git
-cd remote
+git clone --recurse-submodules https://github.com/useremote/server.git
+cd server
 npm ci
 npm run build
 npm run server -- setup
 npm run server -- start
 ```
 
-Remote Connect needs Windows with Visual Studio Build Tools (C++ workload), CMake and rustup:
+The installer needs Windows with Visual Studio Build Tools (C++ workload) and rustup:
 
 ```sh
-npm run host                  # builds the engine and the app
-npm run host -- --installer   # per-user installer
+node app/scripts/bundle.mjs --installer
 ```
 
 Commands, tests and CI are in [docs/development.md](docs/development.md).
 
 ## Configuration
 
-Remote Server keeps its settings in `server.json` in the data folder (written by `remote-server setup` and `config set`); environment variables such as `REMOTE_ORIGIN`, `REMOTE_TRUST_PROXY` and `REMOTE_RELEASE_PUBLIC_KEY` still win over it. Every variable, the host app's settings files and the deployment examples are in [docs/configuration.md](docs/configuration.md). The engine's stream settings and the invitation contract are in [docs/settings.md](docs/settings.md).
+Remote Server keeps its settings in `server.json` in the data folder (written by `remote-server setup` and `config set`); environment variables such as `REMOTE_ORIGIN`, `REMOTE_TRUST_PROXY` and `REMOTE_RELEASE_PUBLIC_KEY` still win over it. Every variable is in [docs/configuration.md](docs/configuration.md). Stream settings and invitations are in [docs/settings.md](docs/settings.md).
 
 ## Security
 
-The dashboard binds to loopback by default (every interface, over HTTPS, only in `lan` mode), requires a server-side session on every API route outside sign-in, enforces same-origin requests and sets a strict content security policy. The host app stores its credential in Windows Credential Manager and applies its own limits to every request. Details, trust boundaries and known limitations are in [docs/security.md](docs/security.md). It describes what the code does today and is not an audit.
+The dashboard binds to loopback by default (and your LAN address, over HTTPS, only in `lan` mode), requires a server-side session on every API route outside sign-in, enforces same-origin requests and sets a strict content security policy. Remote Connect applies its own limits to every request. Details, trust boundaries and known limitations are in [docs/security.md](docs/security.md). It describes what the code does today and is not an audit.
 
 ## Documentation
 
@@ -120,15 +110,13 @@ The dashboard binds to loopback by default (every interface, over HTTPS, only in
 - [Settings and invitations](docs/settings.md)
 - [Security](docs/security.md)
 - [Streaming engine](docs/engine.md)
-- [Dashboard app](apps/dashboard/README.md)
-- [Remote Connect](apps/desktop/README.md)
+- [Post-quantum migration](docs/post-quantum.md)
+- [Dashboard code](dashboard/README.md)
 
-## Streaming engine and attribution
+## Streaming engine
 
-The engine is the headless `remote-engine.exe`, built from the `engine/` submodule, a fork of **[Moonlight Web](https://github.com/linckosz/moonlight-web)** by **Bruno Martin**. The fork keeps upstream's protocol libraries and native capture backend and removes the listener, web assets, account database and tray: Remote owns sign-in, pairing and authorization. A daily workflow keeps an `upstream-sync` branch of the fork current, and a person reviews each merge. See [docs/engine.md](docs/engine.md).
-
-Moonlight Web and the engine are licensed **GPL-3.0**, and the copyright notice in `engine/COPYRIGHT` asks forks and redistributions to keep it and credit the author. Whether shipping the engine in one installer with the host app forms a combined work under the GPL is unresolved, see [docs/engine.md](docs/engine.md#licensing).
+Streams come from `remote-engine.exe`, which Remote Connect runs. It is a fork of **[Moonlight Web](https://github.com/linckosz/moonlight-web)** by **Bruno Martin**. The dashboard uses the fork's JavaScript helpers from the `engine/` submodule, and the installer includes them with their notices. See [docs/engine.md](docs/engine.md).
 
 ## License
 
-Original Remote code is **MIT** licensed, see [LICENSE](LICENSE). The engine is **GPL-3.0** and stays under its own license.
+Original Remote code is **MIT** licensed, see [LICENSE](LICENSE). Moonlight Web and the engine are **GPL-3.0** and stay under their own license, and `engine/COPYRIGHT` asks forks and redistributions to keep the notice and credit the author.

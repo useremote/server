@@ -1,27 +1,31 @@
 # Agent instructions
 
-Remote is a self-hosted remote desktop product: a desktop host app, a web dashboard, and a streaming engine (Moonlight Web). Read `README.md` for the layout and `docs/` for detail.
+Remote Server is the self-hosted half of Remote: a web dashboard, the `remote-server` CLI and a native Windows app that runs them. The app for the computers people control is [useremote/connect](https://github.com/useremote/connect). Read `README.md` for the layout and `docs/` for detail.
 
 ## Layout and boundaries
 
-- `apps/dashboard` is the web dashboard: Preact UI in `src/`, Node server in `server/`.
-- `apps/desktop` and `apps/server/desktop` are the native Host and Server apps. Each has Rust in `src/` and its window in `view/`, using `packages/remote-ui` and the Kumo port in `kumo/`.
-- `packages/ui` holds the shared theme and list motion. `packages/shared` holds shared non-UI logic (release checks). Add to a package only when both apps use the code.
-- `engine/` is a Git submodule of `useremote/remote-engine`, pinned to one commit. Do not edit files inside it outside an engine task. The engine is GPL-3.0. Original Remote code is MIT, and third-party code keeps its own license.
-- The only engine seam today is the `Backend` interface in `apps/dashboard/src/lib/backend.ts`. There is no `engine-client` package yet; create it when real engine communication code exists.
+- `dashboard/` is the web dashboard: Preact UI in `src/`, Node server in `server/`.
+- `cli/` is the `remote-server` command. `app/` is the native app: Rust in `src/`, its window in `view/`, and the installer. Every action in the app runs the CLI.
+- `packages/ui` holds the theme and list motion, `packages/shared` the release checks and wire formats, `packages/engine-client` the engine protocol helpers.
+- `kumo/`, `crates/remote-ui/`, `crates/update/` and `protocol/` are byte for byte the same in `useremote/connect`. Copy a change to both repositories. `.github/scripts/shared-folders.sh` compares them, and a release stops while they differ.
+- When a message, limit or close code shared with Remote Connect changes, change `protocol/` first. See `protocol/README.md`.
+- The installed copy keeps `apps/dashboard` and `apps/server/cli` as folder names (`staged` in `app/scripts/bundle.mjs`), because upgrades and sign-in entries name them.
+- `engine/` is a Git submodule of `useremote/engine`, pinned to one commit. Do not edit files inside it. The engine is GPL-3.0. Original Remote code is MIT, and third-party code keeps its own license.
+- The page talks to the server through the `Backend` interface in `dashboard/src/lib/backend.ts`.
 - Never commit settings, credentials, `.data/` or tunnel configuration.
 
 ## Engine updates
 
-Upstream changes reach `useremote/remote-engine` through a pull request from `.github/workflows/sync-upstream.yml`. Approved engine commits reach this repository through a pull request from `.github/workflows/update-engine.yml`. Both are reviewed by a person and never merged automatically. See `docs/engine.md`.
+Approved engine commits reach this repository through a pull request from `.github/workflows/update-engine.yml`. A person reviews it and it is never merged automatically. See `docs/engine.md`.
 
 ## Commands
 
-Run from the repository root after `git submodule update --init --recursive` and `npm ci`.
+Run from the repository root after `git submodule update --init` and `npm ci`.
 
-- `npm run check` type-checks the dashboard (page and server).
+- `npm run check` type-checks the dashboard (page and server) and the CLI.
 - `npm run build` builds the dashboard.
-- Run `cargo test --locked` in each desktop app and its `view/` folder.
+- `node --test dashboard/server/*.test.ts cli/*.test.ts app/scripts/*.test.mjs` runs the Node tests. Build first.
+- Run `cargo test --locked` in `app/` and `app/view/`.
 - `npm run dashboard` starts the dashboard dev server.
 
 ## Design

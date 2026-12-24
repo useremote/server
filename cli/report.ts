@@ -3,7 +3,7 @@
 // email addresses are replaced, so it says what is wrong without saying whose computer it is.
 import { readFileSync } from "node:fs";
 import { homedir, hostname, release, userInfo } from "node:os";
-import { redactText, type Check } from "../../dashboard/server/diagnostics.ts";
+import { redactText, type Check } from "../dashboard/server/diagnostics.ts";
 
 const NAME_KEY = /^(name|username|displayName|deviceName|hostName|host|label)$/i;
 

@@ -1,4 +1,4 @@
-// The terminal on a paired computer (server/terminal.ts, apps/desktop/src/terminal.rs).
+// The terminal on a paired computer (server/terminal.ts, Remote Connect's src/terminal.rs).
 import { memo, useCallback, useEffect, useRef, useState, type ClipboardEvent, type CompositionEvent, type FormEvent, type KeyboardEvent } from "react";
 import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button } from "@cloudflare/kumo/components/button";

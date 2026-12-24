@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { streamConfig } from "@remote/engine-client";
-import { computeAutoBitrate } from "../../../engine/backend/headless/AutoBitrate.js";
+import { computeAutoBitrate } from "../../engine/backend/headless/AutoBitrate.js";
 import { Adapter, autoBitrateKbps, bitrateAt, classify, fpsRungs, heightRungs, timing } from "../src/lib/stream-adapt.ts";
 import { StreamMeter, type TelemetrySample } from "../src/lib/stream-telemetry.ts";
 import { defaultSessionSettings } from "../src/lib/types.ts";

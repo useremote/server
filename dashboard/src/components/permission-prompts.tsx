@@ -1,5 +1,5 @@
 // Windows permission prompts of a device: the picture its owner decides on, the prompt itself in an Administrative
-// session, and the code that turns this on. The server and the device check everything again (docs/uac.md).
+// session, and the code that turns this on. The server and the device check everything again (docs/uac.md in useremote/connect).
 import { useEffect, useId, useRef, useState } from "react";
 import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button } from "@cloudflare/kumo/components/button";

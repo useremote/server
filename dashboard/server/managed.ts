@@ -1,4 +1,4 @@
-// What a running dashboard does for the remote-server CLI (apps/server/cli), started from main.ts:
+// What a running dashboard does for the remote-server CLI (cli/), started from main.ts:
 // - With REMOTE_LOG_FILE set, everything it prints goes to that file with a time and level, rotated by size
 //   (LOG_MAX_BYTES, LOG_KEEP old files). The CLI sets it when it starts the server in the background.
 // - It writes server-status.json beside auth.json every few seconds (origin, pin, connected hosts, memory and CPU),
@@ -9,7 +9,7 @@
 // - It runs the daily backup (backup.ts) and keeps the lan certificate current (tls.ts), reading server.json each time.
 // - When it exits it writes server-exit.json: its pid, exit code and whether it was asked to stop (dashboard.stop,
 //   Ctrl+C or a service stop), whatever the code. An exit nobody asked for, or a server-status.json left by a process
-//   that died since the computer started, is a crash (apps/server/cli/lifecycle.ts crashed).
+//   that died since the computer started, is a crash (cli/lifecycle.ts crashed).
 import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Server } from "node:http";

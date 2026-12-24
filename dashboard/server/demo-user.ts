@@ -1,6 +1,6 @@
 // Adds or refreshes one demo member: the username "demo", "Demo User", Control on every paired device, and a new
 // random password, printed at the end. Run it with no dashboard using the data folder:
-//   REMOTE_AUTH_FILE=/path/to/auth.json npm run demo-user -w apps/dashboard
+//   REMOTE_AUTH_FILE=/path/to/auth.json npm run demo-user -w dashboard
 import { randomBytes } from "node:crypto";
 import { config } from "./config.ts";
 import { DataError, LockHeld, prepareDataDir } from "./data-dir.ts";

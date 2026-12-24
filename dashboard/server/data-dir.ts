@@ -396,7 +396,7 @@ export function lockDataDir(dir: string, isAlive = alive, onLost = lost): () => 
   const path = join(dir, LOCK_FILE);
   const nonce = randomBytes(16).toString("hex");
   // processStartedAt and entry let `remote-server stop` check that a process with this pid is still this server
-  // before it ends one by force (apps/server/cli/lifecycle.ts).
+  // before it ends one by force (cli/lifecycle.ts).
   const mine = JSON.stringify({
     pid: process.pid, host: hostname(), nonce, startedAt: new Date().toISOString(),
     processStartedAt: Math.round(Date.now() - process.uptime() * 1000), entry: process.argv[1] ?? "",

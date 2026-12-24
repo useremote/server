@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, statfsSync, writeFileSync } from "node:fs";
 import { availableParallelism, homedir, totalmem } from "node:os";
 import { dirname, join, win32 } from "node:path";
-import { run } from "../../dashboard/server/diagnostics.ts";
+import { run } from "../dashboard/server/diagnostics.ts";
 
 export type Command = { cmd: string; args: string[] };
 

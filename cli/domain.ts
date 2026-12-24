@@ -1,8 +1,8 @@
 // Connecting the user's own domain (docs/server.md#links-to-this-server). The server always runs at http://localhost:<port>;
 // a domain is an address in front of it, saved only after a request through it reached this very server.
 import { readFileSync } from "node:fs";
-import { arrived, ask, asking, checkDomain, currentQuestion, CHECK_PATH, forget, HOST_PATHS, noteVerified, type Outcome, type Question } from "../../dashboard/server/domain-check.ts";
-import { checkPublicUrl, defaultSettings, readSettings, resolveNetwork, SettingsError, writeSettings, type ServerSettings } from "../../dashboard/server/server-config.ts";
+import { arrived, ask, asking, checkDomain, currentQuestion, CHECK_PATH, forget, HOST_PATHS, noteVerified, type Outcome, type Question } from "../dashboard/server/domain-check.ts";
+import { checkPublicUrl, defaultSettings, readSettings, resolveNetwork, SettingsError, writeSettings, type ServerSettings } from "../dashboard/server/server-config.ts";
 import { CliError, serverState, startServer, stopServer, type Paths } from "./lifecycle.ts";
 
 /** What people type: "remote.example.com" is as good as "https://remote.example.com/". */

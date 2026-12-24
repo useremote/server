@@ -43,7 +43,7 @@ const issue = async () => {
 test("the pin is the SHA-256 of the certificate's SubjectPublicKeyInfo", () => {
   // The fixtures are kept as DER (the repository ignores *.pem); pinOf takes PEM as Remote Server stores it.
   for (const name of ["pinned-ec.der", "pinned-rsa.der"]) {
-    const pem = new X509Certificate(readFileSync(new URL("../../desktop/tests/fixtures/" + name, import.meta.url))).toString();
+    const pem = new X509Certificate(readFileSync(new URL("../../protocol/certificates/" + name, import.meta.url))).toString();
     const cert = new X509Certificate(pem);
     const exported = cert.publicKey.export({ type: "spki", format: "der" });
     assert.deepEqual(spkiOf(cert.raw), exported, name);

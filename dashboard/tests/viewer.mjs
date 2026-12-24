@@ -1,4 +1,4 @@
-// Run with node apps/dashboard/tests/viewer.mjs. No host or dashboard account required.
+// Run with node dashboard/tests/viewer.mjs. No host or dashboard account required.
 // Covers the stream transport (requested and granted access, permissions, approval, retries), adaptation,
 // personal controls, statistics, and the per-frame cost of the viewer. VIEWER_CAPTURE=<dir> saves screenshots.
 import assert from "node:assert/strict";

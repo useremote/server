@@ -1,8 +1,8 @@
 // Renames an account's username from the server itself, for when nobody can do it in the dashboard. Run it on the computer
 // that holds the data folder, with the dashboard stopped (it takes the folder as a server would):
 //   node scripts/rename-account.ts <current-username> <new-username>
-// from apps/dashboard, or from the repository root:
-//   node apps/dashboard/scripts/rename-account.ts <current-username> <new-username>
+// from dashboard/, or from the repository root:
+//   node dashboard/scripts/rename-account.ts <current-username> <new-username>
 // REMOTE_AUTH_FILE points it at a data file other than the default one. The account keeps its permanent id, so its
 // access, sessions and history stay with it; the old username is kept and reserved for 30 days, and a security event
 // ("Username changed") is added to History. Add --dry-run to check the change without saving it.

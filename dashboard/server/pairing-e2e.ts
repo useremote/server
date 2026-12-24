@@ -1,10 +1,10 @@
-// Real enrollment, end to end: this dashboard serves HTTPS with the EC test certificate (apps/desktop/tests/fixtures)
-// on 127.0.0.1, issues a pairing code as the Owner would, and Remote Connect's own enroll code
+// Real enrollment, end to end: this dashboard serves HTTPS with the EC test certificate (protocol/certificates) on
+// 127.0.0.1, issues a pairing code as the Owner would, and Remote Connect's own enroll code
 // (bridge.rs pinned_enroll_against_a_dashboard) redeems it over the network. Nothing is mocked on either side.
 //
-//   node apps/dashboard/server/pairing-e2e.ts
+//   node dashboard/server/pairing-e2e.ts
 //
-// Needs Rust (cargo) on PATH. Builds and runs the host test at below-normal priority on Windows. It saves a test
+// Needs a Remote Connect checkout (tests/connect-dir.ts) and Rust (cargo) on PATH. Builds and runs the host test at below-normal priority on Windows. It saves a test
 // credential in Credential Manager and deletes it again.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -15,9 +15,9 @@ import { request } from "node:https";
 import { createServer as netServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { connectDir } from "../tests/connect-dir.ts";
 
-const fixtures = new URL("../../desktop/tests/fixtures/", import.meta.url);
+const fixtures = new URL("../../protocol/certificates/", import.meta.url);
 const cert = new X509Certificate(readFileSync(new URL("pinned-ec.der", fixtures))).toString();
 const key = createPrivateKey({ key: readFileSync(new URL("pinned-ec.key.der", fixtures)), format: "der", type: "pkcs8" })
   .export({ type: "pkcs8", format: "pem" }).toString();
@@ -56,12 +56,11 @@ try {
   const issued = JSON.parse(response.body) as { code: string; pinned: boolean };
   assert.equal(issued.pinned, true);
 
-  const desktop = fileURLToPath(new URL("../../desktop/", import.meta.url));
   const args = ["test", "--locked", "pinned_enroll_against_a_dashboard", "--", "--ignored", "--nocapture"];
   // Below normal on Windows, so a build never competes with whatever else this computer is doing.
   const child = process.platform === "win32"
-    ? spawn("cmd", ["/c", "start", "/belownormal", "/b", "/wait", "cargo", ...args], { cwd: desktop, stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, REMOTE_E2E_ORIGIN: origin, REMOTE_E2E_CODE: issued.code } })
-    : spawn("cargo", args, { cwd: desktop, stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, REMOTE_E2E_ORIGIN: origin, REMOTE_E2E_CODE: issued.code } });
+    ? spawn("cmd", ["/c", "start", "/belownormal", "/b", "/wait", "cargo", ...args], { cwd: connectDir, stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, REMOTE_E2E_ORIGIN: origin, REMOTE_E2E_CODE: issued.code } })
+    : spawn("cargo", args, { cwd: connectDir, stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, REMOTE_E2E_ORIGIN: origin, REMOTE_E2E_CODE: issued.code } });
   let output = "";
   child.stdout.on("data", chunk => { output += chunk; process.stdout.write(chunk); });
   const [code] = await once(child, "exit") as [number];

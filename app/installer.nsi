@@ -1,5 +1,5 @@
 ; Based on Tauri CLI 2.13.1's installer.nsi (see installer-tauri-license.txt).
-; Used by Remote Connect and Remote Server, whose hooks define REMOTE_SERVER and its names.
+; installer-hooks.nsh defines the names below.
 ; PRODUCTNAME is display branding, REMOTE_STABLE_NAME what it is without "(Dev)". REMOTE_INSTALL_NAME is the original
 ; installation identity, the same on every channel.
 Target {{installer_target}}
@@ -38,7 +38,6 @@ ManifestDPIAwareness PerMonitorV2
 !include "Win\RestartManager.nsh"
 !include "StrFunc.nsh"
 ${StrCase}
-${StrLoc}
 
 ; The tauri directory, i.e. the one holding `tauri.conf.json`. Defined here
 ; rather than with the other defines below because the installer hooks are
@@ -55,10 +54,6 @@ ${StrLoc}
 
 !define MANUFACTURER "{{manufacturer}}"
 !define PRODUCTNAME "{{product_name}}"
-!ifndef REMOTE_INSTALL_NAME
-  !define REMOTE_INSTALL_NAME "Remote"
-  !define REMOTE_STABLE_NAME "Remote Connect"
-!endif
 !define VERSION "{{version}}"
 !define VERSIONWITHBUILD "{{version_with_build}}"
 !define HOMEPAGE "{{homepage}}"
@@ -164,13 +159,6 @@ Var VersionCompareResult
     !insertmacro MigrateRemoteShortcutName "${folder}" "${REMOTE_STABLE_NAME}"
   !else
     !insertmacro MigrateRemoteShortcutName "${folder}" "${REMOTE_STABLE_NAME} (Dev)"
-  !endif
-  !ifndef REMOTE_SERVER
-    ; What earlier versions were named.
-    !insertmacro MigrateRemoteShortcutName "${folder}" "Remote Host"
-    !insertmacro MigrateRemoteShortcutName "${folder}" "Remote Host (Dev)"
-    !insertmacro MigrateRemoteShortcutName "${folder}" "Remote (Dev)"
-    !insertmacro MigrateRemoteShortcutName "${folder}" "Remote"
   !endif
 !macroend
 
@@ -291,10 +279,6 @@ Function PageRemoteReinstall
   ReadRegStr $0 SHCTX "${UNINSTKEY}" "DisplayName"
   ${If} $0 == "${REMOTE_STABLE_NAME}"
   ${OrIf} $0 == "${REMOTE_STABLE_NAME} (Dev)"
-  ${OrIf} $0 == "Remote Host"
-  ${OrIf} $0 == "Remote Host (Dev)"
-  ${OrIf} $0 == "Remote"
-  ${OrIf} $0 == "Remote (Dev)"
     Call GetPreviousInstallLocation
     ${If} $PreviousInstallDir == $INSTDIR
     ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
@@ -311,74 +295,6 @@ FunctionEnd
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
 !insertmacro MUI_PAGE_DIRECTORY
 
-!ifndef REMOTE_SERVER
-; 5a. What people may do on this computer (src/level.rs, installer-hooks.nsh). Shown until an administrator has chosen
-; for the whole computer. View only and Control need no administrator; Administrative is saved for the whole computer
-; after a UAC prompt. Remote Connect applies the choice as the signed-in user and asks before raising a level, so a View
-; only choice from an earlier install is preselected and reinstalling changes nothing unasked.
-!include nsDialogs.nsh
-Var RemoteLevel
-Var RemoteLevelView
-Var RemoteLevelControl
-Var RemoteLevelAdmin
-Page custom PageRemoteLevel PageLeaveRemoteLevel
-
-Function PageRemoteLevel
-  StrCpy $RemoteLevel ""
-  ${IfThen} $PassiveMode = 1 ${|} Abort ${|}
-  ${IfThen} $UpdateMode = 1 ${|} Abort ${|}
-  ReadEnvStr $0 ProgramData
-  ${If} $0 != ""
-  ${AndIf} ${FileExists} "$0\Remote\host-policy.json"
-    Abort
-  ${EndIf}
-  !insertmacro MUI_HEADER_TEXT "What may people do on this computer?" "This applies to everyone who connects. You can lower it later in Remote Connect settings at any time."
-  nsDialogs::Create 1018
-  Pop $0
-  ${IfThen} $0 == error ${|} Abort ${|}
-  ${NSD_CreateRadioButton} 0 0 100% 12u "View only"
-  Pop $RemoteLevelView
-  ${NSD_CreateLabel} 12u 13u -12u 18u "People can watch the screen. No keyboard, mouse, file changes, terminal or power actions."
-  Pop $0
-  ${NSD_CreateRadioButton} 0 34u 100% 12u "Control (recommended)"
-  Pop $RemoteLevelControl
-  ${NSD_CreateLabel} 12u 47u -12u 18u "Keyboard, mouse, clipboard and files. No remote terminal."
-  Pop $0
-  ${NSD_CreateRadioButton} 0 68u 100% 12u "Administrative"
-  Pop $RemoteLevelAdmin
-  ${NSD_CreateLabel} 12u 81u -12u 18u "Also the remote terminal, when Remote Connect settings allow it."
-  Pop $0
-  ${NSD_CreateLabel} 0 104u 100% 26u "Remote Connect applies this when it opens, and asks you first if it is higher than before. Administrative is saved for the whole computer, so Windows asks for an administrator's permission."
-  Pop $0
-  ; A View only choice from an earlier install stays selected.
-  StrCpy $1 ""
-  ClearErrors
-  FileOpen $2 "$APPDATA\${BUNDLEID}\host-level.json" r
-  ${IfNot} ${Errors}
-    FileRead $2 $1
-    FileClose $2
-  ${EndIf}
-  ${StrLoc} $1 $1 '"view"' ">"
-  ${If} $1 != ""
-    ${NSD_Check} $RemoteLevelView
-  ${Else}
-    ${NSD_Check} $RemoteLevelControl
-  ${EndIf}
-  nsDialogs::Show
-FunctionEnd
-
-Function PageLeaveRemoteLevel
-  StrCpy $RemoteLevel "control"
-  ${NSD_GetState} $RemoteLevelView $0
-  ${IfThen} $0 == ${BST_CHECKED} ${|} StrCpy $RemoteLevel "view" ${|}
-  ${NSD_GetState} $RemoteLevelAdmin $0
-  ${If} $0 == ${BST_CHECKED}
-    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "People who connect will be able to use the remote terminal when Remote Connect settings allow it.$\n$\nWindows asks for an administrator's permission to save this for the whole computer. Without it, nothing changes." IDOK +2
-    Abort
-    StrCpy $RemoteLevel "administrative"
-  ${EndIf}
-FunctionEnd
-!endif
 
 ; 6. Start menu shortcut page
 !if "${STARTMENUFOLDER}" != ""
@@ -421,9 +337,6 @@ FunctionEnd
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ConfirmShow
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.ConfirmLeave
 !define MUI_PAGE_CUSTOMFUNCTION_PRE un.SkipIfPassive
-!ifndef REMOTE_SERVER
-!define MUI_UNCONFIRMPAGE_TEXT_TOP "Your settings and the pairing stay, so installing Remote Connect again reconnects this computer. Tick the box below to delete them and unpair it. What an administrator allowed people to do on this computer always stays, so installing again can't allow more."
-!endif
 !insertmacro MUI_UNPAGE_CONFIRM
 
 ; 2. Uninstalling Page
@@ -713,15 +626,6 @@ Section Uninstall
 
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
-  !ifndef REMOTE_SERVER
-  ; Deleting the data ends the pairing: Remote Connect tells the dashboard while it is still here (src/main.rs --unpair).
-  ${If} $DeleteAppDataCheckboxState = 1
-  ${AndIf} $UpdateMode <> 1
-    DetailPrint "Unpairing this computer..."
-    nsExec::Exec /TIMEOUT=20000 '"$INSTDIR\${MAINBINARYNAME}.exe" --unpair'
-    Pop $0
-  ${EndIf}
-  !endif
 
   ; Delete the app directory and its content from disk
   ; Copy main executable

@@ -4,7 +4,7 @@
 //   --channel-stamp <stable|dev|development> [--prerelease <N>]
 //                           what the build is made as, written to dist/build-info.json with its version (1.2.3, or
 //                           1.2.3-dev.N). Also REMOTE_CHANNEL_STAMP and REMOTE_PRERELEASE. Without either, a checkout
-//                           of a Server release tag (server-v1.2.3 or server-v1.2.3-dev.N) is stamped as that release,
+//                           of a release tag (v1.2.3 or v1.2.3-dev.N) is stamped as that release,
 //                           a build on the dev branch as dev (packages/shared/local-stamp.mjs), and anything else
 //                           is a development build, which is never offered updates.
 import * as esbuild from "esbuild";
@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { localStamp } from "../../packages/shared/local-stamp.mjs";
+import { localStamp } from "../packages/shared/local-stamp.mjs";
 
 const serve = process.argv.includes("--serve");
 const root = new URL(".", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -63,7 +63,7 @@ async function buildCss(metafile) {
 
 // The build stamp: what this build is and which release channel it came from (server/config.ts reads it).
 async function buildStamp() {
-  const { channelOfVersion, stampVersion, versionOfTag } = await import("../../packages/shared/releases.ts");
+  const { channelOfVersion, stampVersion, versionOfTag } = await import("../packages/shared/releases.ts");
   const base = JSON.parse(await readFile(join(root, "package.json"), "utf8")).version;
   const flag = (name) => {
     const i = process.argv.indexOf(name);
@@ -76,7 +76,7 @@ async function buildStamp() {
   try {
     const tags = execFileSync("git", ["tag", "--points-at", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split(/\s+/);
     for (const tag of tags) {
-      const version = versionOfTag("server", tag);
+      const version = versionOfTag(tag);
       const channel = version && channelOfVersion(version);
       if (channel && version.split("-")[0] === base) return { channel, version };
     }

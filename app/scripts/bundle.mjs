@@ -2,25 +2,25 @@
 //
 //   bundle/node/     node.exe from a pinned Node 26 release, and its LICENSE
 //   bundle/server/   the dashboard server, its built page, the remote-server CLI, the shared packages, the engine
-//                    files they import and only the production packages they load, in the repository's layout
+//                    files they import and only the production packages they load, laid out as `staged` says
 //   bundle/remote-server.cmd   runs the bundled CLI with the bundled Node
 //
 // The Node archive is downloaded from nodejs.org once into bundle/cache and checked against the SHA-256 pinned below
 // and against the release's SHASUMS256.txt on every download; a cached archive is checked against the pin each run.
 // Packages come from this checkout's node_modules (installed by `npm ci`), so the versions are the lockfile's.
 //
-// node apps/server/desktop/scripts/bundle.mjs              stage only
-// node apps/server/desktop/scripts/bundle.mjs --installer  stage, build the app, then pack the NSIS installer with Tauri's bundler
+// node app/scripts/bundle.mjs              stage only
+// node app/scripts/bundle.mjs --installer  stage, build the app, then pack the NSIS installer with Tauri's bundler
 //
 // The app and the installer carry the version and channel the dashboard page was built with (dist/build-info.json, from
-// `npm run build -w apps/dashboard -- --channel-stamp ...`). The installer is Server-Setup-<version>-x64.exe.
+// `npm run build -w dashboard -- --channel-stamp ...`). The installer is Server-Setup-<version>-x64.exe.
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, relative, sep } from "node:path";
 import { stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
-import { installerName } from "../../../../packages/shared/releases.ts";
+import { installerName } from "../../packages/shared/releases.ts";
 
 export const NODE = {
   version: "26.15.1",
@@ -29,7 +29,7 @@ export const NODE = {
 };
 
 const here = dirname(fileURLToPath(import.meta.url));
-const root = join(here, "..", "..", "..", "..");
+const root = join(here, "..", "..");
 const desktop = join(here, "..");
 const out = join(desktop, "bundle");
 
@@ -116,6 +116,19 @@ function walk(dir, keep, files = []) {
 }
 
 const isTest = (path) => /\.test\.[cm]?[jt]s$/.test(path) || path.split(sep).includes("tests");
+
+/**
+ * Where a file of this repository goes in bundle/server. The dashboard is in apps/dashboard and the CLI in
+ * apps/server/cli, as every installed copy has them: upgrades, uninstallers and sign-in entries name those paths.
+ */
+export function staged(rel) {
+  const path = rel.split(/[\\/]/).join("/");
+  if (path === "cli/package.json") return "apps/server/package.json";
+  return path.replace(/^cli\//, "apps/server/cli/").replace(/^dashboard\//, "apps/dashboard/");
+}
+
+/** A CLI source for its place in the bundle, where the dashboard is one folder further up. */
+export const stagedCli = (code) => code.replace(/(["'])\.\.\/dashboard\//g, "$1../../dashboard/");
 
 /**
  * Files the installer never carries though git tracks them: tests, test helpers, end-to-end and demo scripts, and
@@ -218,12 +231,12 @@ async function stageNode(platform = "win-x64") {
 function stageServer() {
   const server = join(out, "server");
   rmSync(server, { recursive: true, force: true });
-  const dist = join(root, "apps", "dashboard", "dist");
-  if (!existsSync(join(dist, "index.html"))) throw new Error("The dashboard page isn't built. Run npm run build -w apps/dashboard first.");
+  const dist = join(root, "dashboard", "dist");
+  if (!existsSync(join(dist, "index.html"))) throw new Error("The dashboard page isn't built. Run npm run build -w dashboard first.");
   // The server and CLI files, and every file of this repository they load by a relative path (page modules they
-  // share, such as apps/dashboard/src/lib/settings.ts). Packages and the engine are staged below.
-  const tracked = trackedFiles(["apps"]);
-  const sources = new Set([...trackedFiles(["apps/dashboard/server", "apps/server/cli"])].filter((p) => !excluded(relative(root, p))));
+  // share, such as dashboard/src/lib/settings.ts). Packages and the engine are staged below.
+  const tracked = trackedFiles(["dashboard", "cli"]);
+  const sources = new Set([...trackedFiles(["dashboard/server", "dashboard/package.json", "cli"])].filter((p) => !excluded(relative(root, p))));
   const queue = [...sources];
   while (queue.length) {
     const file = queue.pop();
@@ -242,13 +255,13 @@ function stageServer() {
     }
   }
   for (const file of sources) {
-    const target = join(server, relative(root, file));
+    const rel = relative(root, file);
+    const target = join(server, staged(rel));
     mkdirSync(dirname(target), { recursive: true });
-    cpSync(file, target);
+    if (/^cli[\\/].*\.ts$/.test(rel)) writeFileSync(target, stagedCli(readFileSync(file, "utf8")));
+    else cpSync(file, target);
   }
   copyTree(dist, join(server, "apps", "dashboard", "dist"), () => true);
-  copyTree(join(root, "apps", "server", "cli"), join(server, "apps", "server", "cli"), (p) => !isTest(p) && !p.endsWith("tsconfig.json"));
-  for (const app of ["dashboard", "server"]) cpSync(join(root, "apps", app, "package.json"), join(server, "apps", app, "package.json"));
   writeFileSync(join(server, "package.json"), JSON.stringify({ name: "remote-server-bundle", private: true, license: "MIT" }, null, 2) + "\n");
   cpSync(join(root, "LICENSE"), join(server, "LICENSE"));
 
@@ -272,19 +285,19 @@ function stageServer() {
     for (const name of bareImports(readFileSync(file, "utf8"))) direct.add(name);
   }
   for (const name of [...direct]) if (name.startsWith("@remote/")) direct.delete(name);
-  const closure = runtimeClosure(direct, join(root, "apps", "dashboard", "server"), root);
+  const closure = runtimeClosure(direct, join(root, "dashboard", "server"), root);
   checkLock([...closure.keys()], JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8")));
-  // In the repository's layout, so each package finds the same versions it does here.
+  // Where the repository has them, so each package finds the same versions it does here.
   for (const [dir] of closure) {
     const real = realpathSync(dir);
     // A package's own node_modules holds nested versions the closure lists separately when they are needed.
-    copyTree(real, join(server, relative(root, dir)), (p) => !relative(real, p).split(sep).includes("node_modules"));
+    copyTree(real, join(server, staged(relative(root, dir))), (p) => !relative(real, p).split(sep).includes("node_modules"));
   }
   return { server, packages: [...closure.values()].sort() };
 }
 
 function writeShim() {
-  // Runs the bundled CLI from anywhere: `"%LOCALAPPDATA%\Programs\Remote Server\remote-server.cmd" status`.
+  // Runs the bundled CLI from anywhere: `"%LOCALAPPDATA%\Remote Server\remote-server.cmd" status`.
   writeFileSync(join(out, "remote-server.cmd"), [
     "@echo off",
     "rem Runs the remote-server CLI with the Node bundled beside it.",
@@ -318,11 +331,11 @@ async function main() {
   smokeTest(node, server);
   console.log(`Staged Node ${NODE.version} and the server with ${packages.length} packages: ${packages.join(", ")}.`);
   if (!installer) return;
-  // Like build-host.mjs: rustup's cargo even when this shell's PATH lacks it.
+  // rustup's cargo even when this shell's PATH lacks it.
   const cargoBin = join(process.env.USERPROFILE ?? "", ".cargo", "bin");
   if (!process.env.PATH?.split(delimiter).includes(cargoBin)) process.env.PATH = cargoBin + delimiter + process.env.PATH;
   // The same stamp the server reports, so the app, its installer and its updates agree.
-  const { version, channel } = JSON.parse(readFileSync(join(root, "apps", "dashboard", "dist", "build-info.json"), "utf8"));
+  const { version, channel } = JSON.parse(readFileSync(join(root, "dashboard", "dist", "build-info.json"), "utf8"));
   process.env.REMOTE_BUILD_CHANNEL = channel === "development" ? "" : channel;
   const productName = channel === "dev" ? "Remote Server (Dev)" : "Remote Server";
   process.env.TAURI_CONFIG = JSON.stringify({ version, productName });
@@ -337,9 +350,9 @@ async function main() {
   const tauri = join(root, "node_modules", "@tauri-apps", "cli", "tauri.js");
   const build = spawnSync(process.execPath, [tauri, "bundle", "--bundles", "nsis", "--config", "tauri.installer.conf.json", "--config", stamp, "--ci"], { cwd: desktop, stdio: "inherit" });
   if (build.status !== 0) throw new Error("The installer didn't build.");
-  // Releases and the updater use a name without spaces (packages/update).
+  // Releases and the updater use a name without spaces (crates/update).
   const dir = join(desktop, "target", "release", "bundle", "nsis");
-  const setup = join(dir, installerName("server", version));
+  const setup = join(dir, installerName(version));
   renameSync(join(dir, `${productName}_${version}_x64-setup.exe`), setup);
   console.log(`Built ${setup} (${channel}).`);
 }

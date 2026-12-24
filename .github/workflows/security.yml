@@ -58,12 +58,8 @@ jobs:
           ./cargo-audit --version
       # Known vulnerabilities fail the job. Warnings such as unmaintained crates are listed but do not,
       # because they often have no fix available.
-      - name: Audit apps/desktop/Cargo.lock
-        run: ./cargo-audit audit --file apps/desktop/Cargo.lock
-      - name: Audit apps/server/desktop/Cargo.lock
-        run: ./cargo-audit audit --file apps/server/desktop/Cargo.lock
-      - name: Audit apps/desktop/helper/Cargo.lock
-        run: ./cargo-audit audit --file apps/desktop/helper/Cargo.lock
+      - name: Audit app/Cargo.lock
+        run: ./cargo-audit audit --file app/Cargo.lock
 
   secrets:
     name: gitleaks

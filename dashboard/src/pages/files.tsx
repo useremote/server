@@ -1,5 +1,5 @@
 // The device's Files tab: a file manager for the computer's own folders, without a stream (lib/files.ts,
-// server/files.ts, apps/desktop/src/files.rs). Leaving the page closes it.
+// server/files.ts, Remote Connect's src/files.rs). Leaving the page closes it.
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
 import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button } from "@cloudflare/kumo/components/button";

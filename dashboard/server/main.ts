@@ -1,5 +1,5 @@
 // Serves the built dashboard and the auth API. Run `npm run build` first, then `npm start`, or let the remote-server
-// CLI (apps/server/cli) run it in the background.
+// CLI (cli/) run it in the background.
 import type { Server } from "node:https";
 import { config } from "./config.ts";
 import { startServer } from "./app.ts";

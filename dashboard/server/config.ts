@@ -9,7 +9,7 @@
 //   REMOTE_AUTH_FILE      Where the owner, passkeys and sessions are stored. Default: a per-user folder outside the
 //                         checkout (see dataFile below), so deleting or replacing the dashboard keeps its data.
 //   REMOTE_SESSION_HOURS  How long a sign-in lasts. Default 24.
-//   REMOTE_UPDATE_REPO    The GitHub repository whose releases the update check reads. Default useremote/remote.
+//   REMOTE_UPDATE_REPO    The GitHub repository whose releases the update check reads. Default useremote/server.
 //   REMOTE_UPDATE_TOKEN   A GitHub token that can read that repository's releases. Needed while it is private.
 //   REMOTE_UPDATE_CHANNEL stable or dev: the release channel to follow until the owner picks one in
 //                         Settings. Default: the build's own channel, or stable.
@@ -79,7 +79,7 @@ export const config = {
   buildChannel: build.channel,
   /** REMOTE_UPDATE_CHANNEL: the channel to follow until the owner picks one. */
   updateChannel: presetChannel(),
-  updateRepo: process.env.REMOTE_UPDATE_REPO || "useremote/remote",
+  updateRepo: process.env.REMOTE_UPDATE_REPO || "useremote/server",
   updateToken: process.env.REMOTE_UPDATE_TOKEN || process.env.GITHUB_TOKEN || "",
   sessionCookie: "__Host-remote_session",
   ceremonyCookie: "__Host-remote_ceremony",

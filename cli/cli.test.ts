@@ -11,10 +11,10 @@ import { fileURLToPath } from "node:url";
 import { markdown, namesIn, scrub } from "./report.ts";
 import { allowThroughFirewall, parseArgs, parseLog, setSetting } from "./main.ts";
 import { autostartPlan, EXPLORER, RUNDLL32, openFileCommand, openFolderCommand, openWithCommand, resourcePercents, revealCommand, signInCommand, RUN_KEY } from "./system.ts";
-import { defaultSettings } from "../../dashboard/server/server-config.ts";
+import { defaultSettings } from "../dashboard/server/server-config.ts";
 import { crashOf, followedAddress, freePort, nextAddress, lockHolder, parseElapsed, processInfo, sameServer, stopServer, CliError } from "./lifecycle.ts";
-import { holdMaintenance } from "../../dashboard/server/maintenance.ts";
-import { stopRequested } from "../../dashboard/server/managed.ts";
+import { holdMaintenance } from "../dashboard/server/maintenance.ts";
+import { stopRequested } from "../dashboard/server/managed.ts";
 
 const cli = fileURLToPath(new URL("./main.ts", import.meta.url));
 const PORT = 5394;
@@ -349,7 +349,7 @@ test("stop never ends a process that only has the server's old pid", { timeout: 
   try {
     writeFileSync(join(dir, "dashboard.lock"), JSON.stringify({
       pid: other.pid, host: hostname(), nonce: "a".repeat(32), startedAt: new Date().toISOString(),
-      processStartedAt: Date.now(), entry: join(dir, "apps", "dashboard", "server", "main.ts"),
+      processStartedAt: Date.now(), entry: join(dir, "dashboard", "server", "main.ts"),
     }));
     await assert.rejects(stopServer({ dataDir: dir, authFile: join(dir, "auth.json") }, 300), (e: Error) => e instanceof CliError && /can't confirm/.test(e.message));
     assert.equal(other.exitCode, null);
@@ -365,7 +365,7 @@ test("identity checks: elapsed times, matching starts and entries, stop requests
   assert.equal(parseElapsed("1:02:03"), 3723);
   assert.equal(parseElapsed("2-01:00:00"), 2 * 86400 + 3600);
   assert.equal(parseElapsed("nope"), null);
-  const entry = process.platform === "win32" ? "C:\\r\\apps\\dashboard\\server\\main.ts" : "/r/apps/dashboard/server/main.ts";
+  const entry = process.platform === "win32" ? "C:\\r\\dashboard\\server\\main.ts" : "/r/dashboard/server/main.ts";
   const lock = { processStartedAt: 1_000_000, entry };
   assert.ok(sameServer(lock, { startedAt: 1_000_400, command: `node ${entry}` }));
   assert.ok(!sameServer(lock, { startedAt: 1_000_000 + 60_000, command: `node ${entry}` }), "started at another time");

@@ -1,4 +1,4 @@
-// Run with node apps/dashboard/tests/permission-prompts.mjs. No host, helper or dashboard account required.
+// Run with node dashboard/tests/permission-prompts.mjs. No host, helper or dashboard account required.
 // Covers Windows permission prompts on the page: the prompt over an Administrative session, what others are told, the
 // owner's notification and the code. PROMPT_CAPTURE=<dir> saves screenshots.
 import assert from "node:assert/strict";

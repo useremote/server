@@ -48,7 +48,7 @@ const MESSAGE_BURST = 400;
 /** Resizes go on to the computer at most this often; the last size asked for wins. */
 const RESIZE_EVERY_MS = 100;
 
-/** `limited`: the computer's capability level (apps/desktop/src/level.rs) is below Administrative, which the terminal needs. */
+/** `limited`: the computer's capability level (Remote Connect's src/level.rs) is below Administrative, which the terminal needs. */
 
 export type Term = {
   id: string; deviceId: string; device: string; token: string; person: { id: string; name: string }; /** The activity journal's key: the Owner's id. */ journal: string; browser: WebSocket; link: Host;

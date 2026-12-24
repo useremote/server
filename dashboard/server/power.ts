@@ -2,7 +2,7 @@
 // computer offers.
 //
 // The dashboard never sends a command line: a host is asked for one of three fixed actions and decides itself
-// (apps/desktop/src/power.rs). A request needs, in order:
+// (Remote Connect's src/power.rs). A request needs, in order:
 // - the person's own sign-in session, and that they manage the device and can control it (access.ts);
 // - the device's current host connection, with the credential the device is registered with;
 // - an action the host offers now: it offers only what was allowed on the computer itself, and nothing under its

@@ -47,9 +47,6 @@ import { releaseTrust, trustWarnings, verifyManifest, type ReleasePins, type Rel
 // Review L-4: a key set with an Ed25519 pin and no ML-DSA pin verifies without post-quantum protection. Say so at startup.
 for (const warning of trustWarnings(releasePins())) console.warn(`Warning: ${warning}`);
 
-/** The app this dashboard ships in. */
-const APP = "server";
-
 const FRESH_MS = 30 * 60 * 1000;
 const RETRY_MS = 5 * 60 * 1000;
 const MANUAL_MS = 15 * 1000;
@@ -116,12 +113,12 @@ export async function verifyCandidate(c: Candidate, trust: ReleaseTrust, read = 
   const { manifest: text, ed25519, mldsa65 } = record ?? {};
   if (typeof text !== "string" || typeof ed25519 !== "string" || (mldsa65 !== undefined && typeof mldsa65 !== "string")) return `The signed record of ${c.version} has an unknown format.`;
   if (!verifyManifest(Buffer.from(text, "utf8"), ed25519, keys, mldsa65)) return `The signature of ${c.version} doesn't match a trusted key.`;
-  const manifest = parseManifest(text, APP);
+  const manifest = parseManifest(text);
   if (typeof manifest === "string") return manifest;
   if (!isChannel(manifest.channel) || keySetFor(manifest.channel) !== set) return `The ${String(manifest.channel)} manifest of ${c.version} isn't signed by the ${set} key set.`;
   if (!c.release.assets?.every(asset => isReleaseAsset(asset.url, config.updateRepo))) return "Unexpected asset origin.";
   if (manifest.files[0]!.size > 256 * 1024 * 1024) return "The installer is larger than expected.";
-  return manifestMismatch(APP, manifest, c.release) || toRelease(c, manifest);
+  return manifestMismatch(manifest, c.release) || toRelease(c, manifest);
 }
 
 /** The channel the owner follows: their choice, then REMOTE_UPDATE_CHANNEL, then the build's own (stable for development). */
@@ -138,7 +135,7 @@ export async function buildCheck(current: string, list: GitHubRelease[], pins: R
   const trust = releaseTrust(pins);
   if (!trust.stable.length && !trust.prerelease.length) return { ...base, releases: [], blocked: NO_KEY };
   // Releases of a channel whose key set isn't configured are left out without reading them.
-  const candidates = installableCandidates(APP, current, list, channel).filter((c) => trust[keySetFor(channelOfVersion(c.version)!)].length).slice(0, READ_LIMIT);
+  const candidates = installableCandidates(current, list, channel).filter((c) => trust[keySetFor(channelOfVersion(c.version)!)].length).slice(0, READ_LIMIT);
   const releases: Release[] = [];
   for (const c of candidates) {
     const result = await verifyCandidate(c, trust, read).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));

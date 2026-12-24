@@ -1,6 +1,6 @@
 // The file manager: browse folders on a paired computer, upload to it and download from it without a stream.
 // No imports and no DOM: the dashboard server and page both check messages with these rules, and
-// apps/desktop/src/files.rs mirrors them (a test there checks the limits match).
+// Remote Connect's src/files.rs mirrors them (a test there checks the limits match).
 //
 // Wire format
 // - Browser to dashboard: JSON text frames, one message each (`Request`), and binary upload chunks

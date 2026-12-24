@@ -3,8 +3,7 @@
 ; folder, in %LOCALAPPDATA%\Remote\dashboard: they are removed only when someone at the uninstaller says so, never by
 ; a silent or passive run.
 
-; The installer template is shared with Remote Connect (apps/desktop/installer.nsi).
-!define REMOTE_SERVER
+; Names for installer.nsi.
 !define REMOTE_INSTALL_NAME "Remote Server"
 !define REMOTE_STABLE_NAME "Remote Server"
 

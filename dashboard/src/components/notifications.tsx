@@ -10,7 +10,7 @@ import { call } from "../lib/remote-backend";
 import { getState, toasts } from "../lib/store";
 import { PromptPicture } from "./permission-prompts";
 
-/** apps/dashboard/server/notifications.ts Note, as the page sees it. */
+/** dashboard/server/notifications.ts Note, as the page sees it. */
 export type Note = {
   id: string; key?: string; kind: "assistance" | "approval" | "device" | "control" | "presence" | "security";
   title: string; body?: string; deviceId?: string; ref?: string;

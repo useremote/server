@@ -1,5 +1,5 @@
 // server.json: how Remote Server is reached and run, beside auth.json in the data folder. Written by the remote-server
-// CLI (apps/server/cli) and the Remote Server app, read by config.ts when the dashboard starts. Environment variables
+// CLI (cli/) and the Remote Server app, read by config.ts when the dashboard starts. Environment variables
 // still win over it, field by field (docs/configuration.md).
 //
 // - mode "local": this computer only, http://localhost:<port> on 127.0.0.1.

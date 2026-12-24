@@ -11,7 +11,7 @@
 //   own local opt-in "Let this computer wake others on its network" on and outside its emergency lock;
 // - at most a few requests per computer, and a few more for the dashboard, in ten minutes;
 // - room in the activity journal: the request is recorded before anything is sent.
-// The relay checks again (apps/desktop/src/wake.rs): its opt-in, its lock, the request's id and lifetime, the MAC
+// The relay checks again (Remote Connect's src/wake.rs): its opt-in, its lock, the request's id and lifetime, the MAC
 // address, that the broadcast address is one of its own networks', and its own rate limit. It answers whether it sent
 // the packet. Nothing confirms the computer woke: it shows as online once it has started and connected.
 //

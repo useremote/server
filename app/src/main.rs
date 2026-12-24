@@ -1,6 +1,6 @@
 //! Remote Server: the desktop window for the remote-server CLI.
 //!
-//! Every server action runs the CLI (apps/server/cli/main.ts) with `--json` and hands its one JSON answer to the
+//! Every server action runs the CLI (cli/main.ts) with `--json` and hands its one JSON answer to the
 //! window. The CLI is the single source of truth for starting, stopping, settings, diagnostics, backups and logs, and
 //! keeps working when this app isn't running. The app adds what a CLI can't: native file dialogs, showing files in the
 //! file manager, the notification area icon, staying open when its window closes, and how the window looks. The window
@@ -8,7 +8,7 @@
 //!
 //! Node: REMOTE_SERVER_NODE, then `node/node.exe` beside the app (bundled by the installer, see docs/server.md), then
 //! `node` from PATH. The CLI: REMOTE_SERVER_CLI, then `server/apps/server/cli/main.ts` beside the app (bundled), then
-//! the checkout's apps/server/cli. One copy runs per Windows user: a second launch shows the first one's window.
+//! the checkout's cli/. One copy runs per Windows user: a second launch shows the first one's window.
 //!
 //! The window is native: the Kumo view in view/, drawn by kumo-native (src/shell.rs). Its commands arrive in
 //! [`dispatch`], on threads of their own.

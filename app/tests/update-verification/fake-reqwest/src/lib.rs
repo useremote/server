@@ -1,4 +1,4 @@
-//! A test double for the part of reqwest that packages/update uses. The harness crate depends on it
+//! A test double for the part of reqwest that crates/update uses. The harness crate depends on it
 //! under the name `reqwest`, so the real verifier compiles unchanged and its `read` talks to this instead of the
 //! network. Nothing here opens a socket.
 //!

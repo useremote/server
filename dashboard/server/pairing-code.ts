@@ -5,7 +5,7 @@
 // The bytes after the prefix are, in order: one flags byte (bit 0: a certificate pin follows; every other bit zero),
 // the 16-byte one-time secret, the 32-byte pin when flagged, the dashboard's origin in ASCII, and the first 4 bytes of
 // the SHA-256 of everything before them, so a truncated or mistyped code is refused instead of naming another address.
-// apps/desktop/src/pairing_code.rs reads the same format; keep them equal.
+// Remote Connect's src/pairing_code.rs reads the same format; keep them equal.
 //
 // The secret never crosses the wire: Remote Connect proves it holds it with an HMAC bound to a fresh nonce, the origin and
 // the pin, and the dashboard answers with its own HMAC before Remote Connect saves anything.
@@ -51,7 +51,7 @@ export function decodeCode(raw: string): PairingCode | undefined {
   return { origin, secret: Buffer.from(body.subarray(1, 1 + SECRET_BYTES)), pin: flags ? body.subarray(1 + SECRET_BYTES, originAt).toString("base64url") : undefined };
 }
 
-/** The link Pair on this device opens. apps/desktop/src/deeplink.rs reads it. */
+/** The link Pair on this device opens. Remote Connect's src/deeplink.rs reads it. */
 export const pairLink = (code: string) => "remote-host://pair?k=" + code;
 
 const mac = (secret: Buffer, label: string, nonce: string, origin: string, pin: string | undefined) =>
@@ -63,7 +63,7 @@ export const enrollId = (secret: Buffer, nonce: string, origin: string, pin: str
 export const enrollProof = (secret: Buffer, nonce: string, origin: string, pin: string | undefined) => mac(secret, "remote-enroll-proof-v2", nonce, origin, pin);
 
 /**
- * Whether Remote Connect may pin this origin's key: https on this network only, as apps/desktop/src/tls.rs `pinnable`
+ * Whether Remote Connect may pin this origin's key: https on this network only, as Remote Connect's src/tls.rs `pinnable`
  * decides. A code for any other origin carries no pin, and Remote Connect then needs a certificate Windows trusts.
  */
 export function pinnable(origin: string) {

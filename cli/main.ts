@@ -4,29 +4,28 @@
 import { createInterface } from "node:readline/promises";
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync, openSync, readSync, closeSync } from "node:fs";
 import { hostname } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { forget } from "../../dashboard/server/domain-check.ts";
-import { findLinks } from "../../dashboard/server/links.ts";
-import { activityFile } from "../../dashboard/server/data-dir.ts";
-import { authFilePath, dataDirOf, defaultSettings, lanAddresses, MODES, primaryLanAddress, readSettings, resolveNetwork, validateSettings, writeSettings, SettingsError, type Mode, type ServerSettings } from "../../dashboard/server/server-config.ts";
-import { ensureCertificate, inspectCertificate, namesFor } from "../../dashboard/server/tls.ts";
-import { BackupError, createBackup, exportBackup, findBackup, listBackups, readArchiveFile, restoreArchive, unpack } from "../../dashboard/server/backup.ts";
-import { ensureSetupSecret } from "../../dashboard/server/setup-secret.ts";
-import { holdMaintenance, MaintenanceError } from "../../dashboard/server/maintenance.ts";
-import { PrivateFileError, writePrivateFile } from "../../dashboard/server/private-files.ts";
-import { applyFix, FIXES, FixError, redact, redactText, runDiagnostics, type Check, type Context } from "../../dashboard/server/diagnostics.ts";
-import { LOG_FILE, START_LOG } from "../../dashboard/server/managed.ts";
+import { forget } from "../dashboard/server/domain-check.ts";
+import { findLinks } from "../dashboard/server/links.ts";
+import { activityFile } from "../dashboard/server/data-dir.ts";
+import { authFilePath, dataDirOf, defaultSettings, lanAddresses, MODES, primaryLanAddress, readSettings, resolveNetwork, validateSettings, writeSettings, SettingsError, type Mode, type ServerSettings } from "../dashboard/server/server-config.ts";
+import { ensureCertificate, inspectCertificate, namesFor } from "../dashboard/server/tls.ts";
+import { BackupError, createBackup, exportBackup, findBackup, listBackups, readArchiveFile, restoreArchive, unpack } from "../dashboard/server/backup.ts";
+import { ensureSetupSecret } from "../dashboard/server/setup-secret.ts";
+import { holdMaintenance, MaintenanceError } from "../dashboard/server/maintenance.ts";
+import { PrivateFileError, writePrivateFile } from "../dashboard/server/private-files.ts";
+import { applyFix, FIXES, FixError, redact, redactText, runDiagnostics, type Check, type Context } from "../dashboard/server/diagnostics.ts";
+import { LOG_FILE, START_LOG } from "../dashboard/server/managed.ts";
 import { ADDRESS_FILE, CliError, currentCrash, freePort, lastCrash, readAddress, serverState, startServer, stopServer, type Paths } from "./lifecycle.ts";
 import { connectDomain, disconnectDomain, domainOrigin } from "./domain.ts";
 import { markdown, privateHere, scrub } from "./report.ts";
 import { applyAutostart, launch, openFolderCommand, resources, revealCommand, signInCommand } from "./system.ts";
 
-const here = dirname(fileURLToPath(import.meta.url));
 /** Left by `stop --remember` for the `resume` after an upgrade. */
 const RESUME_FILE = "resume.json";
-const dashboardRoot = join(here, "..", "..", "dashboard");
+const dashboardRoot = fileURLToPath(new URL("../dashboard/", import.meta.url));
 
 // ---------- arguments ----------
 

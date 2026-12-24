@@ -1,10 +1,10 @@
 //! Authenticate release metadata before advertising a Windows installer. Only the
 //! trusted Rust process handles asset URLs, hashes, and executable paths.
 //!
-//! Remote Connect and Remote Server share this, and each names itself with a [`Product`]. Each app has its own releases,
-//! tagged `<app>-v<version>`, whose only file is the installer. The signed manifest is in the release's record,
+//! Remote Connect and Remote Server share this, and each names itself with a [`Product`]. Each app has its own repository
+//! and releases, tagged `v<version>`, whose only file is the installer. The signed manifest is in the release's record,
 //! `<tag>.json` on the repository's `updates` branch, with both signatures. Its `product` field keeps one app's manifest
-//! from standing for the other's.
+//! from standing for the other's: tags and signing keys don't tell the apps apart.
 use aws_lc_rs::signature::{ML_DSA_65, UnparsedPublicKey};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{VerifyingKey, Signature};
@@ -16,12 +16,10 @@ use rustls::ClientConfig;
 pub mod channel;
 use channel::Channel;
 
-/// What tells the two apps' releases apart (RELEASE_APPS in packages/shared/releases.ts).
+/// What tells the two apps' releases apart (`releases.products` in protocol/protocol.json).
 pub struct Product {
     /// The manifest's `product`.
     id: &'static str,
-    /// What a release's tag has before its version.
-    tag: &'static str,
     /// The installer is `<installer>-<version>-x64.exe`.
     installer: &'static str,
     temp_prefix: &'static str,
@@ -30,7 +28,6 @@ pub struct Product {
 
 pub const CONNECT: Product = Product {
     id: "remote",
-    tag: "connect-v",
     installer: "Connect-Setup",
     temp_prefix: "remote-update-",
     agent: "Remote-host",
@@ -38,17 +35,14 @@ pub const CONNECT: Product = Product {
 
 pub const SERVER: Product = Product {
     id: "remote-server",
-    tag: "server-v",
     installer: "Server-Setup",
     temp_prefix: "remote-server-update-",
     agent: "Remote-server",
 };
 
-impl Product {
-    /// The version `tag` names, when it is exactly this app's tag for a canonical version.
-    pub fn version_of<'a>(&self, tag: &'a str) -> Option<&'a str> {
-        tag.strip_prefix(self.tag).filter(|v| channel::canonical_version(v))
-    }
+/// The version `tag` names, when it is exactly `v` and a canonical version.
+pub fn version_of(tag: &str) -> Option<&str> {
+    tag.strip_prefix('v').filter(|v| channel::canonical_version(v))
 }
 
 /// A release as GitHub describes it.
@@ -216,7 +210,7 @@ pub async fn verify(product: &'static Product, tls: Arc<ClientConfig>, repo: &st
     trust: &Trust<'_>, token: Option<&str>) -> Result<Installer, String> {
     // The key set comes from the channel the version names. authenticate then requires the signed manifest to name
     // that same channel, so the set that verified it is always the set of the manifest's own channel.
-    if product.version_of(release.tag_name) != Some(version) { return Err("Invalid release version.".into()); }
+    if version_of(release.tag_name) != Some(version) { return Err("Invalid release version.".into()); }
     let version_channel = channel::of_version(version.split_once('-').map_or("", |(_, pre)| pre)).ok_or("Invalid release version.")?;
     let set = trust.for_channel(version_channel).ok_or("No trusted key for this channel.")?;
     let page = format!("https://github.com/{repo}/releases/tag/{}", release.tag_name);
@@ -280,10 +274,10 @@ fn order(version: &str) -> Option<(u64, u64, u64, bool, u64)> {
 }
 
 /// The published releases newer than `current` that `following` takes, newest first, with their versions.
-fn newer_than(product: &Product, current: &str, following: Channel, list: Vec<Listed>) -> Vec<(String, Listed)> {
+fn newer_than(current: &str, following: Channel, list: Vec<Listed>) -> Vec<(String, Listed)> {
     let Some(now) = order(current) else { return Vec::new() };
     let mut found: Vec<_> = list.into_iter().filter_map(|r| {
-        let version = product.version_of(&r.tag_name)?.to_owned();
+        let version = version_of(&r.tag_name)?.to_owned();
         let at = order(&version)?;
         let channel = channel::of_version(version.split_once('-').map_or("", |(_, pre)| pre))?;
         (!r.draft && at > now && following.accepts(channel) && r.prerelease == (channel != Channel::Stable)).then_some((at, version, r))
@@ -301,7 +295,7 @@ pub async fn newer(product: &'static Product, tls: Arc<ClientConfig>, repo: &str
         .map_err(|_| "Couldn't check for updates. Check the internet connection and try again.")?;
     let list: Vec<Listed> = serde_json::from_slice(&bytes).map_err(|_| "GitHub sent an answer that couldn't be read.")?;
     let mut failed = None;
-    for (version, r) in newer_than(product, current, following, list).into_iter().take(3) {
+    for (version, r) in newer_than(current, following, list).into_iter().take(3) {
         let release = Release { tag_name: &r.tag_name, html_url: &r.html_url, prerelease: r.prerelease, assets: &r.assets };
         match verify(product, tls.clone(), repo, &release, &version, trust, token).await {
             Ok(installer) => return Ok(Some(installer)),
@@ -447,7 +441,7 @@ fn signed_metadata_and_file_integrity() {
     assert!(check(&file,b"ok") && !check(&file,b"no"));
 }
 
-/// A manifest and signature made by the release flow itself (.github/release-manifest.mjs: buildManifest, then
+/// A manifest and signature made by the release flow itself (release-manifest.mjs: buildManifest, then
 /// signManifest with Node's Ed25519) for the PKCS #8 key whose seed is 32 bytes of 0x11.
 #[test]
 fn node_signed_manifest_verifies_strictly() {
@@ -519,14 +513,33 @@ fn node_signed_manifest_verifies_strictly() {
 fn only_newer_releases_of_the_followed_channel_are_offered() {
     let release = |tag: &str, draft: bool, prerelease: bool| Listed { tag_name: tag.into(), html_url: String::new(), draft, prerelease, assets: Vec::new() };
     let list = || vec![
-        release("connect-v0.1.0", false, false), release("connect-v0.2.0", false, false), release("connect-v0.3.0", true, false),
-        release("connect-v0.2.1-dev.3", false, true), release("connect-v0.2.1-dev.10", false, true), release("connect-v0.9.0-dev.1", false, false),
-        release("connect-v1.0.0-rc.1", false, true), release("server-v3.0.0", false, false), release("v2.0.0", false, false), release("2.0.0", false, false),
+        release("v0.1.0", false, false), release("v0.2.0", false, false), release("v0.3.0", true, false),
+        release("v0.2.1-dev.3", false, true), release("v0.2.1-dev.10", false, true), release("v0.9.0-dev.1", false, false),
+        release("v1.0.0-rc.1", false, true), release("connect-v3.0.0", false, false), release("server-v3.0.0", false, false), release("2.0.0", false, false),
     ];
-    let versions = |current: &str, following| newer_than(&CONNECT, current, following, list()).into_iter().map(|(v, _)| v).collect::<Vec<_>>();
-    assert_eq!(versions("0.1.0", Channel::Stable), ["0.2.0"], "no drafts, pre-releases, mislabelled or unknown tags, or releases of the other app");
+    let versions = |current: &str, following| newer_than(current, following, list()).into_iter().map(|(v, _)| v).collect::<Vec<_>>();
+    assert_eq!(versions("0.1.0", Channel::Stable), ["0.2.0"], "no drafts, pre-releases, mislabelled or unknown tags");
     assert_eq!(versions("0.1.0", Channel::Dev), ["0.2.1-dev.10", "0.2.1-dev.3", "0.2.0"]);
     assert_eq!(versions("0.2.1-dev.3", Channel::Dev), ["0.2.1-dev.10"]);
     assert!(versions("0.2.0", Channel::Stable).is_empty());
     assert!(order("0.2.1") > order("0.2.1-dev.10"), "a full release follows its Dev builds");
+}
+
+/// protocol/ is the same in both repositories, and the dashboard's own copy of these rules is tested against it too.
+#[test]
+fn releases_match_the_protocol_folder() {
+    let shared: serde_json::Value = serde_json::from_str(include_str!("../../../protocol/protocol.json")).unwrap();
+    let releases = &shared["releases"];
+    for (name, product) in [("connect", &CONNECT), ("server", &SERVER)] {
+        assert_eq!(releases["products"][name]["product"], product.id);
+        assert_eq!(releases["products"][name]["installer"], product.installer);
+    }
+    assert_eq!(releases["signatureContext"], "remote-release-manifest-v1\n");
+    assert_eq!(releases["recordMaxBytes"], MAX_RECORD);
+    let list = |name: &str| releases[name].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    for version in list("versions") {
+        assert_eq!(version_of(&format!("v{version}")), Some(version.as_str()));
+        assert_eq!(version_of(&version), None, "{version} without the v");
+    }
+    for version in list("notVersions") { assert_eq!(version_of(&format!("v{version}")), None, "{version}"); }
 }

@@ -1,14 +1,14 @@
 // Local Windows benchmark of the engine on this computer's GPU. It sends no input and never mutes sound.
-// A small grey window in the top-left corner scrolls a texture so the desktop changes every refresh. Nothing flashes. Run after `npm run host`,
-// or set REMOTE_ENGINE_EXE to an installed remote-engine.exe. NVIDIA statistics need nvidia-smi.
+// A small grey window in the top-left corner scrolls a texture so the desktop changes every refresh. Nothing flashes. Build Remote Connect first
+// (its checkout: connect-dir.ts), or set REMOTE_ENGINE_EXE to an installed remote-engine.exe. NVIDIA statistics need nvidia-smi.
 // Output: one JSON line per run, then a table.
 import { chromium } from "playwright-core";
 import { promisify } from "node:util";
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-const engine = process.env.REMOTE_ENGINE_EXE || fileURLToPath(new URL("../../desktop/target/release/remote-engine.exe", import.meta.url));
+const engine = process.env.REMOTE_ENGINE_EXE || join((await import("./connect-dir.ts")).connectDir, "target", "release", "remote-engine.exe");
 if (/headless[-_]shell/i.test(process.env.REMOTE_CHROMIUM ?? "")) throw new Error("Use a full Chromium executable so the capture target appears on the desktop.");
 const SECONDS = Number(process.env.REMOTE_BENCH_SECONDS) || 8;
 const only = process.env.REMOTE_BENCH_ONLY?.split(",");

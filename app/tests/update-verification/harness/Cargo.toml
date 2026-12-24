@@ -1,4 +1,4 @@
-# Compiles packages/update and apps/desktop/src/updates.rs on their own, without Tauri, main.rs or bridge.rs, against fake-reqwest.
+# Compiles crates/update on its own against fake-reqwest.
 # Run it through ../run.mjs, which writes the signed fixtures and points TEMP at a disposable folder.
 [package]
 name = "remote-update-harness"
@@ -13,7 +13,7 @@ publish = false
 path = "src/lib.rs"
 
 [dependencies]
-# Same requirements as packages/update/Cargo.toml, so the verifier builds against the same APIs.
+# Same requirements as crates/update/Cargo.toml, so the verifier builds against the same APIs.
 base64 = "0.22"
 # Allow AWS-LC bundled assembly objects when NASM is missing on Windows.
 aws-lc-rs = { version = "1.20.0", features = ["prebuilt-nasm"] }

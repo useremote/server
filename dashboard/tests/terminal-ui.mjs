@@ -1,5 +1,5 @@
 // Build the dashboard first. It uses the real server and a loopback mock host that echoes input; nothing runs a
-// shell. The host window's terminal controls are tested natively (apps/desktop/view). REMOTE_EVIDENCE=<dir> saves
+// shell. The host window's terminal controls are tested natively (Remote Connect's view). REMOTE_EVIDENCE=<dir> saves
 // screenshots.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";

@@ -173,7 +173,7 @@ interface Renderer {
 }
 
 export async function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas, options: PipelineOptions): Promise<Renderer> {
-  const { WebGlRenderer } = await import("../../../../engine/backend/headless/stream/renderers/WebGlRenderer.js");
+  const { WebGlRenderer } = await import("../../../engine/backend/headless/stream/renderers/WebGlRenderer.js");
   return WebGlRenderer.create(canvas as HTMLCanvasElement, { algo: options.algorithm, desynchronized: true, videoCodec: options.videoCodec, yuv444: false });
 }
 

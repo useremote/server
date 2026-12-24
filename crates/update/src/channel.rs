@@ -7,7 +7,7 @@
 //! | dev     | dev    | 1.2.3-dev.N, a GitHub pre-release  | dev and stable |
 //!
 //! The newest version among the accepted channels wins. A build from anywhere else is "development" and is never offered
-//! updates. packages/shared/releases.ts keeps the same rules for the dashboard.
+//! updates. The dashboard keeps the same rules for its own update check, and both are tested against protocol/.
 use serde::{Deserialize, Serialize};
 
 /// A release channel a person can follow.
@@ -41,7 +41,7 @@ impl Channel {
     }
 }
 
-/// What this build was made as: REMOTE_BUILD_CHANNEL at compile time (build-host.mjs --channel-stamp). Anything else,
+/// What this build was made as: REMOTE_BUILD_CHANNEL at compile time (the installer script's --channel-stamp). Anything else,
 /// including a local build without a stamp, is a development build.
 pub fn build() -> Option<Channel> {
     option_env!("REMOTE_BUILD_CHANNEL").and_then(Channel::parse)
@@ -78,8 +78,7 @@ pub fn of_version(pre: &str) -> Option<Channel> {
     }
 }
 
-/// Whether `version` (without a leading v) is written in the canonical grammar, the same as isCanonicalVersion in
-/// packages/shared/releases.ts: major.minor.patch, each 0 or up to 9 digits without a leading zero, then optionally
+/// Whether `version` (without a leading v) is written in the canonical grammar: major.minor.patch, each 0 or up to 9 digits without a leading zero, then optionally
 /// "-" and dot-separated identifiers. A numeric identifier follows the same rule; any other is ASCII letters, digits
 /// and "-" with at least one non-digit.
 pub fn canonical_version(version: &str) -> bool {

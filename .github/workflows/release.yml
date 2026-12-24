@@ -1,14 +1,13 @@
-# Source-based Windows release build of one app, Remote Connect or Remote Server, chosen when the run is started. Manual
-# only. It builds the app from the pinned source, bundles it into a per-user NSIS installer and, on a release branch,
-# prepares a draft GitHub release for a maintainer to review and publish. Each app has its own version and releases, so a
-# change to one never releases the other. Nothing is published by the workflow itself.
+# Source-based Windows release build of Remote Server. Manual only. It builds the app from the pinned source, bundles it
+# into a per-user NSIS installer and, on a release branch, prepares a draft GitHub release for a maintainer to review and
+# publish. Nothing is published by the workflow itself.
 #
 # The release channel comes from the branch the run is started on, never from an input:
-#   main          stable        <app>-v<version>                    a full release
-#   dev           dev           <app>-v<version>-dev.<run number>   a pre-release
+#   main          stable        v<version>                    a full release
+#   dev           dev           v<version>-dev.<run number>   a pre-release
 #   anything else development   no channel: built and uploaded, never signed or drafted
 # The build stamps the channel into the app and the manifest, and the engine pin is checked for the same branch: stable
-# may only ship engine commits from remote-engine main (.github/scripts/engine-pin.sh), so a stable build can never carry
+# may only ship engine commits from engine main (.github/scripts/engine-pin.sh), so a stable build can never carry
 # a dev engine.
 #
 # - build compiles everything and never sees the signing key. It writes the manifest unsigned (release-manifest.mjs), so a
@@ -16,7 +15,7 @@
 # - sign runs only for main and dev, with one of two key sets. A run from main uses the GitHub Environment
 #   `release` (main only, required reviewer), which holds the stable keys; a run from dev uses
 #   `release-prerelease` (dev only, required reviewer), which holds the pre-release keys. Both name their
-#   secrets REMOTE_RELEASE_SIGNING_KEY and REMOTE_RELEASE_MLDSA65_SIGNING_KEY. Apps accept a stable release only when
+#   secrets REMOTE_RELEASE_SIGNING_KEY and REMOTE_RELEASE_MLDSA65_SIGNING_KEY. The app accepts a stable release only when
 #   the stable keys signed it, and Dev releases only with the pre-release keys, so dev code can
 #   never produce a stable release. The environments' branch rules are what enforce this: branch checks in this file are
 #   a second line only, because anyone who can push a branch can rewrite this file there. sign derives the channel from
@@ -25,19 +24,13 @@
 #   the one build wrote and attested and names the derived channel.
 #   Setup: docs/security.md#release-signing.
 # - draft creates a draft release with the installer as its only file, and puts the signed record on the `updates` branch
-#   as <tag>.json, where the apps' update checks read it. Publishing the draft, by a maintainer, creates the tag. A record
+#   as <tag>.json, where the update checks of the app and the dashboard read it. Publishing the draft, by a maintainer, creates the tag. A record
 #   whose release isn't published offers nothing.
 name: Release build
-run-name: Release ${{ inputs.app }} from ${{ github.ref_name }}
+run-name: Release from ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
-    inputs:
-      app:
-        description: The app to release
-        type: choice
-        required: true
-        options: [connect, server]
 
 permissions:
   contents: read
@@ -70,7 +63,7 @@ jobs:
           echo "Building the $channel channel from $BRANCH."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: recursive
+          submodules: true
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -79,18 +72,19 @@ jobs:
       - run: npm ci
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: |
-            apps/desktop
-            apps/server/desktop
-      # Same rule as CI: a stable (main) release only ships engine code from remote-engine main.
+          workspaces: app
+      # The folders useremote/connect has too (protocol/ and the updater among them) must match before a release.
+      - name: Shared folders match useremote/connect
+        shell: bash
+        run: .github/scripts/shared-folders.sh
+      # Same rule as CI: a stable (main) release only ships engine code from engine main.
       - name: Pinned engine commit is allowed for this branch
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET: ${{ github.ref_name }}
         run: .github/scripts/engine-pin.sh "$TARGET"
-      - name: Build the engine and the Remote Connect installer
-        if: inputs.app == 'connect'
+      - name: Build the installer
         env:
           # Every build embeds both key sets' public pins: stable releases verify only against the first pair, Dev releases only against the second.
           REMOTE_RELEASE_PUBLIC_KEY: ${{ vars.REMOTE_RELEASE_PUBLIC_KEY }}
@@ -99,31 +93,14 @@ jobs:
           REMOTE_PRERELEASE_MLDSA65_PUBLIC_KEY: ${{ vars.REMOTE_PRERELEASE_MLDSA65_PUBLIC_KEY }}
           REMOTE_CHANNEL_STAMP: ${{ steps.channel.outputs.channel }}
           REMOTE_PRERELEASE: ${{ steps.channel.outputs.prerelease }}
-        run: npm run host -- --installer
-      - name: Build the Remote Server installer
-        if: inputs.app == 'server'
-        env:
-          REMOTE_RELEASE_PUBLIC_KEY: ${{ vars.REMOTE_RELEASE_PUBLIC_KEY }}
-          REMOTE_RELEASE_MLDSA65_PUBLIC_KEY: ${{ vars.REMOTE_RELEASE_MLDSA65_PUBLIC_KEY }}
-          REMOTE_PRERELEASE_PUBLIC_KEY: ${{ vars.REMOTE_PRERELEASE_PUBLIC_KEY }}
-          REMOTE_PRERELEASE_MLDSA65_PUBLIC_KEY: ${{ vars.REMOTE_PRERELEASE_MLDSA65_PUBLIC_KEY }}
-          REMOTE_CHANNEL_STAMP: ${{ steps.channel.outputs.channel }}
-          REMOTE_PRERELEASE: ${{ steps.channel.outputs.prerelease }}
         run: |
           npm run build
-          node apps/server/desktop/scripts/bundle.mjs --installer
+          node app/scripts/bundle.mjs --installer
       - name: Collect the installer
         shell: bash
-        env:
-          APP: ${{ inputs.app }}
         run: |
           mkdir out
-          if [ "$APP" = connect ]; then
-            cp apps/desktop/target/release/bundle/nsis/Connect-Setup-*-x64.exe out/
-            test "$(tr -d '[:space:]' < apps/desktop/target/installer/ENGINE_COMMIT.txt)" = "$(git rev-parse HEAD:engine)"
-          else
-            cp apps/server/desktop/target/release/bundle/nsis/Server-Setup-*-x64.exe out/
-          fi
+          cp app/target/release/bundle/nsis/Server-Setup-*-x64.exe out/
           (cd out && sha256sum *.exe)
       # The app's version files must agree, or this fails. This job has no signing key, so the manifest is unsigned here.
       # The sign job signs this same manifest, unless both public keys of the channel's key set are empty: then sign is
@@ -131,7 +108,6 @@ jobs:
       - name: Write the release manifest
         shell: bash
         env:
-          APP: ${{ inputs.app }}
           REMOTE_RELEASE_SIGN_LATER: "1"
           REMOTE_RELEASE_PUBLIC_KEY: ${{ vars.REMOTE_RELEASE_PUBLIC_KEY }}
           REMOTE_RELEASE_MLDSA65_PUBLIC_KEY: ${{ vars.REMOTE_RELEASE_MLDSA65_PUBLIC_KEY }}
@@ -139,7 +115,7 @@ jobs:
           REMOTE_PRERELEASE_MLDSA65_PUBLIC_KEY: ${{ vars.REMOTE_PRERELEASE_MLDSA65_PUBLIC_KEY }}
           REMOTE_PRERELEASE: ${{ steps.channel.outputs.prerelease }}
         run: |
-          node .github/release-manifest.mjs "$APP" out
+          node .github/release-manifest.mjs out
           cat out/manifest.json
       # Build attestations need a public repository (or GitHub Enterprise Cloud).
       - name: Attest build provenance
@@ -214,7 +190,6 @@ jobs:
       - name: Sign the release manifest
         shell: bash
         env:
-          APP: ${{ inputs.app }}
           CHANNEL: ${{ steps.channel.outputs.channel }}
           REMOTE_RELEASE_PUBLIC_KEY: ${{ vars.REMOTE_RELEASE_PUBLIC_KEY }}
           REMOTE_RELEASE_MLDSA65_PUBLIC_KEY: ${{ vars.REMOTE_RELEASE_MLDSA65_PUBLIC_KEY }}
@@ -231,7 +206,7 @@ jobs:
             exit 1
           fi
           rm -f out/record.json
-          node .github/release-manifest.mjs "$APP" out
+          node .github/release-manifest.mjs out
           cmp "$RUNNER_TEMP/manifest.json" out/manifest.json
           if [ ! -s out/record.json ]; then
             echo "::error::Both signatures are required. Store both signing keys as secrets of the $CHANNEL channel's environment. See docs/security.md#release-signing."
@@ -281,19 +256,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_PROMPT_DISABLED: "1"
           SHA: ${{ github.sha }}
-          APP: ${{ inputs.app }}
           CHANNEL: ${{ steps.channel.outputs.channel }}
         run: |
           set -euo pipefail
           manifest() { jq -r ".manifest | fromjson | $1" out/record.json; }
           version=$(manifest .version)
-          case "$APP" in
-            connect) product=remote; title="Connect v$version"; file="Connect-Setup-$version-x64.exe" ;;
-            server) product=remote-server; title="Server v$version"; file="Server-Setup-$version-x64.exe" ;;
-            *) echo "::error::Unknown app."; exit 1 ;;
-          esac
-          if [ "$(manifest '.product + " " + .channel')" != "$product $CHANNEL" ]; then
-            echo "::error::The signed manifest isn't for $APP on the $CHANNEL channel."
+          file="Server-Setup-$version-x64.exe"
+          if [ "$(manifest '.product + " " + .channel')" != "remote-server $CHANNEL" ]; then
+            echo "::error::The signed manifest isn't for Remote Server on the $CHANNEL channel."
             exit 1
           fi
           case "$CHANNEL/$version" in
@@ -304,33 +274,13 @@ jobs:
           esac
           case "$version" in *[!0-9A-Za-z.-]*) echo "::error::Invalid version $version."; exit 1 ;; esac
           test -s "out/$file"
-          tag="$APP-v$version"
+          tag="v$version"
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "::error::A release $tag already exists."
             exit 1
           fi
-          if [ "$APP" = connect ]; then
-            cat > notes.md <<'NOTES'
-          Install Remote Connect on every Windows PC you want to control. It connects to your Remote Server, which runs on one computer that stays on.
-
-          ## What it does
-
-          - Lets you see and control this PC from any browser you're signed in to
-          - Sends smooth, low latency video and sound, with stream quality you can adjust
-          - Shares every display, and switches between them while you're connected
-          - Copies and pastes between your device and the PC
-          - Opens your files and a PowerShell terminal in the browser, when you allow it
-          - Restarts, sleeps, shuts down and wakes the PC from anywhere
-          - Adds a virtual display for PCs with no monitor
-          - Can ask you before each connection, or block every connection at once
-          - Shows who is connected and lets you end their connection
-          - Limits what people may do on the PC, whatever the dashboard allows
-          - Stays in the notification area with Start, Stop and Force Quit
-          - Follows light or dark mode, and installs signed updates
-          NOTES
-          else
-            cat > notes.md <<'NOTES'
-          Install Remote Server on one computer that stays on. Every Windows PC you want to control also needs Remote Connect.
+          cat > notes.md <<'NOTES'
+          Install Remote Server on one computer that stays on. Every Windows PC you want to control also needs [Remote Connect](https://github.com/useremote/connect/releases/latest).
 
           ## What it does
 
@@ -347,8 +297,7 @@ jobs:
           - Stays in the notification area with Start, Stop and Force Quit
           - Follows light or dark mode, and installs signed updates
           NOTES
-          fi
-          gh release create "$tag" --draft "${flags[@]}" --target "$SHA" --title "$title" --notes-file notes.md "out/$file"
+          gh release create "$tag" --draft "${flags[@]}" --target "$SHA" --title "$tag" --notes-file notes.md "out/$file"
           # Pinned: this job only ever leaves a draft. Anything else is deleted and fails the run.
           if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" != "true" ]; then
             gh release delete "$tag" --yes
@@ -357,5 +306,5 @@ jobs:
           fi
           # Replaces the record of an earlier draft of this version that was never published.
           old=$(gh api "repos/$GH_REPO/contents/$tag.json?ref=updates" --jq .sha 2> /dev/null) || old=
-          gh api -X PUT "repos/$GH_REPO/contents/$tag.json" -f branch=updates -f message="$title" \
+          gh api -X PUT "repos/$GH_REPO/contents/$tag.json" -f branch=updates -f message="$tag" \
             -f content="$(base64 -w0 out/record.json)" ${old:+-f sha="$old"} --jq .commit.html_url

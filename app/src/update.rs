@@ -1,4 +1,4 @@
-//! Remote Server updates itself with the verified updater it shares with Remote Connect (packages/update). The installer
+//! Remote Server updates itself with the verified updater it shares with Remote Connect (crates/update). The installer
 //! is downloaded and checked first; then the server is stopped, its data is backed up and the installer runs, which
 //! starts the server again. If the backup or starting the installer fails, the server is started again and nothing is
 //! installed. A copy of the app outside the install folder runs the installer, so a failed install reopens the app,
@@ -9,7 +9,7 @@ use std::sync::{Mutex, PoisonError};
 use remote_update::{Installer, SERVER, Trust, channel};
 use serde_json::{Value, json};
 
-const REPO: &str = "useremote/remote";
+const REPO: &str = "useremote/server";
 const VERSION: &str = env!("REMOTE_VERSION");
 
 /// The installer the last check offered.

@@ -537,7 +537,7 @@ mod tests {
     use super::*;
 
     fn fixture() -> Value {
-        serde_json::from_str(include_str!("../../server-state.json")).unwrap()
+        serde_json::from_str(include_str!("../../cli/tests/server-state.json")).unwrap()
     }
 
     #[test]

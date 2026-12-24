@@ -6,10 +6,10 @@ import type { HostMessage } from "./host-message.ts";
 /** `uptime` is the host computer's. Engine and app uptimes come from hosts that report them. */
 /** `codecs` is what the host's engine encodes, from hosts that report it. */
 type LocalAllow = Pick<Capabilities, "input" | "elevated" | "displays" | "audio">;
-/** The host computer's machine-wide ceiling (apps/desktop/src/level.rs), from hosts that report it. */
+/** The host computer's machine-wide ceiling (Remote Connect's src/level.rs), from hosts that report it. */
 export type HostLevel = "view" | "control" | "administrative";
-export type Health = { /** The computer asks its person before each connection (apps/desktop/src/consent.rs). */ askFirst?: boolean; level?: HostLevel; restrictedFiles?: boolean; liveAccess?: boolean; localAllow?: LocalAllow; enabled: boolean; uptime: number; engineUptime?: number; appUptime?: number; cpu?: number; memory?: number; monitors: { id: number; name: string; hdr?: boolean; primary?: boolean }[]; codecs?: EncoderReport; /** The host takes `tune` lines: bitrate, frame rate and picture size on a running stream. */ liveTune?: boolean;
-  /** The virtual display the owner may switch, from hosts that offer it (apps/desktop/src/virtual_display.rs). */
+export type Health = { /** The computer asks its person before each connection (Remote Connect's src/consent.rs). */ askFirst?: boolean; level?: HostLevel; restrictedFiles?: boolean; liveAccess?: boolean; localAllow?: LocalAllow; enabled: boolean; uptime: number; engineUptime?: number; appUptime?: number; cpu?: number; memory?: number; monitors: { id: number; name: string; hdr?: boolean; primary?: boolean }[]; codecs?: EncoderReport; /** The host takes `tune` lines: bitrate, frame rate and picture size on a running stream. */ liveTune?: boolean;
+  /** The virtual display the owner may switch, from hosts that offer it (Remote Connect's src/virtual_display.rs). */
   virtualDisplay?: VirtualDisplay;
   /** Administrative sessions work: Remote Connect allows them, and the helper that takes their input can be reached (uac.ts). */
   adminInput?: boolean;

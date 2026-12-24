@@ -130,7 +130,7 @@ interface Player {
   onRestart?: (reason: "adapt" | "settings") => void;
 }
 
-// Server close codes (apps/dashboard/server/devices.ts). Host offline, network drops and a lowered
+// Server close codes (dashboard/server/devices.ts). Host offline, network drops and a lowered
 // maximum (4005, after which the server picks the mode again) are retried, and so is a shared stream that changed
 // hands (4014: its controller left or was taken over), which this browser joins again.
 const retryable = (code: number) => code === 4012 || code === 1006 || code === 1001 || code === 4005 || code === 4014;
