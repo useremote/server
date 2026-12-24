@@ -66,7 +66,7 @@ Classical credentials face future assertion forgery given their public keys. ML-
 
 ### Manifest signing and update verification (implemented)
 
-The protected release workflow produces Ed25519 and pure ML-DSA-65 signatures over the same UTF-8 prefix `remote-release-manifest-v1\n` followed by the exact JSON bytes, including the final newline. The ML-DSA context is empty. Both are in the signed record in the release's notes. See [releases](releases.md#signed-record) for the format, setup, rotation and recovery.
+The protected release workflow produces Ed25519 and pure ML-DSA-65 signatures over the same UTF-8 prefix `remote-release-manifest-v1\n` followed by the exact JSON bytes, including the final newline. The ML-DSA context is empty. Both are in the signed record in the release's notes. See [releases](releases.md#the-signed-record) for the format, setup, rotation and recovery.
 
 The dashboard reads public keys at runtime. The desktop embeds them at build time. With both pins, clients require **Ed25519 AND ML-DSA-65** before parsing the manifest. Release metadata cannot relax this policy. Forging Ed25519 alone cannot authorize replacement SHA-256 hashes for the installer. The desktop also verifies the downloaded installer against the signed hash before execution.
 

@@ -2,14 +2,14 @@
 
 How to install Remote Server, create your account and add the first computer.
 
-## Before you start
+## What you need
 
 - Pick a Windows computer that stays on while you want to connect, usually a desktop at home. It can also be one of the computers you control.
 - Nothing else has to be installed first. The installer brings everything the server needs.
 
-## Install Remote Server
+## Install
 
-1. Download [Remote Server](https://github.com/useremote/server/releases/latest/download/Remote-Server-Setup-x64.exe) and run it. The installer isn't code-signed yet, so Windows may warn you.
+1. Download [Remote-Server-Setup-x64.exe](https://github.com/useremote/server/releases/latest/download/Remote-Server-Setup-x64.exe) and open it. Windows may warn you, because the installer isn't code-signed yet: choose **More info**, then **Run anyway**.
 2. Open Remote Server and choose **Start Remote Server**. It runs at `http://localhost:<port>` on a free port, and starts with Windows unless you turn that off.
 3. Choose **Open dashboard** and create the owner account.
 4. Back in Remote Server, choose **Done**.
@@ -43,6 +43,6 @@ In the app, open **Settings** and choose **Check for updates** under **About**, 
 
 ## Uninstall
 
-Uninstall Remote Server in Windows settings. It asks whether to keep your accounts and backups. It also removes Start with Windows, the `remote-server` command and the firewall rule, for which Windows asks once.
+Uninstall Remote Server in Windows Settings, under **Apps**. It asks whether to keep your accounts and backups. It also removes Start with Windows, the `remote-server` command and the firewall rule, for which Windows asks once.
 
 A silent uninstall keeps accounts and backups. Without administrator rights it can't remove the firewall rule, and says so.

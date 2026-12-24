@@ -1,16 +1,18 @@
 # Commands
 
-`remote-server` runs and looks after the server from a terminal. It does the same as the app, and works whether or not the server is running.
+Every command of `remote-server`, which runs and looks after the server from a terminal. It works whether or not the server is running.
 
-The installer adds the command to your PATH. Open a new terminal after installing, then:
+## Before you start
+
+The installer adds the command to your PATH. Open a new terminal after installing, so it finds it.
 
 ```sh
-remote-server status
+remote-server <command> [options]
 ```
 
 From a checkout, use `npm run server -- <command>` instead.
 
-## All commands
+## Commands
 
 | Command | What it does |
 | --- | --- |
@@ -34,9 +36,9 @@ From a checkout, use `npm run server -- <command>` instead.
 | --- | --- |
 | `--json` | Prints one JSON object: `{ "ok": true, ... }` or `{ "ok": false, "error": "..." }` |
 | `--data-dir <folder>` | Uses another data folder |
-| `--yes`, `-y` | Goes ahead without asking, for commands that ask first |
+| `--yes` or `-y` | Goes ahead without asking, for commands that ask first |
 
-The exit code is 0 when a command worked and 1 when it didn't. With `--json`, or outside a terminal, a command that would ask fails and says to add `--yes`.
+A command prints a short answer and exits with code `0`, or prints the problem and exits with code `1`. With `--json`, or outside a terminal, a command that would ask fails and says to add `--yes`.
 
 ## status
 
@@ -210,4 +212,4 @@ remote-server version
 remote-server help
 ```
 
-`version` shows the versions of Remote Server and Node, and the data folder. `help` lists the commands.
+`version` shows the versions of Remote Server and Node, and the data folder. `help` lists the commands. `--version` and `--help` do the same.

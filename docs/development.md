@@ -31,7 +31,7 @@ Run from the repository root unless noted.
 | `npm run server -- <command>` | The `remote-server` CLI, see [commands](commands.md) |
 | `node --test cli/*.test.ts` | CLI tests: starts a real server on port 5394 in a temporary data folder |
 | `node app/scripts/bundle.mjs --installer` | Builds the Windows installer, after `npm run build`. See [installer](#installer) |
-| `node --test app/scripts/*.test.mjs` | Tests of what the installer carries |
+| `node --test app/scripts/*.test.mjs` | Tests of what the installer carries, and of `remote-server.cmd` on Windows |
 | `npm run dashboard` | Runs `node build.mjs --serve`: rebuilds on change and serves the page and API on `http://localhost:5173` |
 | `npm run start -w dashboard` | Serves a built dashboard. Run `npm run build` first |
 | `npm run reset-passkeys -w dashboard -- --yes` | Removes the owner account and every sign-in method, see [account recovery](security.md#account-recovery) |

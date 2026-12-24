@@ -35,7 +35,7 @@ The app takes its stamp from the dashboard build.
 1. Raise the version, merge to `main` for Stable or `dev` for Dev, and wait for CI.
 2. Run the **Release build** workflow (`.github/workflows/release.yml`) on that branch.
 3. Approve the signing job. It runs in a protected environment.
-4. Check the draft release, then publish it. Publishing creates the tag.
+4. Read the draft release, edit its notes if needed, and publish it. Publishing creates the tag. The workflow never publishes anything itself.
 
 | Job | What it does |
 | --- | --- |
@@ -51,19 +51,21 @@ A release has one file, `Remote-Server-Setup-x64.exe`. The name never changes, s
 https://github.com/useremote/server/releases/latest/download/Remote-Server-Setup-x64.exe
 ```
 
-## Signed record
+## The signed record
 
 The manifest names the product, version, channel, commits, the installer's size and SHA-256, and the protocol (`BRIDGE_PROTOCOL` in `packages/shared/releases.ts`), which decides which versions of Remote Connect and Remote Server work together. The release job signs the manifest's exact bytes after the prefix `remote-release-manifest-v1\n`.
 
 The record holds the manifest's text and two base64 signatures: `ed25519`, and `mldsa65` (pure ML-DSA-65 with an empty context). It is the last line of the release's notes, in an HTML comment that GitHub doesn't show:
 
-```text
+```html
 <!-- remote-release-record:<base64 of record.json> -->
 ```
 
+The notes must contain exactly one record, alone on its line and at most 64 KB. Otherwise the release is refused, and the reason is shown. You can edit the rest of the notes after publishing. Don't change that line, and don't write `remote-release-record` anywhere else in them. The format and its test cases are in [protocol/](../protocol/README.md).
+
 The app and the dashboard read it from the release itself, and leave it out of the notes they show. They take a release only when all of this holds:
 
-- It is published, and its notes have exactly one record of a sensible size.
+- It is published under a tag that is exactly its version, and its notes hold one record.
 - The signatures verify with the keys of its channel. With both public keys, both signatures are required.
 - The product is Remote Server, and the version, the channel and GitHub's pre-release mark agree. A signed Dev release can't pass as Stable.
 - GitHub lists the same installer, with the same size and hash.
