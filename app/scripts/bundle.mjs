@@ -3,7 +3,7 @@
 //   bundle/node/     node.exe from a pinned Node 26 release, and its LICENSE
 //   bundle/server/   the dashboard server, its built page, the remote-server CLI, the shared packages, the engine
 //                    files they import and only the production packages they load, laid out as `staged` says
-//   bundle/remote-server.cmd   runs the bundled CLI with the bundled Node
+//   bundle/bin/      remote-server.cmd, which runs the bundled CLI with the bundled Node. Only this folder goes in PATH
 //
 // The Node archive is downloaded from nodejs.org once into bundle/cache and checked against the SHA-256 pinned below
 // and against the release's SHASUMS256.txt on every download; a cached archive is checked against the pin each run.
@@ -296,14 +296,26 @@ function stageServer() {
   return { server, packages: [...closure.values()].sort() };
 }
 
+/**
+ * bin/remote-server.cmd: the bundled CLI with the bundled Node, from any folder, with its arguments and exit code. The
+ * install folder is found in a subroutine because %~dp0 is the current folder when a quoted "remote-server" comes from PATH.
+ */
+export const SHIM = [
+  "@echo off",
+  "setlocal",
+  "call :folder",
+  '"%REMOTE_SERVER_DIR%\\node\\node.exe" "%REMOTE_SERVER_DIR%\\server\\apps\\server\\cli\\main.ts" %*',
+  "exit /b %errorlevel%",
+  ":folder",
+  'for %%I in ("%~dp0..") do set "REMOTE_SERVER_DIR=%%~fI"',
+  "exit /b",
+  "",
+].join("\r\n");
+
 function writeShim() {
-  // Runs the bundled CLI from anywhere: `"%LOCALAPPDATA%\Remote Server\remote-server.cmd" status`.
-  writeFileSync(join(out, "remote-server.cmd"), [
-    "@echo off",
-    "rem Runs the remote-server CLI with the Node bundled beside it.",
-    "\"%~dp0node\\node.exe\" \"%~dp0server\\apps\\server\\cli\\main.ts\" %*",
-    "",
-  ].join("\r\n"));
+  rmSync(join(out, "bin"), { recursive: true, force: true });
+  mkdirSync(join(out, "bin"));
+  writeFileSync(join(out, "bin", "remote-server.cmd"), SHIM);
 }
 
 /** The bundled Node loads the CLI and the server's modules from the payload alone. */

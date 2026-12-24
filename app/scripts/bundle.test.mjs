@@ -1,10 +1,11 @@
 // The installer bundle's pure parts: the checksum list, which imports load what, and the package closure.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
-import { bareImports, checkLock, excluded, importsOf, NODE, packageOf, renameTsSpecifiers, runtimeClosure, shasumFor, staged, stagedCli } from "./bundle.mjs";
+import { bareImports, checkLock, excluded, importsOf, NODE, packageOf, renameTsSpecifiers, runtimeClosure, shasumFor, SHIM, staged, stagedCli } from "./bundle.mjs";
 
 test("the pinned Node is a Node 26 release with a full SHA-256", () => {
   assert.match(NODE.version, /^26\.\d+\.\d+$/);
@@ -102,6 +103,38 @@ test("staged packages must match package-lock.json", () => {
     assert.throws(() => checkLock([ws], { packages: { "node_modules/ws": { version: "8.0.1" } } }, root), /package-lock.json says 8.0.1/);
     assert.throws(() => checkLock([ws], { packages: {} }, root), /isn't in package-lock.json/);
     assert.throws(() => checkLock([ws], { packages: { "node_modules/ws": { version: "8.0.0", dev: true } } }, root), /development dependency/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("remote-server.cmd runs by name from any folder and passes on arguments and the exit code", { skip: process.platform !== "win32" }, () => {
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "remote-shim-")));
+  try {
+    // An install folder with the characters cmd treats specially.
+    const dir = join(root, "Remote Server & (x86) 100% ^ \u00fc!");
+    const bin = join(dir, "bin"), cli = join(dir, "server", "apps", "server", "cli"), node = join(dir, "node", "node.exe"), elsewhere = join(root, "some where");
+    for (const d of [bin, cli, join(dir, "node"), elsewhere]) mkdirSync(d, { recursive: true });
+    try { linkSync(process.execPath, node); } catch { copyFileSync(process.execPath, node); }
+    writeFileSync(join(bin, "remote-server.cmd"), SHIM);
+    writeFileSync(join(cli, "main.ts"), "console.log(JSON.stringify({ args: process.argv.slice(2), exe: process.execPath, main: process.argv[1] })); process.exit(7);");
+    const path = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH");
+    const env = { ...process.env, [path]: process.env[path] + delimiter + bin };
+    const cmd = (line) => spawnSync("cmd.exe", ["/d", "/s", "/c", `"${line}"`], { cwd: elsewhere, env, encoding: "utf8", windowsVerbatimArguments: true });
+    const powershell = (line) => spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", `${line}; exit $LASTEXITCODE`], { cwd: elsewhere, env, encoding: "utf8" });
+    const args = ["backup", "export", "a b", "C:\\My files\\x & y (1).rsbak", "--public-url=https://a.example/?b=c"];
+    const quoted = args.map((a) => `"${a}"`).join(" ");
+    const single = args.map((a) => `'${a}'`).join(" ");
+    const full = join(bin, "remote-server.cmd");
+    for (const [what, r] of Object.entries({
+      "cmd by name": cmd(`remote-server ${quoted}`), "cmd by quoted name": cmd(`"remote-server" ${quoted}`),
+      "PowerShell by name": powershell(`remote-server ${single}`), "PowerShell by path": powershell(`& '${full}' ${single}`),
+    })) {
+      assert.equal(r.status, 7, `${what}: ${r.stderr}`);
+      assert.deepEqual(JSON.parse(r.stdout), { args, exe: node, main: join(cli, "main.ts") }, what);
+    }
+    assert.equal(cmd("remote-server || echo failed").stdout.trim().split(/\r?\n/).pop(), "failed", "a failure is one for && and || too");
+    assert.deepEqual(JSON.parse(cmd("remote-server").stdout).args, [], "no arguments");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
