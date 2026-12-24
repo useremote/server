@@ -19,7 +19,7 @@ const bundle = await build({
     import { connectBackend } from "./src/lib/backend";
     import { connectStream, mountStream, selectDisplay } from "./src/lib/stream";
     import { timing } from "./src/lib/stream-adapt";
-    import { WebGlRenderer } from "../../engine/backend/headless/stream/renderers/WebGlRenderer.js";
+    import { WebGlRenderer } from "../engine/backend/headless/stream/renderers/WebGlRenderer.js";
     import { getState, setState } from "./src/lib/store";
     import { defaultDeviceSettings, defaultSessionSettings } from "./src/lib/types";
     connectBackend({ mountStream });
