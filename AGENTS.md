@@ -14,6 +14,10 @@ Remote Server is the self-hosted half of Remote: a web dashboard, the `remote-se
 - The page talks to the server through the `Backend` interface in `dashboard/src/lib/backend.ts`.
 - Never commit settings, credentials, `.data/` or tunnel configuration.
 
+## Releases
+
+The installer is `Remote-Server-Setup-x64.exe`, without a version in the name, and its signed record is in the release's notes. Publishing is done by a person. See `docs/releases.md`.
+
 ## Engine updates
 
 Approved engine commits reach this repository through a pull request from `.github/workflows/update-engine.yml`. A person reviews it and it is never merged automatically. See `docs/engine.md`.
@@ -34,4 +38,6 @@ All UI follows the Kumo design system (`@cloudflare/kumo`, real components, neve
 
 ## Documentation
 
-English, concise, no emojis, screenshots or community sections. Badges only in the README header. Each topic has one home in `docs/`; link instead of repeating.
+English, concise, no emojis, screenshots or community sections. Badges only in the README header. The README, `docs/`, `SECURITY.md`, `CONTRIBUTING.md` and this file have the same structure in `connect`, `server` and `engine`. Each topic has one home in `docs/`; link instead of repeating. Start a page with its title and a sentence on what it covers.
+
+When a command in `cli/main.ts` changes, update `docs/commands.md`.

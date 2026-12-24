@@ -1,4 +1,4 @@
-// Connecting the user's own domain (docs/server.md#links-to-this-server). The server always runs at http://localhost:<port>;
+// Connecting the user's own domain (docs/configuration.md#your-own-domain). The server always runs at http://localhost:<port>;
 // a domain is an address in front of it, saved only after a request through it reached this very server.
 import { readFileSync } from "node:fs";
 import { arrived, ask, asking, checkDomain, currentQuestion, CHECK_PATH, forget, HOST_PATHS, noteVerified, type Outcome, type Question } from "../dashboard/server/domain-check.ts";

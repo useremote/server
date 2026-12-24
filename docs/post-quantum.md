@@ -1,6 +1,6 @@
-# Post-quantum migration for Remote
+# Post-quantum protection
 
-Assessment dated 15 December 2026. Source baseline: `797041c`, when both apps were in one repository, and engine `934189ed`. Remote Connect's side is in [its own page](https://github.com/useremote/connect/blob/main/docs/post-quantum.md). This is a design assessment. Production TLS settings, repository secrets, deployed binaries and actual user credentials were unavailable.
+What in Remote Server holds against a quantum computer, what doesn't, and what to do about it. Assessment dated 15 December 2026. Source baseline: `797041c`, when both apps were in one repository, and engine `934189ed`. Remote Connect's side is in [its own page](https://github.com/useremote/connect/blob/main/docs/post-quantum.md). This is a design assessment. Production TLS settings, repository secrets, deployed binaries and actual user credentials were unavailable.
 
 **Prioritize hybrid TLS on every network hop carrying sessions or remote desktop traffic. Start dual signing releases while the existing update key is still trustworthy.** Retain the current random bearer secrets and password and TOTP formats. Remote cannot claim quantum resistance across this system.
 
@@ -66,7 +66,7 @@ Classical credentials face future assertion forgery given their public keys. ML-
 
 ### Manifest signing and update verification (implemented)
 
-The protected release workflow produces Ed25519 and pure ML-DSA-65 signatures over the same UTF-8 prefix `remote-release-manifest-v1\n` followed by the exact JSON bytes, including the final newline. The ML-DSA context is empty. Both are in the release's record on the `updates` branch. See [release signing](security.md#release-signing) for setup, rotation and recovery.
+The protected release workflow produces Ed25519 and pure ML-DSA-65 signatures over the same UTF-8 prefix `remote-release-manifest-v1\n` followed by the exact JSON bytes, including the final newline. The ML-DSA context is empty. Both are in the signed record in the release's notes. See [releases](releases.md#signed-record) for the format, setup, rotation and recovery.
 
 The dashboard reads public keys at runtime. The desktop embeds them at build time. With both pins, clients require **Ed25519 AND ML-DSA-65** before parsing the manifest. Release metadata cannot relax this policy. Forging Ed25519 alone cannot authorize replacement SHA-256 hashes for the installer. The desktop also verifies the downloaded installer against the signed hash before execution.
 
@@ -88,7 +88,7 @@ No Authenticode signing step was evident in the reviewed workflow or Tauri confi
 
 2. **Done: Remote Connect uses AWS-LC.** Its connections offer the hybrid group first. See [its page](https://github.com/useremote/connect/blob/main/docs/post-quantum.md).
 
-3. **Implemented dual signing.** The signing step checks both configured pins, verifies both outputs and preserves the original manifest bytes. Enable the protected environment and publish both files together.
+3. **Implemented dual signing.** The signing step checks both configured pins, verifies both outputs and preserves the original manifest bytes. Enable the protected environment. Both signatures are in one record.
 
 4. **Implemented dual verification.** The Node dashboard and Rust desktop enforce both signatures when configured. The shared fixture harness covers legacy clients, stripped and malformed signatures, wrong keys, altered bytes, engine pins and installer tampering. Verify rollout separately in each deployment.
 

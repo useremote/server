@@ -1,4 +1,4 @@
-// Stages what the Remote Server installer carries so a fresh computer needs nothing else (docs/server.md#installer):
+// Stages what the Remote Server installer carries so a fresh computer needs nothing else (docs/development.md#installer):
 //
 //   bundle/node/     node.exe from a pinned Node 26 release, and its LICENSE
 //   bundle/server/   the dashboard server, its built page, the remote-server CLI, the shared packages, the engine

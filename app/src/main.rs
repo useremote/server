@@ -6,7 +6,7 @@
 //! file manager, the notification area icon, staying open when its window closes, and how the window looks. The window
 //! never passes a file path: file actions are typed operations whose paths come from the CLI or a native dialog.
 //!
-//! Node: REMOTE_SERVER_NODE, then `node/node.exe` beside the app (bundled by the installer, see docs/server.md), then
+//! Node: REMOTE_SERVER_NODE, then `node/node.exe` beside the app (bundled by the installer, see docs/development.md), then
 //! `node` from PATH. The CLI: REMOTE_SERVER_CLI, then `server/apps/server/cli/main.ts` beside the app (bundled), then
 //! the checkout's cli/. One copy runs per Windows user: a second launch shows the first one's window.
 //!
