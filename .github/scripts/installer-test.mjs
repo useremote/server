@@ -1,10 +1,10 @@
 // Installs, starts, upgrades and uninstalls Remote Server silently, on a throwaway Windows runner only: it writes
-// %LOCALAPPDATA% and the firewall. CI's "Installer" job runs it.
-//   node .github/scripts/installer-test.mjs <Server-Setup.exe>
+// %LOCALAPPDATA%, PATH and the firewall. CI's "Installer" job runs it.
+//   node .github/scripts/installer-test.mjs <Remote-Server-Setup-x64.exe>
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 if (process.platform !== "win32" || process.env.CI !== "true") throw new Error("Only a throwaway CI runner runs this: it installs the app.");
@@ -59,11 +59,53 @@ const alive = (pid) => {
 };
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
+/** The user's PATH as the registry has it, unexpanded, with its type. */
+function userPath() {
+  const script = "$k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment'); $v = $k.GetValue('Path', $null, 'DoNotExpandEnvironmentNames'); if ($null -eq $v) { '{}' } else { ConvertTo-Json -Compress @{ text = [string]$v; kind = [string]$k.GetValueKind('Path') } }";
+  const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${script}`], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+const bin = join(serverDir, "bin");
+/** A new terminal's PATH: the computer's and the user's, as Windows joins them for a program it starts. */
+function newTerminal(shell, args) {
+  const script = "[Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')";
+  const path = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8" }).stdout.trim();
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "PATH"));
+  return spawnSync(join(process.env.SystemRoot, "System32", shell), args, { cwd: process.env.SystemRoot, env: { ...env, Path: path }, encoding: "utf8", timeout: MINUTES });
+}
+/** Runs `remote-server` by name in cmd and PowerShell. */
+function byName(what) {
+  for (const [shell, args] of [["cmd.exe", ["/d", "/c", "remote-server version --json"]], ["WindowsPowerShell\\v1.0\\powershell.exe", ["-NoProfile", "-Command", "remote-server version --json"]]]) {
+    const r = newTerminal(shell, args);
+    assert.equal(r.status, 0, `${what}: ${shell} gave ${r.status}: ${r.stderr}`);
+    assert.equal(JSON.parse(r.stdout).version, version, `${what}: ${shell}`);
+  }
+  assert.notEqual(newTerminal("cmd.exe", ["/d", "/c", "remote-server no-such-command"]).status, 0, `${what}: a failure is passed on`);
+}
+
+// The file's name says no version, so the installer itself is asked.
+const version = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "(Get-Item -LiteralPath $env:SETUP).VersionInfo.ProductVersion"],
+  { encoding: "utf8", env: { ...process.env, SETUP: setup } }).stdout.trim();
+assert.match(version, /^\d+\.\d+\.\d+(-dev\.\d+)?$/, "the installer says its version");
+
 step("Install and start Remote Server");
+// A PATH with what an edit could spoil: an unexpanded variable, an empty entry, letters outside ASCII and more text than
+// an NSIS string holds.
+const pathBefore = { text: `%USERPROFILE%\\bin;;C:\\Tools \u00fc;${Array.from({ length: 40 }, (_, i) => `C:\\Some folder\\number ${i}\\bin`).join(";")}`, kind: "ExpandString" };
+{
+  const script = "[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true).SetValue('Path', $env:NEW_PATH, 'ExpandString')";
+  assert.equal(spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { env: { ...process.env, NEW_PATH: pathBefore.text } }).status, 0);
+}
+assert.deepEqual(userPath(), pathBefore);
+const pathAfter = { ...pathBefore, text: `${pathBefore.text};${bin}` };
 install();
+assert.deepEqual(userPath(), pathAfter, "the install adds its bin folder to PATH and changes nothing else");
+assert.deepEqual(readdirSync(bin), ["remote-server.cmd"], "nothing else can be run by name");
+byName("after install");
 assert.ok(existsSync(join(serverDir, "Remote Server.exe")), "the app is installed");
 // A build from dev says so in its shortcut and in Add or Remove Programs, in the same folder as any other build.
-const named = /-dev\.\d+-x64\.exe$/.test(setup) ? "Remote Server (Dev)" : "Remote Server";
+const named = version.includes("-dev.") ? "Remote Server (Dev)" : "Remote Server";
 const listed = (key) => spawnSync("reg", ["query", `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${key}`, "/v", "DisplayName"], { encoding: "utf8" }).stdout.trim().split("REG_SZ").pop().trim();
 const shortcut = (name) => existsSync(join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", `${name}.lnk`));
 assert.equal(listed("Remote Server"), named);
@@ -97,7 +139,12 @@ const runKey = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const startsWithWindows = () => spawnSync("reg", ["query", runKey, "/v", "Remote Server"], { stdio: "ignore" }).status === 0;
 run("reg", ["add", runKey, "/v", "Remote Server", "/d", `"${app}" --minimized`, "/f"]);
 run("netsh", ["advfirewall", "firewall", "add", "rule", "name=Remote Server", "dir=in", "action=allow", "protocol=TCP", `localport=${new URL(first.origin).port}`]);
+// Version 1.0.0 had the command here.
+writeFileSync(join(serverDir, "remote-server.cmd"), "@exit /b 1\r\n");
 install("/UPDATE");
+assert.ok(!existsSync(join(serverDir, "remote-server.cmd")), "the command's old file is removed");
+assert.deepEqual(userPath(), pathAfter, "an upgrade adds no second entry");
+byName("after the upgrade");
 const upgraded = await running("after the upgrade");
 assert.notEqual(upgraded.pid, first.pid, "the old server was stopped and a new one started");
 assert.ok(firewallRule(), "an upgrade keeps the firewall rule");
@@ -110,7 +157,9 @@ assert.ok(signIn.ok, `the Owner signs in after the upgrade: ${signIn.status}`);
 
 step("Uninstall Remote Server silently");
 uninstall(serverDir);
-assert.ok(!existsSync(join(serverDir, "node", "node.exe")), "the files are gone");
+assert.ok(!existsSync(join(serverDir, "node", "node.exe")) && !existsSync(bin), "the files are gone");
+assert.deepEqual(userPath(), pathBefore, "PATH is as it was before the install");
+assert.notEqual(newTerminal("cmd.exe", ["/d", "/c", "remote-server version"]).status, 0, "the command is gone");
 assert.ok(!alive(upgraded.pid), "the server was stopped");
 await assert.rejects(fetch(upgraded.origin), "nothing answers any more");
 assert.ok(!firewallRule(), "the firewall rule is removed");

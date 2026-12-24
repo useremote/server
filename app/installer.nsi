@@ -621,12 +621,12 @@ Var DeepLinkCommand
 
 Section Uninstall
 
+  ; First, because it can be cancelled: until then nothing has changed.
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+
   !ifmacrodef NSIS_HOOK_PREUNINSTALL
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
-
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
-
 
   ; Delete the app directory and its content from disk
   ; Copy main executable

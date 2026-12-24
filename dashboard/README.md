@@ -1,8 +1,8 @@
 # Dashboard
 
-The Remote web dashboard. The page in `src/` is a Preact app that runs `@cloudflare/kumo` through `preact/compat`. The server in `server/` is a same-origin Node server that serves the built page, the sign-in, device, invitation, history and update API, and the WebSockets that pair hosts, relay streams and carry file and terminal sessions. Design follows the Kumo system, with Inter as the typeface.
+The code of the web dashboard: the page and its server. The page in `src/` is a Preact app that runs `@cloudflare/kumo` through `preact/compat`. The server in `server/` is a same-origin Node server that serves the built page, the sign-in, device, invitation, history and update API, and the WebSockets that pair hosts, relay streams and carry file and terminal sessions. Design follows the Kumo system, with Inter as the typeface.
 
-For commands see [development](../docs/development.md), for environment variables [configuration](../docs/configuration.md), and for the auth model [security](../docs/security.md).
+See [development](../docs/development.md) for commands, [configuration](../docs/configuration.md#environment-variables) for environment variables and [security](../docs/security.md) for the sign-in model.
 
 ## Structure
 
@@ -23,7 +23,7 @@ The build bundles each page into its own chunk, drops unused Phosphor icon weigh
 
 ## Sign-in and first run
 
-While no account exists, `/sign-in` offers Set up Remote with a username and a passkey or a password, and the creator becomes the Owner. Nobody else can create an account there: new people open an invitation link (`/invitation`), choose a username and set up a passkey, a security key or a password. Sign-in asks for the username, then one of those methods, then the authenticator app code when it is set up. Methods are managed under Account. Use Edit profile for your display name and Change username for your sign-in name. See [settings](../docs/settings.md#accounts-roles-and-invitations) for roles and invitations. Locked out: see [account recovery](../docs/security.md#account-recovery).
+While no account exists, `/sign-in` offers Set up Remote with a username and a passkey or a password, and the creator becomes the Owner. It asks for the [setup code](../docs/security.md#dashboard-server), unless the page was opened from the app or on the server's own computer in `local` mode. Nobody else can create an account there: new people open an invitation link (`/invitation`), choose a username and set up a passkey, a security key or a password. Sign-in asks for the username, then one of those methods, then the authenticator app code when it is set up. Methods are managed under Account. Use Edit profile for your display name and Change username for your sign-in name. See [settings](../docs/settings.md#accounts-roles-and-invitations) for roles and invitations. Locked out: see [account recovery](../docs/security.md#account-recovery).
 
 ## Data and backend
 

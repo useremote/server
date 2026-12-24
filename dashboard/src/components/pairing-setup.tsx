@@ -18,8 +18,8 @@ import { CopyButton } from "./common";
 
 type SetupStatus = { status: "waiting"; expiresIn: number } | { status: "expired" | "failed" } | { status: "added"; deviceId: string };
 
-/** Where Remote Connect is installed from. */
-export const HOST_DOWNLOAD = "https://github.com/useremote/connect/releases/latest";
+/** The newest Remote Connect installer. */
+export const HOST_DOWNLOAD = "https://github.com/useremote/connect/releases/latest/download/Remote-Connect-Setup-x64.exe";
 /** How long "Pair on this device" waits for Remote Connect before offering the other ways. */
 const OPEN_WAIT_MS = 4000;
 

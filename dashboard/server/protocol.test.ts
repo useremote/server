@@ -119,11 +119,10 @@ test("the permission prompt helper's messages", () => {
 test("release names, tags and versions", () => {
   const r = protocol.releases;
   assert.equal(releases.PRODUCT, r.products.server.product);
-  assert.equal(releases.installerName("1.2.3"), `${r.products.server.installer}-1.2.3-x64.exe`);
+  assert.equal(releases.INSTALLER, r.products.server.installer);
   assert.equal(releases.releaseTag("1.2.3"), `${r.tagPrefix}1.2.3`);
-  assert.deepEqual([releases.RECORDS_BRANCH, releases.SIGNATURE_CONTEXT], [r.recordsBranch, r.signatureContext]);
-  assert.match(source("update"), /RECORD_LIMIT = 64 \* 1024;/);
-  assert.equal(r.recordMaxBytes, 64 * 1024);
+  assert.equal(releases.SIGNATURE_CONTEXT, r.signatureContext);
+  assert.deepEqual([releases.RECORD_PREFIX, releases.RECORD_SUFFIX, releases.RECORD_MARK, releases.RECORD_MAX_BYTES], [r.recordPrefix, r.recordSuffix, r.recordMark, r.recordMaxBytes]);
   for (const v of r.versions) {
     assert.ok(releases.isCanonicalVersion(v), v);
     assert.equal(releases.versionOfTag(r.tagPrefix + v), v);
@@ -133,10 +132,10 @@ test("release names, tags and versions", () => {
 });
 
 const base = { schema: 1, product: "remote-server", channel: "stable", version: "1.2.3", commit: "a".repeat(40), engineCommit: "b".repeat(40),
-  files: [{ name: "Server-Setup-1.2.3-x64.exe", size: 41, sha256: "c".repeat(64) }] };
+  files: [{ name: "Remote-Server-Setup-x64.exe", size: 41, sha256: "c".repeat(64) }] };
 
 test("release manifests record the bridge protocol, and only this app's are read", () => {
-  writeFileSync(join(dir, "Server-Setup-1.2.3-x64.exe"), "installer");
+  writeFileSync(join(dir, "Remote-Server-Setup-x64.exe"), "installer");
   const built = buildManifest({ dir, version: "1.2.3", commit: "a".repeat(40), engineCommit: "b".repeat(40) });
   assert.equal(built.protocol, releases.BRIDGE_PROTOCOL);
   assert.equal(built.product, protocol.releases.products.server.product);

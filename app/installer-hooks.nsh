@@ -47,7 +47,21 @@
   !insertmacro REMOTE_STOP_SERVER
 !macroend
 
+; `remote-server` by name in new terminals. The app edits PATH (src/path.rs), since NSIS cuts long values short.
+!macro REMOTE_PATH ARGUMENT
+  ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" ${ARGUMENT}' $0
+  ${If} ${Errors}
+  ${OrIf} $0 <> 0
+    DetailPrint "PATH was not changed. The remote-server command is in $INSTDIR\bin."
+  ${EndIf}
+  ClearErrors
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
+  ; Where 1.0.0 had the command.
+  Delete "$INSTDIR\remote-server.cmd"
+  !insertmacro REMOTE_PATH "--path-add"
+
   ; Not nsExec: the server it starts would keep nsExec's output pipe open.
   ExecShellWait "open" "$INSTDIR\node\node.exe" '"$INSTDIR\server\apps\server\cli\main.ts" resume --json' SW_HIDE
 !macroend
@@ -55,6 +69,8 @@
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro REMOTE_STOP_SERVER
   ${If} $UpdateMode <> 1
+    !insertmacro REMOTE_PATH "--path-remove"
+
     ; Start with Windows, which the app sets and an upgrade keeps.
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Remote Server"
 

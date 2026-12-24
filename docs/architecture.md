@@ -1,12 +1,14 @@
 # Architecture
 
+How Remote Server works: its parts, what talks to what, and where to find each in the code.
+
 ## Components
 
 | Component | Path | Runs on | Role |
 | --- | --- | --- | --- |
 | Dashboard page | `dashboard/src` | Browser | Preact app using `@cloudflare/kumo` through `preact/compat` |
 | Dashboard server | `dashboard/server` | Server computer, Node | Serves the built page and the API on one origin, and relays streams |
-| CLI | `cli` | Server computer, Node | `remote-server`: starts and stops the dashboard server, `server.json`, diagnostics, backups, logs. See [server.md](server.md) |
+| CLI | `cli` | Server computer, Node | `remote-server`: starts and stops the dashboard server, `server.json`, diagnostics, backups, logs. See [commands](commands.md) |
 | Remote Server app | `app` | Server computer | Native window (`view/`) over the CLI: every action runs `remote-server ... --json` |
 | Native window parts | `crates/remote-ui`, `kumo/` | App | Kumo components ported to Rust, drawn with winit, softbuffer and tiny-skia, and the pieces shared with Remote Connect's window |
 | Updater | `crates/update` | App | Checks and downloads signed releases. The same code as Remote Connect's |
@@ -19,13 +21,13 @@
 
 ## Data flow
 
-How browsers and hosts reach the dashboard server depends on Remote Server's mode ([server.md](server.md#choosing-how-it-is-reached)): `local` serves http on 127.0.0.1, `lan` serves HTTPS itself on the chosen LAN address and loopback with a self-signed certificate that hosts pin when they pair, and `proxy` sits behind the user's proxy or tunnel as below.
+How browsers and hosts reach the dashboard server depends on Remote Server's mode ([configuration](configuration.md#who-can-reach-the-dashboard)): `local` serves http on 127.0.0.1, `lan` serves HTTPS itself on the chosen LAN address and loopback with a self-signed certificate that hosts pin when they pair, and `proxy` sits behind the user's proxy or tunnel as below.
 
 ```text
 Browser (Preact) ---- HTTPS ----> Reverse proxy ---- HTTP ----> Dashboard server (Node)
                                                               /api/auth/*  sign-in and owner setup
                                                               /api/passkeys/*  passkey management
-                                                              /api/update  GitHub release check, owner only
+                                                              /api/update  GitHub release check, Owner and Admins
                                                               /api/devices, /api/invitations
                                                               /api/stream/:id  viewer WebSocket
                                                               /api/terminal/*  owner terminal WebSocket (step-up re-verification)
@@ -43,6 +45,42 @@ Dashboard server, Remote Server app ---- HTTPS ----> GitHub (release check)
 ```
 
 Remote Connect connects out to the dashboard over WebSocket: `/api/enroll` while pairing, then `/api/host` with its device credential. The dashboard relays frames from the host to the viewer's browser and checked input back. See [pairing](security.md#pairing-and-device-credentials). Each heartbeat carries a health report: whether capture is on, host uptime, engine and app uptime while they run, CPU and memory load, the monitors, and the OS name and Remote Connect version. The dashboard shows the fields a host reports and hides the rest.
+
+## The app and the command
+
+Every button in the app runs `remote-server` with `--json`. People, devices, invitations and sessions are managed in the dashboard. The app and the command manage only the server and the computer it runs on.
+
+The window never passes a file path to the app. Opening the database, showing the data and backups folders, and exporting or restoring a file are fixed operations, whose paths come from the command or from a Windows file dialog. Commands that take a path (`backup export`, `diagnose export`, `backup restore <file>`, `--data-dir`) are refused from the window. A release build runs only the Node and command installed beside it, and says to reinstall when they are missing. Explorer, rundll32, where and PowerShell are always started by their full Windows paths.
+
+One copy of the app runs per Windows user. Opening it again shows that copy's window, and a start at sign-in while it runs does nothing.
+
+## Starting and stopping the server
+
+The server runs apart from the app and the command, which find it through `dashboard.lock`.
+
+- **One server for each data folder.** The server takes `dashboard.lock`, so two servers never use the same `auth.json`. The lock is created atomically and records the process id, the computer and a random value; the running server touches it every 10 seconds. A lock whose process has ended, or that hasn't been touched for 60 seconds (so a process id reused after a crash doesn't keep it), is taken over, by one starting server at a time (`dashboard.lock.takeover` serializes it), so two servers starting together can't both run. A lock written on another computer (a shared folder) is never taken over: the error names that computer, and once no dashboard runs there, delete `dashboard.lock` by hand. A `dashboard.lock.takeover` older than a minute was left by a server that stopped while taking over; delete it when no dashboard is starting. The reset command takes the same lock when no dashboard runs, and otherwise writes beside the running one through the per-write lock.
+- **Stopping.** The command writes the lock's process id and nonce to `dashboard.stop`, and the server stops when both are its own. After 10 seconds the command ends the process, but only when its start time (within 5 seconds) and entry file match the lock. A process that got the same id after a crash is never ended.
+- **Crashes.** The server stopped unexpectedly when it exited without being asked, whatever the exit code, or was ended from outside, which leaves `server-status.json` behind. A stop someone asked for never counts, and neither does anything from before the computer last started. `status` keeps the last crash as `lastCrash`.
+- **Starting again.** The app starts the server after a crash when it saw it running or started it at sign-in. How often is in [troubleshooting](troubleshooting.md#the-server-stopped-by-itself).
+- **Upgrades.** The installer stops the server with `stop --remember` and starts it with `resume`. If that fails, the app starts it when it next opens. An update from the app also backs up first, and starts the server again if the backup or the installer fails.
+
+## Finding and checking a domain
+
+`links.ts` finds [links to the server](configuration.md#your-own-domain). Every `cloudflared` on the computer reports its hostnames on its local metrics address, also when the tunnel is managed on Cloudflare's site, and Tailscale through `tailscale serve status`. For any other proxy, the name of a request it passed on is kept in `links-seen.json`.
+
+`domain connect` asks for a one-time path under `/.well-known/remote-server/` through the domain. Only the server with this data folder can answer it. From `lan` mode the server restarts on the local address for the check, and goes back if it fails. With a sign-in page in front, the check finishes when the person's own browser request arrives.
+
+## Certificate in lan mode
+
+The certificate is self-signed (ECDSA P-256). It names the computer's hostname, `hostname.local`, `localhost`, `127.0.0.1`, every LAN IPv4 address and the dashboard address's host, for two years. The server reissues it with the same key when it expires within 30 days or stops naming one of the computer's addresses, at start and every 10 minutes while running. Computers pin that key when they pair, so reissuing never breaks a pairing.
+
+## Diagnostics
+
+`diagnostics.ts` holds the [checks and fixes](troubleshooting.md#checks-and-fixes) for the command, the app and the dashboard. Each check is `{ id, area, title, status, detail, fix? }`, with `pass`, `warn`, `fail` or `skip` as the status and `{ id, label, needsConfirmation, needsAdmin }` as the fix.
+
+`GET /api/diagnostics` answers `{ generatedAt, checks }` to the Owner, and 403 to anyone else. `POST /api/diagnostics/fix` with `{ "id": "<fix>" }` runs only `reissue-certificate` and `create-backup`, needs a recent identity confirmation (403 with `reverify: true` otherwise), records "Server repair" in the activity journal and answers `{ message, checks }`. Fixes that need administrator rights, a restart or a new address run only on the server's computer. Inside the server the `process` and `lock` checks are left out.
+
+Exports and reports have passwords, hashes, tokens, sessions, authenticator secrets, cookies, private keys, the setup code and long random strings removed. The certificate pin is public and stays.
 
 ## Shared sessions
 
@@ -74,9 +112,38 @@ Windows shows permission prompts, the lock screen and other security screens on 
 
 The health report's `adminInput` says whether remote input reaches administrator windows. That needs a helper on the computer, which also answers permission prompts ([remote permission prompts](https://github.com/useremote/connect/blob/main/docs/uac.md)). The server talks to it through Remote Connect in sealed records (`uac.ts`, `uac-channel.ts`; format in [how it works](https://github.com/useremote/connect/blob/main/docs/uac-internals.md), test vectors in `protocol/uac-channel.json`). While the server can't reach the helper, `adminInput` is false and the server lowers Administrative sessions to Control.
 
+## Checks before and during an action
+
+The page asks the server before it opens the terminal or the file manager, starts a transfer, uses the clipboard, sends elevated keys or raises a stream's access: `GET /api/devices/:id/allowed?action=terminal|files|clipboard|elevated|input` answers `204` or `403` (without `action`, with the whole picture). That only lets the page say so early. The server checks again on every request, ticket and relay message, and every 250 ms and after successful changes it rechecks every open channel. When permissions change, the server closes affected channels, lowers available features or refuses the next action.
+
 ## Notifications
 
 `notifications.ts` keeps a list for each member, in memory with a small copy on disk: at most 50 items each, for 30 days. The kinds are `assistance`, `approval`, `device`, `control`, `presence` and `security`. An item that asks for something starts pending and ends once, for everyone who got it. The page reads `GET /api/notifications`, marks items with `POST /api/notifications/read` and follows changes over server-sent events at `GET /api/notifications/stream`.
+
+## Accounts API
+
+| Request | Body |
+| --- | --- |
+| `PUT /api/account/username`, `PUT /api/users/:id/username` | `{ username }`. `:id` is the account id |
+| `DELETE /api/account`, `DELETE /api/users/:id` | `{ confirm }`, the account's username, typed |
+| `POST /api/owner/transfer` | `{ userId, confirm }`, `confirm` being the new Owner's username, typed |
+
+The page invites people with `backend.inviteUser`, and `backend.saveUserPermissions(id, edit)` saves role, `access`, `permissions`, `devices` (a list) and `expiresInMinutes` (or `null`) in one call.
+
+```ts
+backend.inviteUser(req: InviteRequest): Promise<{ url?: string }>
+
+interface InviteRequest {
+  role?: "User" | "Admin";          // Only the Owner can invite an Admin. Default User
+  deviceIds: string[];              // chosen devices, which may be none
+  access: "user" | "view";          // Control or View only
+  permissions?: { clipboard?: boolean; files?: boolean; elevated?: boolean; terminal?: boolean };
+  hours?: number;                   // whole number, 1 to 8760, counted from approval
+  delivery: "copy";
+}
+```
+
+Setting definitions and validation are in `dashboard/src/lib/settings.ts` and `dashboard/server/settings.ts`.
 
 ## Modules
 
@@ -100,7 +167,7 @@ Dashboard page (`dashboard/src`): `pages/` for devices, sessions, the connect an
 
 ## Virtual display
 
-A computer can have a screen that isn't a physical monitor, through a driver Remote Connect installs ([how](https://github.com/useremote/connect/blob/main/docs/architecture.md)). The health report has `virtualDisplay` only when that computer allows it.
+A computer can have a screen that isn't a physical monitor, through a driver Remote Connect installs ([how](https://github.com/useremote/connect/blob/main/docs/virtual-display.md)). The health report has `virtualDisplay` only when that computer allows it.
 
 - **From a session.** The device's owner can turn it on at a mode or off from the session's monitor menu. The request is the viewer line `virtual on WIDTHxHEIGHT@HZ` or `virtual off`. The dashboard passes it only from the owner, only when the stream may switch displays, only for a mode the host offers, and at most every two seconds. The host checks again.
 - **The monitor menu.** The viewer's monitor button lists physical monitors and virtual displays as two groups. Click the trash icon on a virtual display's row twice to delete it.
@@ -111,7 +178,7 @@ A computer can have a screen that isn't a physical monitor, through a driver Rem
 1. Browser to dashboard server. Every `/api` route except the public sign-in routes requires a valid server-side session cookie. State-changing requests must come from the dashboard's own origin. See [security.md](security.md).
 2. Dashboard server to disk. Account data lives in one file, `auth.json`, in a per-user data folder outside the checkout (see `REMOTE_AUTH_FILE`). `server.json`, the TLS key and backups sit beside it; the CLI and the Remote Server app act with the rights of the user who owns that folder.
 3. Dashboard server to Remote Connect. Each computer signs in with its own credential and applies its own limits to every request, whatever the server asks. See [pairing](security.md#pairing-and-device-credentials) and [host controls](security.md#host-controls).
-4. To GitHub. The dashboard and the app read public release metadata. The dashboard may send a token from the environment, see [configuration.md](configuration.md).
+4. To GitHub. The dashboard and the app read public release metadata. The dashboard may send a token from the environment, see [configuration](configuration.md#environment-variables).
 5. Terminal. Opening a terminal requires a recently verified session, a single-use ticket and host permission. Each host allows one terminal at a time.
 
 ## Where the engine attaches
@@ -120,4 +187,4 @@ Streams are carried by the dashboard. `dashboard/src/lib/remote-backend.ts` impl
 
 The page loads real data from the server through `hydrate()` in `src/lib/store.ts`, which accepts any subset of state, and never guesses device status. The data shapes are in `src/lib/types.ts`.
 
-`packages/engine-client` holds the code both the server and page use to talk to the engine's protocol: allowed input lines per access level (including native touch lines), stream settings, bitrate estimates and the encoder report from `remote-engine probe`. It imports the engine's own bitrate, resolution and preset modules from `engine/backend/headless`, so a checkout needs the submodule. Pinning is covered in [engine.md](engine.md).
+`packages/engine-client` holds the code both the server and page use to talk to the engine's protocol: allowed input lines per access level (including native touch lines), stream settings, bitrate estimates and the encoder report from `remote-engine probe`. It imports the engine's own bitrate, resolution and preset modules from `engine/backend/headless`, so a checkout needs the submodule. Pinning is covered in [streaming engine](engine.md).

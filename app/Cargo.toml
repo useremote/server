@@ -29,8 +29,8 @@ serde_json = "1"
 
 [target.'cfg(windows)'.dependencies]
 # AssocQueryStringW tells whether a file type has an app, for "Open file" on the Database page; the open and save
-# dialogs; COM for those dialogs.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_System_Threading", "Win32_Security", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Controls_Dialogs", "Win32_System_Com", "Win32_System_Time", "Win32_Storage_FileSystem"] }
+# dialogs; COM for those dialogs; the registry for the PATH entry (src/path.rs).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_System_Threading", "Win32_System_Registry", "Win32_Security", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Controls_Dialogs", "Win32_System_Com", "Win32_System_Time", "Win32_Storage_FileSystem"] }
 # The notification when the server can't be started or its address changed (as Remote Connect does).
 windows = { version = "0.62", features = ["Data_Xml_Dom", "UI_Notifications"] }
 

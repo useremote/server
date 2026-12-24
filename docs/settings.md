@@ -1,4 +1,6 @@
-# Settings and invitations
+# Using the dashboard
+
+The settings in the dashboard, devices, streaming, people and invitations. How the server itself is reached and run is in [configuration](configuration.md).
 
 ## Dashboard settings
 
@@ -8,9 +10,9 @@
 - **Account** holds your profile, sign-in methods, signed-in browsers and account deletion.
 - **Server** is for the Owner and Admins: the server name and, under **Advanced**, the idle timeout, stream limits and update channel. The Owner also sets **Admins can add devices**, runs diagnostics and transfers ownership.
 - A device's **Settings** tab is for people who manage it: name and icon, automatic removal, session approval, muting, removal and, under **Advanced**, video, sound and privacy settings.
-- Use the gear in the Windows host app to open its own settings. See [Remote Connect](https://github.com/useremote/connect).
+- What a computer allows is set in Remote Connect on that computer. See [its configuration page](https://github.com/useremote/connect/blob/main/docs/configuration.md).
 
-Account preferences and server settings are stored in `auth.json`. Device settings are stored with their device record. Changes made from the stream toolbar are stored per device in the browser under `remote.sessionSettings.v2`. Field definitions and validation live in [dashboard settings](../dashboard/src/lib/settings.ts) and [server settings](../dashboard/server/settings.ts).
+Account preferences and server settings are stored in `auth.json`. Device settings are stored with their device record. Changes made from the stream toolbar are stored per device in the browser under `remote.sessionSettings.v2`.
 
 ## Devices
 
@@ -66,7 +68,7 @@ A tab in the background drops to 5 fps, half size and a quarter of the bitrate a
 
 Use the stream toolbar's monitor menu to switch displays. It groups physical monitors and virtual displays. The Owner can add a virtual display or click its trash icon twice to remove it when the Windows driver and host permissions allow.
 
-A named stream resolution can exceed the physical display size. Virtual display width and height each accept 480 to 4096 pixels. Choose **Landscape** or **Portrait** for a virtual display. On Windows, remote relative mouse motion stays within the streamed display. Switching displays leaves the pointer in place. See [virtual display](https://github.com/useremote/connect/blob/main/docs/architecture.md).
+A named stream resolution can exceed the physical display size. Virtual display width and height each accept 480 to 4096 pixels. Choose **Landscape** or **Portrait** for a virtual display. On Windows, remote relative mouse motion stays within the streamed display. Switching displays leaves the pointer in place. See [virtual display](https://github.com/useremote/connect/blob/main/docs/virtual-display.md).
 
 ## Accounts, roles and invitations
 
@@ -77,12 +79,11 @@ A username is 3 to 32 lowercase letters, digits, dots, hyphens or underscores. E
 - A person changes their own username on the Account page (Change username). The Owner changes anyone's, and an Admin a User's, from the more menu on Users. It needs a recent confirmation, like other changes to how people sign in. Everyone is signed in as before, and sign-in uses the new name from then on.
 - The old username stays on the account in `oldUsernames` and is reserved for 30 days (`RESERVED_DAYS` in `server/accounts.ts`). In that time nobody else can take it, so nobody can pass as the person right after a rename. The account itself can take its own name back. Sign-in only ever matches current usernames. The name becomes available to others after 30 days. The account keeps its prior names until they are reused by that account or the account is deleted.
 - History records "Username changed from X to Y", and "by Name" when someone else did it.
-- `PUT /api/account/username` takes `{ username }`. `PUT /api/users/:id/username` takes the same for another account, where `:id` is the account id.
-- The server's administrator can rename an account from the command line, with the dashboard stopped: `node scripts/rename-account.ts <current-username> <new-username>` from `dashboard` (add `--dry-run` to check first, and set `REMOTE_AUTH_FILE` for a data file other than the default). It writes History too.
+- The server's administrator can rename an account from the command line, with the dashboard stopped: `node scripts/rename-account.ts <current-username> <new-username>` from `dashboard` in a checkout (add `--dry-run` to check first, and set `REMOTE_AUTH_FILE` for a data file other than the default). It writes History too.
 
 ### Deleting an account
 
-The Owner can delete any other account, an Admin can delete a User, and anyone can delete their own account, except the Owner, who has to transfer ownership first. Deleting needs the account's username typed, and the person deleting confirms again with the strongest method their own account has: a passkey or security key, else a password with an authenticator code, else a password. If their account has none of these, they can delete their own account with the typed username alone, and someone else's only within a recent sign-in. What the deleted account has set up never matters. It ends the account's sessions and streams at once, removes its grants, temporary permissions and sign-in methods, and records "Account deleted" in History. `DELETE /api/account` and `DELETE /api/users/:id` take `{ confirm }`, the typed username.
+The Owner can delete any other account, an Admin can delete a User, and anyone can delete their own account, except the Owner, who has to transfer ownership first. Deleting needs the account's username typed, and the person deleting confirms again with the strongest method their own account has: a passkey or security key, else a password with an authenticator code, else a password. If their account has none of these, they can delete their own account with the typed username alone, and someone else's only within a recent sign-in. What the deleted account has set up never matters. It ends the account's sessions and streams at once, removes its grants, temporary permissions and sign-in methods, and records "Account deleted" in History.
 
 ### Roles
 
@@ -98,21 +99,17 @@ Clipboard, files, elevated keys and terminal are separate permissions. Files, el
 
 On a device with **Require session approval** on, a session waits until someone who manages it approves it. The host can restrict access further.
 
-### Checks before and during an action
-
-The page asks the server before it opens the terminal or the file manager, starts a transfer, uses the clipboard, sends elevated keys or raises a stream's access: `GET /api/devices/:id/allowed?action=terminal|files|clipboard|elevated|input` answers `204` or `403` (without `action`, with the whole picture). That only lets the page say so early. The server checks again on every request, ticket and relay message, and every 250 ms and after successful changes it rechecks every open channel. When permissions change, the server closes affected channels, lowers available features or refuses the next action.
-
 ### Access that ends
 
 Any account except the Owner can be given an end time, in the invitation (`hours`, counted from approval) or later in Permissions or on the device page (Access ends: no end, a preset, or Custom, which shows an amount and a unit to the right of the choice). On Users, temporary access shows a small pill beside the role with a live countdown (`8:03:01`, or `2:05:03:01` with days) and the exact end date and time on hover. The person sees a countdown in the header and on their Account page. When the time passes the server deletes the person's grants, ends their sessions and streams, removes the account and records "Access expired and was deleted".
 
 ### Ownership transfer
 
-The Owner picks an approved account with a password, passkey or security key under **Settings > Server > Ownership > Transfer ownership**. Type the new Owner's username and confirm your identity if prompted. The new Owner and former Owner keep their sign-in methods. The former Owner becomes an Admin and keeps their own devices. The new Owner signs in again. An account with an end time cannot become Owner. `POST /api/owner/transfer` takes `{ userId, confirm }`, where `confirm` is the new Owner's username, typed.
+The Owner picks an approved account with a password, passkey or security key under **Settings > Server > Ownership > Transfer ownership**. Type the new Owner's username and confirm your identity if prompted. The new Owner and former Owner keep their sign-in methods. The former Owner becomes an Admin and keeps their own devices. The new Owner signs in again. An account with an end time cannot become Owner.
 
 ### Diagnostics
 
-The Owner runs Remote Server's checks from **Settings > Server > Diagnostics > Run tests** (`/settings/diagnostics`, hidden from everyone else). The tests start when the page opens and are grouped by Server, Network, Data and Security, each passed, a warning, a problem or not checked. **Fix issues** runs the fixes the dashboard may run (renew the HTTPS certificate, back up now) after saying what each one does, and asks the owner to confirm it's them when the last confirmation is old. Other problems say what to do, usually in the Remote Server app on the server computer. **Copy report** copies the checks, server settings and recent problems as plain text, without names, addresses or secrets, to give to whoever is helping. The checks and fixes are listed in [diagnostics and repairs](server.md#diagnostics-and-repairs).
+The Owner runs Remote Server's checks from **Settings > Server > Diagnostics > Run tests** (`/settings/diagnostics`, hidden from everyone else). The tests start when the page opens and are grouped by Server, Network, Data and Security, each passed, a warning, a problem or not checked. **Fix issues** runs the fixes the dashboard may run (renew the HTTPS certificate, back up now) after saying what each one does, and asks the owner to confirm it's them when the last confirmation is old. Other problems say what to do, usually in the Remote Server app on the server computer. **Copy report** copies the checks, server settings and recent problems as plain text, without names, addresses or secrets, to give to whoever is helping. The checks and fixes are listed in [troubleshooting](troubleshooting.md#checks-and-fixes).
 
 ### Sign-in
 
@@ -124,36 +121,8 @@ The Owner and Admins invite people from **Users** with **Invite someone** (`/use
 
 The dialog asks for the devices and the access, which starts at Control. Only devices you manage are offered, and choosing none makes an account with no access yet. **Advanced** holds the role (Owner only), extra permissions and the access duration.
 
-```ts
-backend.inviteUser(req: InviteRequest): Promise<{ url?: string }>
-
-interface InviteRequest {
-  role?: "User" | "Admin";          // Only the Owner can invite an Admin. Default User
-  deviceIds: string[];              // chosen devices, which may be none
-  access: "user" | "view";          // Control or View only
-  permissions?: { clipboard?: boolean; files?: boolean; elevated?: boolean; terminal?: boolean };
-  hours?: number;                   // whole number, 1 to 8760, counted from approval
-  delivery: "copy";
-}
-```
-
 - Copy the invitation link and send it privately. It works once and expires after 10 minutes (`INVITE_MS` in `server/invites.ts`). Pairing codes for devices last 10 minutes.
 - The link carries its token in the URL fragment. The recipient chooses a name and a username, then a way to sign in: passkey, security key or password. They enter the PIN when there is one. An existing account can sign in and take the invitation instead.
 - Someone who has signed up but is not approved sees only a "Waiting for approval" screen with Sign out. The server refuses every call from them except session info and sign-out. An Admin or the Owner chooses **Approve** or **Decline** on Users or in notifications. After approval the person has the access and permissions the invitation chose.
 - Only the Owner changes roles. The server never lets anyone change the Owner, raise their own role or change another Admin.
 - Remote makes a six-character PIN for each invitation and refuses one sent by the dashboard. Permissions are off unless ticked. An Admin invitation sends no per-permission options.
-- `backend.saveUserPermissions(id, edit)` saves role, `access`, `permissions`, `devices` (a list) and `expiresInMinutes` (or `null`) in one call.
-
-### Data schema 4
-
-The first start after the update backs up the older `auth.json` and migrates it to schema 4. Every account gets a permanent random id (the Owner's is `owner.userId`; the server's own `owner.id` stays as the key of the activity journal). Grants, sessions and temporary permissions that named a username now name the id, someone who held a grant without an account gets one, and sessions of people who no longer exist are dropped. The activity journal follows: `streams.userId` and the new `activity.userId` column carry the id, so History keeps pointing at the right person after a rename. Test a migration on a copy of the data folder, never on the live one.
-
-### Migration from email accounts
-
-Older data files identified people by email address. The dashboard runs the username migration before the account ID migration when upgrading from email-based data:
-
-- Each account gets a unique username from the part of the email before the `@`, or from the display name when that is empty or taken, with a number added to avoid clashes. Email addresses are then removed everywhere.
-- The old Owner stays the only Owner. Accounts with expiring access keep their end times. Existing Users keep clipboard unless it was off, and former temporaries keep files off. File transfers stay as they were.
-- Invitations that nobody had claimed are removed, because they were tied to an address. Invite again.
-- An account that could only sign in with an emailed code has no password or passkey now. It cannot sign in. The Owner deletes it and invites the person again.
-- History written under the old Owner stays with the Owner's account id, even after ownership transfers.
