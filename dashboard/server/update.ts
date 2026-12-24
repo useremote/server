@@ -11,8 +11,8 @@
 // Cache successful checks for 30 minutes and failures for 5 minutes. The next request after expiry
 // checks GitHub again. A failed check reports no releases and explains why.
 //
-// The dashboard ships in Remote Server, so its releases are Remote Server's. A release is listed only when it has a signed
-// record (packages/shared/releases.ts). With a trusted key, only releases whose signature, version, channel, installer
+// The dashboard ships in Remote Server, so its releases are Remote Server's. A release is listed only when its notes hold
+// a signed record (packages/shared/releases.ts), so GitHub's list is the only request. With a trusted key, only releases whose signature, version, channel, installer
 // size and checksum all agree
 // are listed. Untrusted releases are excluded. Stable releases verify only against the stable key set and Dev releases only against the pre-release set (config.ts releasePins), so a pre-release key can't make a stable
 // release. Without pre-release keys, Dev releases are never listed.
@@ -34,7 +34,7 @@ import {
   isReleaseAsset,
   manifestMismatch,
   parseManifest,
-  recordUrl,
+  recordIn,
   toRelease,
   type Candidate,
   type GitHubRelease,
@@ -50,7 +50,7 @@ for (const warning of trustWarnings(releasePins())) console.warn(`Warning: ${war
 const FRESH_MS = 30 * 60 * 1000;
 const RETRY_MS = 5 * 60 * 1000;
 const MANUAL_MS = 15 * 1000;
-/** How many of the newest candidates have their manifests read on each check. */
+/** How many of the newest candidates have their signed records checked each time. */
 const READ_LIMIT = 5;
 
 export const NO_KEY =
@@ -78,25 +78,8 @@ async function fetchReleases(): Promise<GitHubRelease[]> {
   return (await res.json()) as GitHubRelease[];
 }
 
-/** A signed record is a manifest of one file and two signatures, far below this. */
-const RECORD_LIMIT = 64 * 1024;
-
-/** The text of the signed record of `tag`, refusing anything larger than a record can be. */
-async function readRecord(tag: string): Promise<string> {
-  const res = await fetch(recordUrl(config.updateRepo, tag), { headers: headers("application/vnd.github.raw+json"), signal: AbortSignal.timeout(10_000) });
-  if (!res.ok || !res.body) throw new Error(`GitHub answered ${res.status} for the signed record of ${tag}.`);
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of res.body) {
-    size += chunk.length;
-    if (size > RECORD_LIMIT) throw new Error(`The signed record of ${tag} is larger than expected.`);
-    chunks.push(Buffer.from(chunk));
-  }
-  return Buffer.concat(chunks).toString("utf8");
-}
-
 /** The candidate as a verified release, or why it isn't one. */
-export async function verifyCandidate(c: Candidate, trust: ReleaseTrust, read = readRecord): Promise<Release | string> {
+export function verifyCandidate(c: Candidate, trust: ReleaseTrust): Release | string {
   if (c.release.html_url !== "https://github.com/" + config.updateRepo + "/releases/tag/" + c.release.tag_name) return "Unexpected release origin.";
   // The key set comes from the channel the version names, and the signed manifest must name a channel of the same set.
   const channel = channelOfVersion(c.version);
@@ -104,11 +87,13 @@ export async function verifyCandidate(c: Candidate, trust: ReleaseTrust, read = 
   const set = keySetFor(channel);
   const keys = trust[set];
   if (!keys.length) return `No ${set} release key is configured, so ${channel} releases aren't accepted.`;
+  const found = recordIn(c.release.body ?? "");
+  if ("error" in found) return found.error;
   let record: Partial<ReleaseRecord> | null;
   try {
-    record = JSON.parse(await read(c.release.tag_name)) as typeof record;
-  } catch (e) {
-    return e instanceof SyntaxError ? `The signed record of ${c.version} isn't valid JSON.` : e instanceof Error ? e.message : String(e);
+    record = JSON.parse(found.record) as typeof record;
+  } catch {
+    return `The signed record of ${c.version} isn't valid JSON.`;
   }
   const { manifest: text, ed25519, mldsa65 } = record ?? {};
   if (typeof text !== "string" || typeof ed25519 !== "string" || (mldsa65 !== undefined && typeof mldsa65 !== "string")) return `The signed record of ${c.version} has an unknown format.`;
@@ -128,8 +113,8 @@ export function selectedChannel(stored = load().updateChannel): Channel {
 
 const channelFrom = (stored: unknown): Channel => (isChannel(stored) ? stored : config.updateChannel ?? defaultChannel(config.buildChannel));
 
-/** Builds a check from GitHub's release list. Exported for tests, which pass their own list and reader. */
-export async function buildCheck(current: string, list: GitHubRelease[], pins: ReleasePins = releasePins(), read = readRecord, channel: Channel = "stable", buildChannel: BuildChannel = "stable"): Promise<ReleaseCheck> {
+/** Builds a check from GitHub's release list. Exported for tests, which pass their own list. */
+export function buildCheck(current: string, list: GitHubRelease[], pins: ReleasePins = releasePins(), channel: Channel = "stable", buildChannel: BuildChannel = "stable"): ReleaseCheck {
   const base = { current, channel, buildChannel, checkedAt: Date.now() };
   if (buildChannel === "development") return { ...base, releases: [], blocked: DEVELOPMENT_BUILD };
   const trust = releaseTrust(pins);
@@ -138,7 +123,12 @@ export async function buildCheck(current: string, list: GitHubRelease[], pins: R
   const candidates = installableCandidates(current, list, channel).filter((c) => trust[keySetFor(channelOfVersion(c.version)!)].length).slice(0, READ_LIMIT);
   const releases: Release[] = [];
   for (const c of candidates) {
-    const result = await verifyCandidate(c, trust, read).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
+    let result: Release | string;
+    try {
+      result = verifyCandidate(c, trust);
+    } catch (e) {
+      result = e instanceof Error ? e.message : String(e);
+    }
     if (typeof result === "string") console.warn(`Skipped release ${c.version}: ${result}`);
     else releases.push(result);
   }
@@ -150,7 +140,7 @@ export async function runCheck(channel: Channel, list: () => Promise<GitHubRelea
   let entry: { at: number; ttl: number; check: ReleaseCheck };
   try {
     const releases = buildChannel === "development" ? [] : await list();
-    const check = await buildCheck(config.version, releases, undefined, undefined, channel, buildChannel);
+    const check = buildCheck(config.version, releases, undefined, channel, buildChannel);
     entry = { at: Date.now(), ttl: FRESH_MS, check };
   } catch (e) {
     const error = e instanceof Error && e.name !== "TimeoutError" && !(e instanceof TypeError) ? e.message : "Couldn't reach GitHub to check for updates.";

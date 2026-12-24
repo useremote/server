@@ -16,6 +16,7 @@
 
 mod look;
 mod monitor;
+mod path;
 mod quit;
 mod shell;
 mod update;
@@ -463,6 +464,12 @@ fn main() {
         && flag == update::WATCH
     {
         return update::watch(installer, app);
+    }
+    // The installer and the uninstaller (installer-hooks.nsh): no window either.
+    if let [flag] = args.as_slice()
+        && (flag == path::ADD || flag == path::REMOVE)
+    {
+        std::process::exit(if path::change(flag == path::ADD).is_ok() { 0 } else { 1 });
     }
     let minimized = args.iter().any(|a| a == "--minimized");
     let autostart = args.iter().any(|a| a == "--autostart");

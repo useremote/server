@@ -1,8 +1,8 @@
 // Writes the release manifest of Remote Server and, when both signing keys are given, its signed record.
 //   node .github/release-manifest.mjs <dir>
 // <dir> holds the installer. manifest.json gives its size and SHA-256. record.json holds that manifest's exact text
-// with both signatures, and is what the app's update check reads: release.yml commits it to the `updates` branch as
-// <tag>.json, so a release itself carries nothing but the installer.
+// with both signatures, and is what the update checks read: release.yml puts it in the release's notes as one line, an
+// HTML comment that GitHub doesn't show, so a release carries no file but the installer.
 //
 // The build stops when the files that name the version disagree about it (VERSION_FILES).
 //
@@ -16,13 +16,13 @@
 // REMOTE_RELEASE_PUBLIC_KEY and REMOTE_RELEASE_MLDSA65_PUBLIC_KEY; Dev releases with the pre-release
 // set (environment `release-prerelease`) and checked against REMOTE_PRERELEASE_PUBLIC_KEY and
 // REMOTE_PRERELEASE_MLDSA65_PUBLIC_KEY. Both environments name their secrets REMOTE_RELEASE_SIGNING_KEY and
-// REMOTE_RELEASE_MLDSA65_SIGNING_KEY. Run --generate-keys [stable|prerelease] only offline. See docs/security.md#release-signing.
+// REMOTE_RELEASE_MLDSA65_SIGNING_KEY. Run --generate-keys [stable|prerelease] only offline. See docs/releases.md#signing-keys.
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BRIDGE_PROTOCOL, PRODUCT, SIGNATURE_CONTEXT, channelForBranch, channelMismatch, installerName, stampVersion } from "../packages/shared/releases.ts";
+import { BRIDGE_PROTOCOL, INSTALLER, PRODUCT, SIGNATURE_CONTEXT, channelForBranch, channelMismatch, stampVersion } from "../packages/shared/releases.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 export const MANIFEST_FILE = "manifest.json";
@@ -47,7 +47,7 @@ export function releaseVersion(repo = root) {
 }
 
 export function buildManifest({ dir, version, commit, engineCommit, channel = "stable" }) {
-  const name = installerName(version);
+  const name = INSTALLER;
   const path = join(dir, name);
   if (!existsSync(path)) throw new Error(`${name} is missing from ${dir}.`);
   const data = readFileSync(path);
