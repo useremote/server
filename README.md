@@ -62,6 +62,12 @@ All commands are in [docs/commands.md](docs/commands.md).
 - [Security](docs/security.md): what it protects and what it doesn't
 - [Development](docs/development.md): build, test and release
 
+## Credits
+
+Remote's interface follows [Kumo](https://kumo-ui.com), the open source design system by [Cloudflare](https://www.cloudflare.com). The dashboard uses its components, and the Windows app uses our Rust version of them, in `kumo/`. Cloudflare's own dashboard also shaped how Remote is laid out and how it behaves. Thank you to everyone who works on it.
+
+Cloudflare doesn't make or endorse Remote.
+
 ## License
 
 Remote Server is [MIT](LICENSE) licensed. It includes parts of Remote Engine, a fork of [Moonlight Web](https://github.com/linckosz/moonlight-web) by Bruno Martin, under GPL-3.0. See [licensing](docs/engine.md#licensing).

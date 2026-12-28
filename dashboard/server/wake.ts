@@ -198,12 +198,12 @@ function directAdapter(target: PairedDevice): WakeAdapter | undefined {
 function blocked(d: AuthData, target: PairedDevice, plans: Plan[], person: string): string | undefined {
   if (connectedHost(target)) return `${target.name} is already online.`;
   if (!target.wake?.adapters.length)
-    return `Remote doesn’t know how to reach ${target.name} while it’s off. Turn it on once with an up-to-date Remote Connect and Share system details on.`;
+    return `Turn ${target.name} on once with Share system details on in Remote Connect. Then it can be woken from here.`;
   if (plans.length || directAdapter(target)) return;
   const relays = d.devices.filter(x => x.id !== target.id && connectedHost(x)?.wake.relay && manages(d, person, x.id));
   return relays.length
-    ? `No computer that can wake others is on ${target.name}’s network. ${relays.map(r => r.name).join(", ")} can wake computers, but on a different network.`
-    : `No computer on ${target.name}’s network can wake it. Turn on “Wake other computers on this network” in Remote Connect on a computer there that stays on.`;
+    ? `${relays.map(r => r.name).join(", ")} can wake computers, but not on ${target.name}'s network.`
+    : `Another computer on ${target.name}'s network has to wake it. Turn on Wake other computers on this network in Remote Connect there.`;
 }
 
 const pick = (info: WakeInfo | undefined) => info && {

@@ -218,6 +218,7 @@ async function owner() {
   const reportsList = page.getByLabel("Contents of Documents\\Reports");
   await reportsList.getByText("This folder is empty").waitFor();
   await reportsList.getByRole("button", { name: "Upload files" }).waitFor();
+  assert.equal(await page.getByRole("button", { name: /^Upload/ }).count(), 1, "one upload action in an empty folder");
   assert.equal(await page.getByRole("textbox", { name: "Filter this folder" }).isDisabled(), true, "nothing to filter in an empty folder");
   await page.getByRole("navigation", { name: "Folder path" }).getByRole("button", { name: "Documents", exact: true }).click();
   await documentsList.getByText("plan-final.txt").waitFor();
@@ -410,7 +411,7 @@ async function writeOnly() {
   const page = await pageFor(1280, ownerToken);
   await page.goto(`${origin}/devices/${id}/files`);
   await page.getByRole("button", { name: "Documents", exact: true }).click();
-  await page.getByText("Browsing is turned off on this computer.").waitFor();
+  await page.getByText(/^Browsing is turned off on /).waitFor();
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Upload", exact: true }).click();
   const data = Buffer.from("write-only upload");

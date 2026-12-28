@@ -297,7 +297,7 @@ try {
 
   // Everyone who can't use it hears what is missing, instead of a dead end.
   for (const [needs, expected] of [["setting", /turn on "Use the lock screen remotely"/], ["helper", /"Answer Windows permission prompts remotely" and then "Use the lock/],
-    ["update", /update Remote Connect on that computer/], ["access", /connect again with it to unlock it/], ["control", /Only the person in control/]]) {
+    ["update", /update Remote Connect there/], ["access", /Connect again as Administrative/], ["control", /Only the person in control/]]) {
     await receive({ secureDesktop: "locked", permissionPrompts: true, lockNeeds: needs });
     await page.getByText(expected).waitFor();
     assert.equal(await lock.count(), 0);

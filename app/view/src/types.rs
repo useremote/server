@@ -108,19 +108,6 @@ pub struct Link {
     pub sure: bool,
     /// It leads here now. Otherwise it did before.
     pub detected: bool,
-    /// The plain http address it opens at, when it has no https one yet.
-    pub insecure: Option<String>,
-    /// What is wrong, where that is known without asking, in words and with what to do.
-    pub problem: Option<String>,
-    pub detail: String,
-    pub help: Help,
-}
-
-impl Link {
-    /// The address as it opens in a browser.
-    pub fn shown(&self) -> String {
-        self.insecure.clone().unwrap_or_else(|| self.origin.clone())
-    }
 }
 
 /// One thing to do. `copy` is something to paste, `open` a page to open.
@@ -132,11 +119,10 @@ pub struct Step {
     pub open: Option<String>,
 }
 
-/// What to do, step by step. `name` is only there for a choice between ways.
+/// What to do, step by step.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Help {
-    pub name: String,
     pub title: String,
     pub steps: Vec<Step>,
 }

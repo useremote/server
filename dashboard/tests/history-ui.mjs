@@ -122,7 +122,7 @@ try {
   await shot("history-activity-dark");
   // Clear activity: confirmed in a dialog, removes only activity, and the clearing shows up under Security.
   await page.getByRole("button", { name: "Clear activity" }).click();
-  await page.getByRole("dialog").getByText("Security events and past connections are kept", { exact: false }).waitFor();
+  await page.getByRole("dialog").getByText("Past connections and security events stay. This action goes in the security log.", { exact: false }).waitFor();
   await page.getByRole("dialog").getByRole("button", { name: "Clear activity" }).click();
   await page.getByText("No activity yet").waitFor();
   await page.getByRole("tab", { name: "Security" }).click();

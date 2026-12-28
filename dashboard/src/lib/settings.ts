@@ -1,7 +1,7 @@
 // What draws the settings controls. Keys and defaults come from types.ts.
 
 import type { SettingValue } from "./types.js";
-import { automatic, OVERRIDE_KEYS, overrideNote, type LiveStream } from "./stream-policy.ts";
+import { automatic } from "./stream-policy.ts";
 
 type Option = [value: SettingValue, label: string];
 
@@ -74,12 +74,7 @@ export const ENHANCEMENTS: Option[] = [["auto", "Automatic"], ["gl-mwsr", "MWSR"
 const adaptTip = "Lowers and raises bitrate, size and frame rate as the connection allows, in the order the preset sets. Hosts that can't change a running stream reconnect briefly on each change.";
 /** Streaming is automatic. The preset says what to keep when something has to give (stream-policy.ts). */
 export const PRESET_OPTIONS: Option[] = [["performance", "Performance"], ["balanced", "Balanced"], ["quality", "Quality"]];
-export const PRESET_HELP: Record<string, string> = {
-  performance: "Keeps frame rate high and delay low. Lowers sharpness first.",
-  balanced: "Keeps a sharp picture and smooth motion in balance.",
-  quality: "Keeps the picture sharp. Lowers frame rate first.",
-};
-const presetTip = "Automatic settings follow this. Performance stays at 1080p or less and never drops below 60 fps. Quality keeps at least 1080p and gives up frame rate first.";
+export const presetTip = "Automatic settings follow this. Performance stays at 1080p or less and never drops below 60 fps. Quality keeps at least 1080p and gives up frame rate first.";
 const latencyTip = "Lowest lowers bitrate at the first sign of added delay, whatever the preset.";
 /** The settings Automatic picks, each of which the person may set by hand (stream-policy.ts AUTOMATIC). */
 export const QUALITY = "Quality";
@@ -109,7 +104,7 @@ export function allows(field: Field, value: unknown) {
 const hiddenTabTip = "A background tab first gets a lighter stream, then a paused one, then lets the device go. Each step must come after the one before.";
 
 export const globalFields: Field[] = [
-  { section: "General", key: "instance_name", label: "Server name", control: "text", maxLength: 32, placeholder: "This computer's name" },
+  { section: "General", key: "instance_name", label: "Server name", control: "text", maxLength: 32, placeholder: "Computer name" },
   { section: "General", key: "native_host_enabled", label: "Allow desktop streaming", help: "Turning this off ends active streams.", control: "switch" },
   { section: "General", key: "check_updates", label: "Check for updates", control: "switch" },
   { section: "General", key: "reverify_minutes", label: "Ask for passkey again after", help: "Sensitive actions skip the prompt for this long after you confirm.", control: "select",
@@ -210,11 +205,6 @@ export function changeSetting<T extends Record<string, SettingValue>>(current: T
   const next: Record<string, SettingValue> = { ...current, [key]: value };
   if (key === "stream_preset" && "stream_bitrate_preset" in next) next.stream_bitrate_preset = value;
   return next as T;
-}
-
-/** The line beside each setting Automatic picks: what it picked, or Manual. */
-export function overrideNotes(values: Record<string, unknown>, live?: LiveStream): Record<string, string> {
-  return Object.fromEntries(OVERRIDE_KEYS.map(k => [k, overrideNote(k, values, live)]));
 }
 
 /** "Reset to automatic" for a section of stream settings: every override back to Automatic, the preset kept. */

@@ -9,15 +9,10 @@ import { actions, useStore } from "../lib/store";
 import type { GrantPermissions, User, UserPermissionEdit } from "../lib/types";
 import { AccessEnd, type EndChoice } from "./access-end";
 import { DialogClose } from "./common";
+import { tipLabel } from "./tip";
 
 type Switches = Required<GrantPermissions>;
 const labels: Record<keyof Switches, string> = { clipboard: "Clipboard sync", files: "File transfers", elevated: "Elevated keys", terminal: "Terminal" };
-const help: Record<keyof Switches, string | undefined> = {
-  clipboard: undefined,
-  files: "Needs Control.",
-  elevated: "Ctrl+Alt+Del and other keys that need extra rights. Needs Control.",
-  terminal: "Needs Control.",
-};
 const keys = Object.keys(labels) as (keyof Switches)[];
 const none: Switches = { clipboard: false, files: false, elevated: false, terminal: false };
 const roles = { User: "User", Admin: "Admin" } as const;
@@ -95,16 +90,15 @@ export function UserPermissions({ user, open, onOpenChange }: { user: User; open
   return (
     <>
       <Dialog.Root open={open} onOpenChange={show}>
-        <Dialog size="base" className="grid max-h-[90svh] gap-5 overflow-y-auto p-6">
+        <Dialog size="base" className="grid max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto p-5 sm:p-8">
           <div className="grid gap-1">
             <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Permissions for {user.name}</Dialog.Title>
             {user.username && <Dialog.Description className="text-base text-kumo-subtle">{user.username}</Dialog.Description>}
           </div>
 
           {owner && user.canChangeRole && (
-            <Select label="Role" className="w-full" value={role} items={roles} disabled={saving}
-              onValueChange={value => (value === "Admin" || value === "User") && setRole(value)}
-              description={role === "Admin" ? "An Admin can manage the devices shared with them, including who else can use them." : undefined} />
+            <Select label={tipLabel("Role", "Admins can give others access to devices shared with them.")} className="w-full" value={role} items={roles} disabled={saving}
+              onValueChange={value => (value === "Admin" || value === "User") && setRole(value)} />
           )}
 
           <fieldset className="grid gap-2 border-0 p-0">
@@ -119,14 +113,11 @@ export function UserPermissions({ user, open, onOpenChange }: { user: User; open
           {chosen.length > 0 && <>
             <Select label="Access on these devices" className="w-full" value={access} items={userAccessLabel} disabled={saving}
               onValueChange={value => (value === "user" || value === "view") && setAccess(value)} />
-            <fieldset className="grid gap-3 border-0 p-0">
+            <fieldset className="grid gap-2 border-0 p-0">
               <legend className="mb-1 text-base font-medium">Also allow</legend>
               {keys.filter(visible).map(key => (
-                <div key={key} className="grid gap-0.5">
-                  <Checkbox label={labels[key]} checked={shown(key)} data-testid={"permission-" + key} disabled={saving}
-                    onCheckedChange={checked => setPermissions(next => ({ ...next, [key]: checked === true }))} />
-                  {help[key] && <span className="pl-6 text-sm text-kumo-subtle">{help[key]}</span>}
-                </div>
+                <Checkbox key={key} label={labels[key]} checked={shown(key)} data-testid={"permission-" + key} disabled={saving}
+                  onCheckedChange={checked => setPermissions(next => ({ ...next, [key]: checked === true }))} />
               ))}
             </fieldset>
           </>}

@@ -74,10 +74,12 @@ try {
   await page.keyboard.press("Escape");
   await page.goto(origin + "/settings/server");
   const advanced = button("Advanced");
+  assert.equal(await button("Transfer ownership").isVisible(), false);
   await advanced.focus();
   await page.keyboard.press("Enter");
   // Transfer ownership lives in the server settings, for the Owner only.
-  await page.getByRole("heading", { name: "Ownership", exact: true }).waitFor();
+  await button("Transfer ownership").waitFor();
+  assert.equal(await advanced.getAttribute("aria-expanded"), "true");
   await button("Transfer ownership").click();
   const transfer = page.getByRole("dialog", { name: "Transfer ownership" });
   await transfer.waitFor();
@@ -134,7 +136,10 @@ try {
   await page.goto(origin + "/settings/account");
   await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
   assert.equal(await button("Delete account").isDisabled(), true, "the Owner transfers ownership first");
-  await page.getByText("Transfer ownership to someone else", { exact: false }).first().waitFor();
+  await button("Delete account").focus();
+  await page.getByText("Transfer ownership first, in the Server tab under Advanced.", { exact: true }).waitFor();
+  await button("Delete account").click({ force: true });
+  assert.equal(await page.getByRole("dialog").count(), 0, "nothing opens for the Owner");
   await button("Change username").click();
   const own = page.getByRole("dialog", { name: "Change your username" });
   await own.getByLabel("New username").fill("mattmir");

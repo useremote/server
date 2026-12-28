@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Empty } from "@cloudflare/kumo/components/empty";
 import { Switch } from "@cloudflare/kumo/components/switch";
-import { Badge } from "@cloudflare/kumo/components/badge";
 import { Meter } from "@cloudflare/kumo/components/meter";
 import { Tabs } from "@cloudflare/kumo/components/tabs";
 import { Text } from "@cloudflare/kumo/components/text";
@@ -15,7 +14,7 @@ import { deviceFields, type Field } from "../lib/settings";
 import { navigate } from "../lib/router";
 import { actions, openDialog, toasts, useStore } from "../lib/store";
 import { deviceIcon } from "../lib/icons";
-import { AdvancedSection, Card, DashboardRefreshButton, LocalTimestamp, Meta, PinToggle, Row, SaveBar, SettingRow, SettingsSection, StatusBadge } from "../components/common";
+import { AdvancedSection, Card, DashboardRefreshButton, LocalTimestamp, Meta, PinToggle, Row, SaveBar, SettingRow, SettingsSection, StatusBadge, deviceStatus } from "../components/common";
 import { DeviceMenu } from "../components/dialogs";
 import { ScopeSettings } from "../components/scope-settings";
 import { AppShell } from "../components/shell";
@@ -25,8 +24,9 @@ import { PeopleWithAccess } from "../components/people-access";
 import { DevicePolicySettings, policyFrom, policyValues, type PolicyKey, type PolicyValues } from "../components/device-policy";
 import { DeviceExpiry } from "../components/device-expiry";
 import { PermissionPromptCode } from "../components/permission-prompts";
-import { connectUnavailable } from "./connect";
 import { FileManager } from "./files";
+import { connectUnavailable } from "./connect";
+import { InfoTip } from "../components/tip";
 
 type DeviceTab = "overview" | "files" | "terminal" | "settings";
 
@@ -56,6 +56,7 @@ export function DeviceHeader({ device, tab }: { device: Device; tab: DeviceTab }
   const files = !!device.manages || device.fileTransfer === true;
   const terminal = useTerminalTab(device.id, device.terminal === true);
   const Icon = deviceIcon(device.type);
+  const unavailable = connectUnavailable(device);
   // A tab appears only when it is allowed, except the one you are on.
   const tabs = [
     { value: "overview", label: "Overview" },
@@ -67,35 +68,41 @@ export function DeviceHeader({ device, tab }: { device: Device; tab: DeviceTab }
   const paths: Record<string, string> = { overview: "", files: "/files", terminal: "/terminal", settings: "/settings" };
   return (
     <>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="grid min-w-0 gap-1.5">
-          <div className="flex min-w-0 items-center gap-2">
+      {/* On a phone the state goes under the name and Connect under the tabs, so the tabs stay put from one tab to the next. */}
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+        <div className="flex min-h-9 min-w-0 items-center gap-x-2 max-sm:flex-wrap">
+          <span className="flex min-w-0 items-center gap-2 max-sm:basis-full">
             <Icon size={24} className="shrink-0 text-kumo-default" aria-hidden />
             <Text as="h1" variant="heading" size="lg" truncate DANGEROUS_className="text-2xl leading-8">
               {device.name}
             </Text>
-            <StatusBadge status={device.status} />
-          </div>
-          <Meta>
-            {device.os}
-            {device.address}
-            {device.host}
-          </Meta>
+          </span>
+          <span className="flex shrink-0 items-center gap-2">
+            <StatusBadge device={device} />
+            {unavailable && <InfoTip about={`About ${deviceStatus(device)}`} tip={unavailable} />}
+          </span>
         </div>
-        <div className="flex items-center gap-2">
-          {tab === "overview" && <DashboardRefreshButton />}
+        <div className="ml-2 flex items-center gap-2">
+          {tab === "overview" && <span className="flex max-sm:hidden"><DashboardRefreshButton /></span>}
           <PinToggle size="base" pinned={device.pinned} name={device.name} onToggle={() => actions.togglePin(device.id)} />
           <DeviceMenu device={device} trigger="secondary" />
-          {(tab === "overview" || tab === "files") && <DeviceAction device={device} wide />}
         </div>
+        {tab === "overview" && <div className="flex empty:hidden sm:ml-2 max-sm:order-last max-sm:col-span-full max-sm:mt-4.5 max-sm:*:flex-1">
+          <DeviceAction device={device} />
+        </div>}
+        <Meta className="col-span-full">
+          {device.os}
+          {device.address}
+          {device.host}
+        </Meta>
+        {tabs.length > 1 && <div className="col-span-full mt-4.5 min-w-0"><Tabs
+          variant="underline"
+          value={tab}
+          onValueChange={(v) => navigate(`/devices/${device.id}${paths[v] ?? ""}`)}
+          tabs={tabs}
+          listClassName="w-full border-b border-kumo-line"
+        /></div>}
       </div>
-      {tabs.length > 1 && <Tabs
-        variant="underline"
-        value={tab}
-        onValueChange={(v) => navigate(`/devices/${device.id}${paths[v] ?? ""}`)}
-        tabs={tabs}
-        listClassName="w-full border-b border-kumo-line"
-      />}
     </>
   );
 }
@@ -148,7 +155,6 @@ export function DeviceOverviewPage({ id }: { id: string }) {
   const terminals = useTerminals(!!device?.terminal);
   if (!device) return <NotFound />;
   const offline = device.status === "offline";
-  const availability = connectUnavailable(device);
   const health = offline ? undefined : device.health;
   const cpu = percentage(health?.cpu);
   const memory = percentage(health?.memory);
@@ -156,38 +162,24 @@ export function DeviceOverviewPage({ id }: { id: string }) {
   const hasMeters = cpu !== undefined || memory !== undefined;
   const hasLastSeen = Number.isFinite(Date.parse(device.lastUsed));
   const displays = device.displays ?? [];
+  const hasDetails = hasMeters || device.details.length > 0 || !!running || displays.length > 0 || (offline && hasLastSeen);
   return (
     <AppShell crumbs={[{ label: "Devices", href: "/devices" }, { label: device.name }]}>
       <DeviceHeader device={device} tab="overview" />
-      {offline ? (
-        <p className="text-base text-kumo-subtle">
-          Offline{hasLastSeen && <>, last seen <LocalTimestamp timestamp={device.lastUsed} inline /></>}. Open Remote Connect on it and check its connection.
-        </p>
-      ) : availability && <p className="text-base text-kumo-subtle">{availability}</p>}
       <PermissionPromptCode device={device} />
       <DeviceActivity device={device} terminals={terminals} />
       {device.manages && <PeopleWithAccess device={device} />}
-      {device.manages && (
-        <Card>
-          <SettingRow label="Online and offline alerts" help={device.owns ? "Also show a message on the page when it goes offline or comes back. Your notifications always list it." : "Show a message on the page when it goes offline or comes back."}>
-            <Switch aria-label="Online and offline alerts" checked={!!device.organization?.notify}
-              onCheckedChange={notify => void actions.editDevice(device.id, device.name, device.type, { group: "", notes: "", ...device.organization, notify })} />
-          </SettingRow>
-        </Card>
-      )}
-      <section className="grid min-w-0 content-start gap-2.5">
+      {hasDetails && <section className="grid min-w-0 content-start gap-2.5">
         <Text as="h2" variant="heading">Details</Text>
         <Card>
-          {hasMeters ? (
+          {hasMeters && (
             <div className="grid gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-2">
               {cpu !== undefined && <HealthMeter label="Processor in use" value={cpu} />}
               {memory !== undefined && <HealthMeter label="Memory in use" value={memory} />}
             </div>
-          ) : (
-            <Detail label="Processor and memory"><span className="text-kumo-subtle">{offline ? "Offline" : "Not reported"}</span></Detail>
           )}
+          {offline && hasLastSeen && <Detail label="Last seen"><LocalTimestamp timestamp={device.lastUsed} /></Detail>}
           {device.details.map(([key, value]) => <Detail key={key} label={key}>{value}</Detail>)}
-          {health && <Detail label="Sharing"><Badge variant={health.enabled ? "success" : "neutral"}>{health.enabled ? "On" : "Off"}</Badge></Detail>}
           {running && <Detail label="Running for">{running}</Detail>}
           {displays.length > 0 && (
             <Detail label="Displays">
@@ -202,7 +194,7 @@ export function DeviceOverviewPage({ id }: { id: string }) {
             </Detail>
           )}
         </Card>
-      </section>
+      </section>}
       {device.activity.length > 0 && (
         <section className="grid min-w-0 content-start gap-2.5">
           <Text as="h2" variant="heading">Recent activity</Text>
@@ -246,6 +238,8 @@ export function DeviceSettingsPage({ id }: { id: string }) {
   const viewer = useStore(s => s.sessionSettings[id] ?? s.sessionDefaults);
   const [draft, setDraft] = useState<DeviceSettings | undefined>(device && normalizeSettings(defaultDeviceSettings, device.settings));
   const [policy, setPolicy] = useState<PolicyValues | undefined>(device && policyValues(device));
+  const savedNotify = !!device?.organization?.notify;
+  const [notify, setNotify] = useState(savedNotify);
   const [saving, setSaving] = useState(false);
   const [decoders, setDecoders] = useState<DecoderReport>();
   useEffect(() => {
@@ -257,6 +251,7 @@ export function DeviceSettingsPage({ id }: { id: string }) {
   useEffect(() => {
     setDraft(device && normalizeSettings(defaultDeviceSettings, device.settings));
   }, [device?.id, device?.settings]);
+  useEffect(() => setNotify(savedNotify), [device?.id, savedNotify]);
   useEffect(() => setPolicy(device && policyValues(device)), [device?.id, device?.policy]);
   if (!device || !draft || !policy) return <NotFound />;
   if (!device.manages) return <DeviceOverviewPage id={id} />;
@@ -282,6 +277,8 @@ export function DeviceSettingsPage({ id }: { id: string }) {
     let ok = true;
     if (deviceChanged) ok = (await actions.saveDeviceSettings(device.id, draft, device.name, true)) && ok;
     if (policyChanged) ok = (await actions.saveDevicePolicy(device.id, policyFrom(policy), true)) && ok;
+    if (notify !== savedNotify)
+      ok = (await actions.editDevice(device.id, device.name, device.type, { group: "", notes: "", ...device.organization, notify }, true)) && ok;
     setSaving(false);
     if (ok) toasts.add({ title: "Settings saved", timeout: 5000 });
   }
@@ -295,11 +292,14 @@ export function DeviceSettingsPage({ id }: { id: string }) {
             <Button onClick={() => openDialog("edit-device", { deviceId: device.id })}>Edit</Button>
           </SettingRow>
           <DeviceExpiry device={device} />
-          <SettingRow label="Require session approval" help="Each session waits until someone who manages this device approves it.">
+          <SettingRow label="Require session approval" tip="A device manager must approve each connection.">
             <Switch aria-label="Require session approval" checked={policy.requireApproval} onCheckedChange={on => setPolicy(p => p && { ...p, requireApproval: on })} />
           </SettingRow>
           <SettingRow label="Mute the device while connected">
             <Switch aria-label="Mute the device while connected" checked={draft.mute_host_audio} onCheckedChange={on => setDraft(d => d && { ...d, mute_host_audio: on })} />
+          </SettingRow>
+          <SettingRow label="Online and offline alerts" tip={device.owns ? "Show a pop-up when this device goes offline or comes back. The bell always lists these changes." : "Show a pop-up when this device goes offline or comes back."}>
+            <Switch aria-label="Online and offline alerts" checked={notify} onCheckedChange={setNotify} />
           </SettingRow>
         </SettingsSection>
         <AdvancedSection>
@@ -307,14 +307,12 @@ export function DeviceSettingsPage({ id }: { id: string }) {
             onChange={(k, v) => setDraft(d => d && { ...d, [k]: v })} defaults={defaultDeviceSettings} onResetMany={entries => setDraft(d => d && { ...d, ...entries })} />
           <DevicePolicySettings values={policy} onChange={(key, on) => setPolicy(p => p && { ...p, [key]: on })} />
         </AdvancedSection>
-        <SettingsSection title="Remove device">
-          <SettingRow label="Remove from this server" help="Any active session ends. It has to be paired again to come back.">
-            <Button variant="secondary-destructive" onClick={() => openDialog("remove", { deviceId: device.id })}>Remove device</Button>
-          </SettingRow>
-        </SettingsSection>
-        <SaveBar dirty={deviceChanged || policyChanged} saving={saving}
+        <div className="flex justify-end border-t border-kumo-line pt-4">
+          <Button variant="secondary-destructive" onClick={() => openDialog("remove", { deviceId: device.id })}>Remove device</Button>
+        </div>
+        <SaveBar dirty={deviceChanged || policyChanged || notify !== savedNotify} saving={saving}
           onSave={() => void save()}
-          onDiscard={() => { setDraft(saved); setPolicy(savedPolicy); }} />
+          onDiscard={() => { setDraft(saved); setPolicy(savedPolicy); setNotify(savedNotify); }} />
       </div>
     </AppShell>
   );

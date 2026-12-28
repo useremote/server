@@ -8,7 +8,7 @@ The settings in the dashboard, devices, streaming, people and invitations. How t
 
 - **Preferences** holds the theme (System, Light or Dark) and your streaming defaults for every device. Times follow the browser's locale.
 - **Account** holds your profile, sign-in methods, signed-in browsers and account deletion.
-- **Server** is for the Owner and Admins: the server name and, under **Advanced**, the idle timeout and stream limits. The Owner also sets **Admins can add devices**, runs diagnostics and transfers ownership.
+- **Server** is for the Owner and Admins: the server name, the installed version and, under **Advanced**, the idle timeout and stream limits. The Owner also sets **Admins can add devices**, runs diagnostics and transfers ownership.
 - A device's **Settings** tab is for people who manage it: name and icon, automatic removal, session approval, muting, removal and, under **Advanced**, video, sound and privacy settings.
 - What a computer allows is set in Remote Connect on that computer. See [its configuration page](https://github.com/useremote/connect/blob/main/docs/configuration.md).
 
@@ -22,13 +22,13 @@ New devices stay paired until removed. To set a time limit later, use **Remove a
 
 Whoever pairs a device owns it. A role alone never gives access: you reach a device because you paired it or someone who manages it shared it. A device is managed by its owner and by Admins who have access to it. The device page lists **People with access**, where they can be shared with, changed and removed. Only the owner can transfer a device, to the server Owner or an Admin. The server Owner also sees other people's devices and may remove them or end their sessions, but not connect.
 
-The **Devices** list shows who is connected and offers **End** where you are allowed to. An offline device shows when it was last seen, with **Wake** when waking can work.
+The **Devices** list shows who is connected and offers **End** where you are allowed to. A device that is **Not reachable** shows when it was last seen, with **Wake** when waking can work.
 
 ## Notifications
 
 The bell at the top lists requests that need an answer, devices that went offline or came back, and security messages. Each says when it happened. Remove one with its **x**, or all of them with **Clear all**. Someone waiting for your approval stays listed until the request is answered or ends.
 
-A device's owner hears that it is offline after it has been away for two minutes, so a restart or a short network problem says nothing. **Online and offline alerts** on the device page also shows a message on the page when it happens. Items are kept for 30 days, at most 50 for each person.
+A device's owner hears that it is offline after it has been away for two minutes, so a restart or a short network problem says nothing. **Online and offline alerts**, in the device's **Settings** under **General**, also shows a message on the page when it happens. Items are kept for 30 days, at most 50 for each person.
 
 ## Streaming
 
@@ -54,7 +54,7 @@ Streaming is automatic. **Optimize for**, in Settings or the stream toolbar, pic
 
 Automatic bitrate follows the picture size: Performance streams a third less, Quality a third more. The server's stream limits cap every value.
 
-- **Resolution**, **Frame rate**, **Bitrate** and **Latency** can each be set by hand. Each shows **Automatic** with what the stream uses, or **Manual** with a reset. **Reset to automatic** returns all four and keeps the preset. A manual bitrate is a ceiling that adaptation can still lower. **Latency: Lowest** reacts to 60 ms of added delay with any preset.
+- **Resolution**, **Frame rate**, **Bitrate** and **Latency** can each be set by hand. Each shows what the stream uses. One set by hand has a button that returns it to Automatic. **Reset to automatic** returns all four and keeps the preset. A manual bitrate is a ceiling that adaptation can still lower. **Latency: Lowest** reacts to 60 ms of added delay with any preset.
 - Settings in the stream toolbar apply by themselves. **Watch only** switches the running session to View only and back.
 - Adaptation lowers and raises bitrate, frame rate and size as conditions change. Recent Windows hosts tune the running stream, so steps come within seconds. Older hosts briefly reconnect for each step. A step back up waits for a quiet spell that grows after each failed attempt. The path's own round trip is the lowest of the last two minutes, so moving to a slower network stops reading as congestion.
 - Codec, HDR, Full colour detail (4:4:4) and encoder settings are in the device's settings under **Advanced**.

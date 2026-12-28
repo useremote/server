@@ -1,6 +1,6 @@
 // Wake in the device menu, and the dialog that sends a Wake-on-LAN packet (server/wake.ts).
 // The dialog says who sent the packet and never that the computer woke: it shows as online once it has.
-import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
@@ -29,7 +29,7 @@ const MEDIA: Record<Adapter["media"], string> = { wired: "Wired", wifi: "Wi-Fi",
 const MAGIC: Record<Adapter["magic"], string> = {
   enabled: "Wake on Magic Packet on",
   disabled: "Wake on Magic Packet off",
-  unsupported: "Can’t wake the device",
+  unsupported: "Can't wake the device",
   unknown: "Wake setting unknown",
 };
 
@@ -51,21 +51,10 @@ export function openWake(device: Device) {
 
 /** The Wake item of the device menu. Offered for offline computers; the dialog explains whether it can work. */
 export function DeviceWakeItem({ device }: { device: Device }) {
-  const id = useId();
-  if (device.status !== "offline") {
-    const reason = `${device.name} is already on.`;
-    return (
-      <DropdownMenu.Item icon={<SunHorizonIcon />} disabled aria-label="Wake" aria-describedby={id} className="data-disabled:!opacity-100">
-        <span className="grid gap-0.5 whitespace-normal text-kumo-subtle">
-          <span>Wake</span>
-          <span id={id}>{reason}</span>
-        </span>
-      </DropdownMenu.Item>
-    );
-  }
+  if (device.status !== "offline") return <DropdownMenu.Item icon={<SunHorizonIcon />} disabled>Wake</DropdownMenu.Item>;
   return (
     <DropdownMenu.Item icon={<SunHorizonIcon />} onClick={() => openWake(device)}>
-      Wake…
+      Wake
     </DropdownMenu.Item>
   );
 }
@@ -115,26 +104,18 @@ export function DeviceWakeDialog() {
 
   return (
     <Dialog.Root open={t.open} onOpenChange={o => !o && !busy && close()}>
-      <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-6 p-8">
+      <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-6 p-5 sm:p-8">
         <div className="grid gap-1.5">
           <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Wake {t.name}</Dialog.Title>
-          <Dialog.Description className="text-base text-kumo-subtle">
-            Another computer on the same network asks {t.name} to turn on. Starting can take a few minutes. It shows as online once it's ready.
-          </Dialog.Description>
+          {wake?.available && !sent && <Dialog.Description className="text-base text-kumo-subtle">
+            {sender[0]?.toUpperCase()}{sender.slice(1)} sends the wake request. Startup can take a few minutes.
+          </Dialog.Description>}
         </div>
 
         {!wake && !error && <p className="text-base text-kumo-subtle" role="status">Checking {t.name}…</p>}
 
-        {wake && !sent && (
-          wake.available ? (
-            <p className="text-base text-kumo-default">
-              {wake.direct
-                ? "The computer running Remote Server wakes it."
-                : <><span className="font-medium">{sender}</span> wakes it.</>}
-            </p>
-          ) : (
-            <Banner variant="alert" size="sm" title={`Can’t wake ${t.name} now`} description={wake.reason} />
-          )
+        {wake && !sent && !wake.available && (
+            <Banner variant="alert" size="sm" title={`Can't wake ${t.name} now`} description={wake.reason} />
         )}
 
         {sent && (
@@ -153,7 +134,7 @@ export function DeviceWakeDialog() {
 
         {!!wake?.warnings.length && (
           <div className="grid gap-1.5">
-            <h3 className="text-base font-medium text-kumo-default">May stop it waking</h3>
+            <h3 className="text-base font-medium text-kumo-default">Possible problems</h3>
             <ul className="grid list-disc gap-1 pl-5 text-base text-kumo-subtle">
               {wake.warnings.map(w => <li key={w}>{w}</li>)}
             </ul>

@@ -1,4 +1,4 @@
-import { BuildChannelBadge } from "../components/build-channel-badge";
+import { BrandHeader } from "../components/shell";
 import { useEffect, useState } from "react";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Text } from "@cloudflare/kumo/components/text";
@@ -13,8 +13,8 @@ import { BRAND } from "../lib/brand";
 import { PageCenter } from "../components/common";
 
 export function connectUnavailable(device: Device, replacing = false) {
-  if (device.status === "offline") return "This device is offline. Turn it on and check that Remote Connect is running on it.";
-  if (device.health?.enabled === false) return "Open Remote Connect on this device and start sharing.";
+  if (device.status === "offline") return "Turn this device on and start Remote Connect on it.";
+  if (device.health?.enabled === false) return "Choose Start in Remote Connect on this device.";
   // A device in use is joined as a viewer, or taken over by someone who manages it and confirms (connect-button.tsx).
   void replacing;
   return undefined;
@@ -23,8 +23,8 @@ export function connectUnavailable(device: Device, replacing = false) {
 /** Why the computer itself doesn't offer this mode: its administrator chose a lower level there. */
 export function hostLevelLimit(device: Device, access: Access) {
   const level = device.health?.level;
-  if (level === "view" && access !== "view") return "This device allows View only at most. Change it in Remote Connect on it.";
-  if (level === "control" && access === "full") return "This device allows Control at most. Change it in Remote Connect on it.";
+  if (level === "view" && access !== "view") return "Remote Connect only allows viewing on this device.";
+  if (level === "control" && access === "full") return "Remote Connect limits this device to Control.";
   return undefined;
 }
 
@@ -119,13 +119,13 @@ export function ConnectPage({ id, requestedAccess }: { id: string; requestedAcce
     ? {
       icon: <HandIcon size={24} />,
       title: "Waiting for approval",
-      body: device.askFirst ? "Someone at this device needs to allow this connection in Remote Connect." : "Someone who manages this device needs to approve this connection.",
+      body: device.askFirst ? "Someone at the device has to allow it in Remote Connect." : "Someone who manages this device has to approve it.",
       timer: `${fmt(seconds)} so far`,
     }
     : {
       icon: <DevIcon size={24} />,
       title: `Connecting to ${device.name}`,
-      body: "Starting an encrypted session…",
+      body: accessLabel[requestedAccess],
       timer: "",
     };
 
@@ -164,7 +164,6 @@ export function ConnectPage({ id, requestedAccess }: { id: string; requestedAcce
             {content.title}
           </Text>
           <Text variant="secondary">{content.body}</Text>
-          <Text variant="secondary">{accessLabel[requestedAccess]}</Text>
         </div>
         <span className="h-5 text-base text-kumo-subtle tabular-nums">{content.timer}</span>
       </div>
@@ -180,10 +179,7 @@ function Centered({ children }: { children: React.ReactNode }) {
   return (
     <PageCenter className="px-6">
       <div className="flex w-full flex-col items-center gap-5">
-        <header className="flex items-center gap-2 text-sm font-medium">
-          {BRAND}
-          <BuildChannelBadge />
-        </header>
+        <BrandHeader />
         <div className="flex w-full max-w-md flex-col items-center gap-5">{children}</div>
       </div>
     </PageCenter>

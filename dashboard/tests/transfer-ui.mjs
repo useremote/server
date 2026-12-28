@@ -82,7 +82,10 @@ try {
 
   const menu = page.getByRole("button", { name: "Clipboard", exact: true });
   await menu.click();
-  await page.getByText("has not turned on clipboard sharing").waitFor();
+  const send = page.getByRole("menuitem", { name: "Send text to the computer" });
+  await send.hover();
+  await page.getByText("Receiving text is off in Remote Connect.", { exact: true }).waitFor();
+  assert.equal(await send.innerText(), "Send text to the computer");
   await shot("menu-off");
   assert.equal(await page.getByRole("menuitem", { name: "Send text to the computer" }).getAttribute("aria-disabled"), "true", "off until the host says so");
   await page.keyboard.press("Escape");

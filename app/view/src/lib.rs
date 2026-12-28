@@ -20,7 +20,7 @@ pub use types::*;
 pub use remote_ui;
 use remote_ui::kumo::node::Node;
 use remote_ui::kumo_native::ui::{App, Ctl, Cx, Effect};
-use remote_ui::{Appearance, Toast, UpdateClock};
+use remote_ui::{Appearance, Toast, UpdateClock, TOAST_TIME};
 
 /// The app's side: `cli` with `{ args }` runs `remote-server <args> --json`; the others are the app's own file and
 /// window actions, as `src/main.rs` dispatches them.
@@ -43,8 +43,6 @@ pub trait Spawn: 'static {
 }
 
 const POLL: Duration = Duration::from_secs(3);
-const TELL_TIME: Duration = Duration::from_secs(4);
-const FAIL_TIME: Duration = Duration::from_secs(8);
 /// Until a window that was asked to show has done so.
 const SHOWN_TIME: Duration = Duration::from_millis(50);
 const COPIED_TIME: Duration = Duration::from_secs(2);
@@ -114,19 +112,45 @@ pub struct UpdateChecks {
     clock: UpdateClock,
 }
 
-/// What an answer belongs to.
+/// Reads that may overtake each other: an answer that is older than the last one used says nothing any more.
+#[derive(Default)]
+struct Reads {
+    sent: u64,
+    used: u64,
+}
+
+impl Reads {
+    fn next(&mut self) -> u64 {
+        self.sent += 1;
+        self.sent
+    }
+    /// Whether the answer to read `n` is to be used.
+    fn take(&mut self, n: u64) -> bool {
+        let new = n >= self.used;
+        self.used = self.used.max(n);
+        new
+    }
+    /// Something changed here, so what is on its way is old already.
+    fn void(&mut self) {
+        self.used = self.sent + 1;
+    }
+}
+
+/// What an answer belongs to. The numbers are those of [`Reads`].
 #[derive(Clone, Debug)]
 pub enum Op {
-    Status,
-    Recovery,
-    Config,
+    Status(u64),
+    Recovery(u64),
+    Config(u64),
     Backups(u64),
     Checks,
     Report,
-    Act(Power, &'static str, &'static str),
+    /// Starting, stopping or restarting, and the title when it fails.
+    Act(Power, &'static str),
     Setup,
     Fix(Check, Vec<Check>),
-    Schedule(String),
+    /// Saving a setting, and what to say after it where the window doesn't show it.
+    Schedule(Option<String>),
     BackupSchedule,
     SaveSettings,
     Domain,
@@ -135,8 +159,6 @@ pub enum Op {
     LinksRefresh,
     /// Looks whether this address works.
     Look(String),
-    /// Looks again whether this one opens over https.
-    LinksAgain(String),
     Forget,
     /// Then opens this address.
     Trust(Option<String>),
@@ -303,6 +325,8 @@ pub struct DomainState {
     /// Where to.
     pub value: String,
     pub busy: bool,
+    /// It is done: `busy` stays until the answer to this read of the settings, which shows it.
+    until: Option<u64>,
     /// A sign-in page is in front: who shows it, and the address to open and sign in at.
     pub sign_in: Option<(String, String)>,
     /// What still needs doing after it connected.
@@ -318,6 +342,11 @@ pub struct ServerView {
     pub config: Option<ConfigInfo>,
     pub load_error: String,
     pub power: Option<Power>,
+    status_reads: Reads,
+    recovery_reads: Reads,
+    config_reads: Reads,
+    /// The read of the status that shows what `power` did. Until its answer `power` stays, so no old state comes back.
+    power_until: Option<u64>,
     pub checks: Option<Vec<Check>>,
     pub checked_at: Option<f64>,
     pub checking: bool,
@@ -386,6 +415,10 @@ impl ServerView {
             config: None,
             load_error: String::new(),
             power: None,
+            status_reads: Reads::default(),
+            recovery_reads: Reads::default(),
+            config_reads: Reads::default(),
+            power_until: None,
             checks: None,
             checked_at: None,
             checking: false,
@@ -509,6 +542,12 @@ impl ServerView {
         if self.status.as_ref().is_some_and(|s| running && s.mode == "lan" && s.origin.starts_with("https://localhost")) {
             out.push("no-network".into());
         }
+        if self.status.as_ref().is_some_and(|s| s.address_changed_from.is_some()) {
+            out.push("address-changed".into());
+        }
+        if let Update::Ready(version) = &self.update {
+            out.push(format!("update {version}"));
+        }
         out.extend(self.closable_addresses());
         out
     }
@@ -544,20 +583,30 @@ impl ServerView {
 
     fn tell(&mut self, title: impl Into<String>, description: Option<String>) {
         self.next_toast += 1;
-        self.toasts.push(Toast { id: self.next_toast, title: title.into(), description, error: false, until: Some(Instant::now() + TELL_TIME) });
+        self.toasts.push(Toast { id: self.next_toast, title: title.into(), description, error: false, until: Some(Instant::now() + TOAST_TIME) });
     }
 
     fn fail(&mut self, title: impl Into<String>, error: impl Into<String>) {
         self.next_toast += 1;
-        self.toasts.push(Toast { id: self.next_toast, title: title.into(), description: Some(error.into()), error: true, until: Some(Instant::now() + FAIL_TIME) });
+        self.toasts.push(Toast { id: self.next_toast, title: title.into(), description: Some(error.into()), error: true, until: None });
     }
 
-    fn refresh_status(&self) {
-        self.call(Op::Recovery, "recovery_status", json!({}));
-        self.call(Op::Status, "status", json!({}));
+    fn refresh_status(&mut self) -> u64 {
+        let n = self.recovery_reads.next();
+        self.call(Op::Recovery(n), "recovery_status", json!({}));
+        let n = self.status_reads.next();
+        self.call(Op::Status(n), "status", json!({}));
+        n
     }
-    fn refresh_config(&self) {
-        self.cli(Op::Config, &["config", "get"]);
+    fn refresh_config(&mut self) -> u64 {
+        let n = self.config_reads.next();
+        self.cli(Op::Config(n), &["config", "get"]);
+        n
+    }
+    /// What `power` stands for is done, or failed. The status that was asked for after it ends it.
+    fn power_done(&mut self) {
+        let n = self.refresh_status();
+        self.power_until = Some(n);
     }
     fn refresh_backups(&mut self) {
         self.bk.list_request += 1;
@@ -606,9 +655,10 @@ impl ServerView {
         self.call(Op::AutoUpdate(self.auto_update), "set_auto_update", json!({ "on": self.auto_update }));
     }
 
-    fn act(&mut self, kind: Power, args: &[&str], done: &'static str, failed: &'static str) {
+    fn act(&mut self, kind: Power, args: &[&str], failed: &'static str) {
         self.power = Some(kind);
-        self.cli(Op::Act(kind, done, failed), args);
+        self.power_until = None;
+        self.cli(Op::Act(kind, failed), args);
     }
 
     fn save_appearance(&mut self) {
@@ -631,7 +681,7 @@ impl ServerView {
             self.info = None;
             self.bk.restoring = None;
             self.bk.creating = false;
-            if next == Page::Settings {
+            if next == Page::Backups {
                 if let Some(c) = &self.config {
                     self.bk.reset_retention(c.settings.backups.keep_days);
                 }
@@ -665,7 +715,7 @@ impl ServerView {
         self.config = Some(c);
     }
 
-    fn save_now(&mut self, pairs: Vec<(&str, String)>, message: String) {
+    fn save_now(&mut self, pairs: Vec<(&str, String)>, message: Option<String>) {
         self.save_config_keys(pairs, Op::Schedule(message));
     }
 
@@ -727,25 +777,32 @@ impl ServerView {
     fn reply(&mut self, op: Op, r: Result<Value, String>, ctl: &mut Ctl<Msg>) {
         match op {
             Op::Ignore => {}
-            Op::Status => match r {
-                Ok(v) => match parse(v) {
-                    Ok(s) => self.status = Some(s),
-                    Err(e) => self.load_error = e.to_string(),
-                },
-                Err(e) => self.load_error = e,
-            },
-            Op::Recovery => {
-                if let Ok(Ok(rec)) = r.map(parse::<Recovery>) {
+            Op::Status(n) => {
+                if self.power_until.is_some_and(|until| n >= until) {
+                    self.power = None;
+                    self.power_until = None;
+                }
+                if self.status_reads.take(n) {
+                    match r.and_then(|v| parse(v).map_err(|e| e.to_string())) {
+                        Ok(s) => self.status = Some(s),
+                        Err(e) => self.load_error = e,
+                    }
+                }
+            }
+            Op::Recovery(n) => {
+                if self.recovery_reads.take(n) && let Ok(Ok(rec)) = r.map(parse::<Recovery>) {
                     self.recovery = rec;
                 }
             }
-            Op::Config => match r {
-                Ok(v) => match parse(v) {
-                    Ok(c) => self.set_config(c),
-                    Err(e) => self.load_error = e.to_string(),
-                },
-                Err(e) => self.load_error = e,
-            },
+            Op::Config(n) => {
+                if self.config_reads.take(n) {
+                    match r.and_then(|v| parse(v).map_err(|e| e.to_string())) {
+                        Ok(c) => self.set_config(c),
+                        Err(e) => self.load_error = e,
+                    }
+                }
+                self.address_landed(n);
+            }
             Op::Backups(request) => {
                 if request != self.bk.list_request { return; }
                 let requested = std::mem::take(&mut self.bk.refreshing);
@@ -773,10 +830,9 @@ impl ServerView {
                     Err(e) => self.fail("The report wasn't made", e),
                 }
             }
-            Op::Act(kind, done, failed) => {
+            Op::Act(kind, failed) => {
                 match r {
                     Ok(_) => {
-                        self.tell(done, None);
                         if kind != Power::Stopping {
                             self.restart_needed = false;
                         }
@@ -790,8 +846,7 @@ impl ServerView {
                         }
                     }
                 }
-                self.power = None;
-                self.refresh_status();
+                self.power_done();
             }
             Op::Setup => {
                 self.setup.working = false;
@@ -815,14 +870,21 @@ impl ServerView {
                 match r {
                     Ok(_) => {
                         if let Op::Schedule(message) = op {
-                            self.tell(message, None);
+                            if let Some(message) = message {
+                                self.tell(message, None);
+                            }
                         } else {
                             self.bk.schedule_open = false;
                             ctl.focus(Some("backup-schedule-edit"));
-                            self.tell("Backup schedule saved", None);
                         }
                     }
-                    Err(e) => self.fail("The setting wasn't saved", e),
+                    Err(e) => {
+                        // Back to what is saved.
+                        if self.bk.keep != "custom" && let Some(c) = &self.config {
+                            self.bk.reset_retention(c.settings.backups.keep_days);
+                        }
+                        self.fail("The setting wasn't saved", e);
+                    }
                 }
                 self.refresh_backups();
                 self.refresh_config();
@@ -834,7 +896,10 @@ impl ServerView {
                     Ok(v) => {
                         let restart = v["restartNeeded"].as_bool() == Some(true);
                         self.st.reset_on_config = true;
-                        self.tell("Settings saved", restart.then(|| "Restart the server to use the new network settings.".to_string()));
+                        // The switch on Home shows it.
+                        if self.page == Page::Settings {
+                            self.tell("Settings saved", None);
+                        }
                         self.refresh_config();
                         self.refresh_status();
                         if restart {
@@ -853,7 +918,6 @@ impl ServerView {
             Op::Domain => self.connect_reply(r),
             Op::DomainOff => self.stop_reply(r),
             Op::Look(origin) => self.look_reply(origin, r),
-            Op::LinksAgain(origin) => self.links_again_reply(origin, r),
             Op::Links => self.links_reply(r, false),
             Op::LinksRefresh => self.links_reply(r, true),
             Op::Forget => self.forget_reply(r, ctl),
@@ -919,12 +983,8 @@ impl ServerView {
             }
             Op::BackupCreate => {
                 self.bk.creating = false;
-                match r {
-                    Ok(v) => {
-                        let size = v["backup"]["size"].as_f64().unwrap_or(0.0);
-                        self.tell("Backup created", Some(format!("{}. It holds passwords and keys, so keep copies private.", fmt::size(size))));
-                    }
-                    Err(e) => self.fail("The backup wasn't created", e),
+                if let Err(e) = r {
+                    self.fail("The backup wasn't created", e);
                 }
                 self.refresh_backups();
                 self.refresh_config();
@@ -933,10 +993,7 @@ impl ServerView {
             Op::BackupDelete => {
                 self.bk.deleting = false;
                 match r {
-                    Ok(v) => {
-                        self.backups.retain(|b| v["id"].as_str() != Some(b.id.as_str()));
-                        self.tell("Backup deleted", None);
-                    }
+                    Ok(v) => self.backups.retain(|b| v["id"].as_str() != Some(b.id.as_str())),
                     Err(e) => self.fail("The backup wasn't deleted", e),
                 }
                 self.refresh_backups();
@@ -950,10 +1007,9 @@ impl ServerView {
                     }
                     Err(e) => self.fail("The backup wasn't restored", e),
                 }
-                self.power = None;
                 self.refresh_backups();
                 self.refresh_config();
-                self.refresh_status();
+                self.power_done();
             }
             Op::ExportBackup => match r {
                 Ok(Value::Null) => {}
@@ -987,16 +1043,18 @@ impl ServerView {
             }
             Msg::Retry => {
                 self.call(Op::Ignore, "retry", json!({}));
+                self.recovery_reads.void();
                 self.recovery = Recovery { problem: None, retrying: true };
             }
             Msg::AddressSeen => {
-                if let Some(s) = &mut self.status {
-                    s.address_changed_from = None;
-                }
+                self.hidden.push("address-changed".into());
                 self.cli(Op::Ignore, &["address", "seen"]);
             }
             Msg::Tick => {
                 self.refresh_status();
+                if self.config.is_none() {
+                    self.refresh_config();
+                }
                 // Each look starts Node, so only while Home shows the list, once a minute.
                 self.ticks = self.ticks.wrapping_add(1);
                 if self.page == Page::Overview && self.ticks.is_multiple_of(20) {
@@ -1029,17 +1087,17 @@ impl ServerView {
                     self.copied = None;
                 }
             }
-            Msg::StartServer => self.act(Power::Starting, &["start"], "Server started", "The server didn't start"),
+            Msg::StartServer => self.act(Power::Starting, &["start"], "The server didn't start"),
             Msg::StopAsk => {
                 if self.status.as_ref().is_some_and(|s| s.connected > 0) {
                     self.stop_open = true;
                 } else {
-                    self.act(Power::Stopping, &["stop"], "Server stopped", "The server didn't stop");
+                    self.act(Power::Stopping, &["stop"], "The server didn't stop");
                 }
             }
             Msg::StopConfirm => {
                 self.stop_open = false;
-                self.act(Power::Stopping, &["stop"], "Server stopped", "The server didn't stop");
+                self.act(Power::Stopping, &["stop"], "The server didn't stop");
             }
             Msg::StopCancel => self.stop_open = false,
             Msg::RestartServer => {
@@ -1047,7 +1105,7 @@ impl ServerView {
                 if self.st.saved.mode == "lan" {
                     args.push("--firewall");
                 }
-                self.act(Power::Restarting, &args, "Server restarted", "The server didn't restart");
+                self.act(Power::Restarting, &args, "The server didn't restart");
             }
             // The menu knows the server's state better than a hidden window, which doesn't look.
             Msg::TrayPower(on) => {
@@ -1076,8 +1134,8 @@ impl ServerView {
                 self.cli(Op::Setup, &["setup", "--mode", "local", "--start", "--at-sign-in", sign_in]);
             }
             Msg::SetupDone => {
-                self.refresh_config();
                 self.refresh_status();
+                self.refresh_config();
             }
             Msg::RunChecks => {
                 if !self.checking {
@@ -1131,7 +1189,13 @@ impl ServerView {
                     ctl.focus(Some(remote_ui::INFO_CLOSE));
                 }
             }
-            Msg::InstallAsk => self.install_open = true,
+            Msg::InstallAsk => {
+                if self.running() && self.status.as_ref().is_some_and(|s| s.connected > 0) {
+                    self.install_open = true;
+                } else {
+                    self.handle(Msg::InstallConfirm, ctl); // Nobody is cut off.
+                }
+            }
             Msg::InstallCancel => self.install_open = false,
             Msg::InstallConfirm => {
                 self.install_open = false;
@@ -1194,6 +1258,7 @@ impl ServerView {
             Msg::RestoreConfirm => {
                 let Some((source, label)) = self.bk.restoring.take() else { return };
                 self.power = Some(Power::Restoring);
+                self.power_until = None;
                 match source {
                     Some(id) => self.cli_owned(Op::Restore(label), vec!["backup".into(), "restore".into(), id, "--yes".into()]),
                     None => self.call(Op::Restore(label), "restore_backup_file", json!({})),
@@ -1205,13 +1270,13 @@ impl ServerView {
                 if self.bk.pending_schedules != 0 { return; }
                 self.bk.schedule_open = false;
                 let on = !self.config.as_ref().is_some_and(|c| c.settings.backups.daily);
-                self.save_now(vec![("backups.daily", on.to_string())], if on { "Automatic backups on".into() } else { "Automatic backups off".into() });
+                self.save_now(vec![("backups.daily", on.to_string())], None);
             }
             Msg::Keep(v) => {
                 ctl.focus(Some(&format!("keep-{v}")));
                 self.bk.keep = v.into();
                 if v != "custom" {
-                    self.save_now(vec![("backups.keepDays", v.to_string())], format!("Automatic backups are kept for {v} days"));
+                    self.save_now(vec![("backups.keepDays", v.to_string())], None);
                 }
             }
             Msg::CustomInput(v) => {
@@ -1226,7 +1291,7 @@ impl ServerView {
                 let n = self.bk.custom.trim().parse::<u32>().ok().filter(|n| (1..=365).contains(n) && self.bk.custom.trim() == n.to_string());
                 match n {
                     None => self.bk.custom_error = "Enter 1 to 365 days.".into(),
-                    Some(n) if n != self.bk.keep_days => self.save_now(vec![("backups.keepDays", n.to_string())], format!("Automatic backups are kept for {n} days")),
+                    Some(n) if n != self.bk.keep_days => self.save_now(vec![("backups.keepDays", n.to_string())], Some(format!("Automatic backups are kept for {n} days"))),
                     Some(_) => {}
                 }
             }
@@ -1235,7 +1300,7 @@ impl ServerView {
                 self.clear_errors();
             }
             Msg::DomainCancel => self.cli_owned(Op::Ignore, vec!["domain".into(), "cancel".into()]),
-            Msg::Address(what) => self.address(what, ctl),
+            Msg::Address(what) => self.address(what),
             Msg::DraftLan(v) => {
                 ctl.focus(Some(&format!("lan-{v}")));
                 self.st.draft.lan_address = v;
@@ -1246,7 +1311,7 @@ impl ServerView {
                 let yes = "true".to_string();
                 self.save_now(
                     vec![("startup.atSignIn", on.to_string()), ("startup.minimized", yes.clone()), ("startup.keepRunningWhenClosed", yes)],
-                    if on { "Starts with Windows".into() } else { "No longer starts with Windows".into() },
+                    None,
                 );
             }
             Msg::Appearance(a) => {

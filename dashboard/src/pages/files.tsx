@@ -4,12 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
+import { MenuAction } from "../components/menu-action";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Empty } from "@cloudflare/kumo/components/empty";
 import { Input } from "@cloudflare/kumo/components/input";
 import { Loader } from "@cloudflare/kumo/components/loader";
 import { Table } from "@cloudflare/kumo/components/table";
-import { Text } from "@cloudflare/kumo/components/text";
 import { Tooltip } from "@cloudflare/kumo/components/tooltip";
 import {
   ArrowClockwiseIcon, ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CaretDownIcon, CaretRightIcon, CaretUpIcon, CheckCircleIcon,
@@ -22,7 +22,7 @@ import { FileConnection, uploadName, validSegment, type Conflict, type Entry, ty
 import { fileTypeIcon, rootIcon } from "../lib/icons";
 import { formatBytes } from "../lib/transfer";
 import { toasts } from "../lib/store";
-import { Card, DialogClose, DismissibleBanner, LocalTimestamp, cx } from "../components/common";
+import { Card, DialogClose, DismissibleBanner, LocalTimestamp, RowAction, cx } from "../components/common";
 
 type Availability = { available: boolean; reason?: string; read: boolean; write: boolean; maxBytes: number };
 type Phase = "checking" | "unavailable" | "opening" | "ready" | "closed";
@@ -361,7 +361,7 @@ export function FileManager({ id, name }: { id: string; name: string }) {
   }, [entries, filter, sort]);
   const sortBy = (key: SortKey) => setSort(s => ({ key, desc: s.key === key ? !s.desc : key !== "name" }));
 
-  if (phase === "checking") return <Card className="grid place-items-center px-5 py-12"><Loader /></Card>;
+  if (phase === "checking") return <div role="status" className="grid place-items-center px-5 py-12"><Loader aria-label="Loading files" /></div>;
   if (phase === "unavailable" || (phase === "closed" && !info?.available))
     return <Banner variant="alert" title="Files aren't available" description={info?.reason ?? closed} />;
 
@@ -374,15 +374,7 @@ export function FileManager({ id, name }: { id: string; name: string }) {
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <Text as="h2" variant="heading">Files</Text>
-        {ready && at && can.write && !problem && (
-          <div className="flex gap-2">
-            <Button icon={<FolderPlusIcon />} onClick={() => setAsk({ kind: "mkdir" })}>New folder</Button>
-            <Button variant="primary" icon={<UploadSimpleIcon />} onClick={() => picker.current?.click()}>Upload</Button>
-          </div>
-        )}
-      </div>
+      <h2 className="sr-only">Files</h2>
       <input ref={picker} type="file" multiple className="hidden" tabIndex={-1} aria-hidden onChange={e => {
         const files = Array.from(e.currentTarget.files ?? []);
         e.currentTarget.value = "";
@@ -392,7 +384,7 @@ export function FileManager({ id, name }: { id: string; name: string }) {
         <Banner variant="secondary" title="The file manager closed" description={closed}
           action={<Banner.Action variant="secondary" icon={<ArrowClockwiseIcon />} onClick={() => void open()}>Reopen</Banner.Action>} />
       )}
-      <DismissibleBanner show={ready && !can.write} variant="secondary" title="Read only" description="You can browse and download. Someone at the computer can allow changes in Remote Connect, under Clipboard and files." />
+      <DismissibleBanner show={ready && !can.write} variant="secondary" title="Read only" description={`To allow changes, set Direction of files to both ways in Remote Connect on ${name}.`} />
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-0.5">
@@ -401,17 +393,21 @@ export function FileManager({ id, name }: { id: string; name: string }) {
           <Nav label="Up one level" icon={<ArrowUpIcon />} disabled={!ready || !at} onClick={goUp} />
         </div>
         <Path name={name} at={at} rootName={rootName} go={go} />
-        {ready && at && can.read && (
-          <div className="flex w-full items-center gap-2 sm:w-72 lg:w-80">
-            <div className="min-w-0 flex-1">
+        {ready && at && (can.read || can.write) && (
+          <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
+            {can.read && <div className="min-w-0 flex-1 sm:w-44 sm:flex-none lg:w-60">
               <Input ref={filterBox} className="w-full" aria-label="Filter this folder" placeholder="Filter this folder" value={filter} disabled={!entries?.length || !!problem}
                 onChange={e => setFilter(e.currentTarget.value)}
                 onKeyDown={e => {
                   if (e.key === "Escape" && filter) { e.preventDefault(); setFilter(""); }
                   else if (e.key === "ArrowDown") { e.preventDefault(); focusFirst(); }
                 }} />
+            </div>}
+            <div className="flex items-center gap-0.5">
+              {can.read && <Nav label="Refresh folder" icon={<ArrowClockwiseIcon />} onClick={() => void load(at)} />}
+              {can.write && !problem && <Nav label="New folder" icon={<FolderPlusIcon />} onClick={() => setAsk({ kind: "mkdir" })} />}
             </div>
-            <Nav label="Refresh folder" icon={<ArrowClockwiseIcon />} onClick={() => void load(at)} />
+            {can.write && !problem && entries?.length !== 0 && <Button variant="primary" icon={<UploadSimpleIcon />} onClick={() => picker.current?.click()}>Upload</Button>}
           </div>
         )}
       </div>
@@ -424,11 +420,11 @@ export function FileManager({ id, name }: { id: string; name: string }) {
 
       <div {...dragProps} ref={listBox} aria-label={`Contents of ${placeName}`} className="relative">
         {phase === "closed" ? null : phase === "opening" ? (
-          <Card><div className="grid place-items-center px-5 py-12"><Loader /></div></Card>
+          <div role="status" className="grid place-items-center px-5 py-12"><Loader aria-label="Loading files" /></div>
         ) : !at ? (
           <Places roots={roots} onOpen={root => go({ root: root.id, path: [] })} />
         ) : !can.read ? (
-          <Banner variant="secondary" title="Browsing is turned off on this computer." />
+          <Banner variant="secondary" title={`Browsing is turned off on ${name}.`} />
         ) : entries === null ? (
           <ListSkeleton />
         ) : problem ? (
@@ -485,7 +481,7 @@ export function FileManager({ id, name }: { id: string; name: string }) {
         <DropdownMenu.Content anchor={menu?.anchor} align="start" className="w-56">
           {menu?.entry.dir && <DropdownMenu.Item icon={<FolderIcon />} onClick={() => openEntry(menu.entry)}>Open</DropdownMenu.Item>}
           {menu && !menu.entry.dir && (
-            <DropdownMenu.Item icon={<DownloadSimpleIcon />} disabled={!can.read || !!transfer} onClick={() => void download(menu.entry)}>Download</DropdownMenu.Item>
+            <MenuAction icon={<DownloadSimpleIcon />} reason={!can.read ? "Downloads are off for this device." : transfer ? "Wait for this transfer to finish." : undefined} onClick={() => void download(menu.entry)}>Download</MenuAction>
           )}
           {can.write && menu && <DropdownMenu.Item icon={<PencilSimpleIcon />} onClick={() => setAsk({ kind: "rename", entry: menu.entry })}>Rename</DropdownMenu.Item>}
         </DropdownMenu.Content>
@@ -561,7 +557,7 @@ function Path({ name, at, rootName, go }: { name: string; at: Where | null; root
 
 /** The top level: the computer's drives and known folders. */
 function Places({ roots, onOpen }: { roots: Root[]; onOpen: (root: Root) => void }) {
-  if (!roots.length) return <Card><Empty size="sm" title="Nothing is shared" description="The computer didn't offer any folders." className="py-12" /></Card>;
+  if (!roots.length) return <Card><Empty size="sm" title="No shared folders" className="py-12" /></Card>;
   return (
     <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
       {roots.map(root => {
@@ -743,7 +739,7 @@ function Transfers({ jobs, transfer, rate, left, activeCount, onCancel, onRemove
   return (
     <section aria-label="Transfers" className="overflow-hidden rounded-lg bg-kumo-base ring ring-kumo-line">
       <div className="flex min-h-10 items-center justify-between gap-2 border-b border-kumo-line px-4 py-1.5">
-        <h3 className="text-base font-semibold">Transfers{activeCount > 0 && <span className="ml-2 font-normal text-kumo-subtle">{activeCount} in progress</span>}</h3>
+        <h3 className="text-base font-semibold whitespace-nowrap">Transfers{activeCount > 0 && <span className="ml-2 font-normal text-kumo-subtle">{activeCount} left</span>}</h3>
         <div className="flex gap-1">
           {activeCount > 1 && <Button size="sm" variant="ghost" onClick={onCancel}>Cancel all</Button>}
           {done > 0 && <Button size="sm" variant="ghost" onClick={onClear}>Clear finished</Button>}
@@ -773,12 +769,12 @@ function Transfers({ jobs, transfer, rate, left, activeCount, onCancel, onRemove
                 </span>
                 <div className="grid min-w-0 flex-1">
                   <span className="truncate text-base">{job.name}</span>
-                  <span className={cx("truncate text-sm tabular-nums", job.state === "failed" ? "text-kumo-danger" : "text-kumo-subtle")} role={job.state === "failed" ? "alert" : undefined}>{status}</span>
+                  <span className={cx("truncate text-base tabular-nums", job.state === "failed" ? "text-kumo-danger" : "text-kumo-subtle")} role={job.state === "failed" ? "alert" : undefined}>{status}</span>
                 </div>
                 {job.state === "active" && <Button size="sm" onClick={onCancel}>Cancel</Button>}
-                {job.state === "queued" && <Button size="sm" variant="ghost" shape="square" aria-label={`Remove ${job.name} from the queue`} icon={<XIcon />} onClick={() => onRemove(job)} />}
+                {job.state === "queued" && <RowAction label={`Remove ${job.name} from the queue`} tip="Remove" icon={<XIcon />} onClick={() => onRemove(job)} />}
                 {job.state === "failed" && (!job.up || (!!job.file && job.note !== reasonText("too-large"))) && <Button size="sm" onClick={() => onRetry(job)}>Retry</Button>}
-                {finished(job) && <Button size="sm" variant="ghost" shape="square" aria-label={`Dismiss ${job.name}`} icon={<XIcon />} onClick={() => onDismiss(job.id)} />}
+                {finished(job) && <RowAction label={`Dismiss ${job.name}`} tip="Dismiss" icon={<XIcon />} onClick={() => onDismiss(job.id)} />}
               </div>
               {live && (
                 <div role="progressbar" aria-label={`${job.up ? "Uploading" : "Downloading"} ${job.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
@@ -824,10 +820,10 @@ function NameDialog({ ask, placeName, close, run }: {
   const title = current?.kind === "rename" ? `Rename ${current.entry.name}` : "New folder";
   return (
     <Dialog.Root open={!!shown} onOpenChange={o => { if (!o) close(); }}>
-      <Dialog size="base" className="grid gap-6 p-8">
+      <Dialog size="base" className="grid gap-6 p-5 sm:p-8">
         <div className="grid gap-1.5">
           <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">{title}</Dialog.Title>
-          <Dialog.Description className="text-base text-kumo-subtle">In {placeName}. A name that is already taken is refused, never replaced.</Dialog.Description>
+          <Dialog.Description className="text-base text-kumo-subtle">In {placeName}</Dialog.Description>
         </div>
         <form className="grid gap-6" onSubmit={submit}>
           <Input label="Name" value={value} onChange={e => { setValue(e.currentTarget.value); setError(""); }} maxLength={255} autoFocus error={error || undefined} />
@@ -850,7 +846,7 @@ function ConflictDialog({ ask, placeName }: { ask?: Ask; placeName: string }) {
   const current = shown ?? last;
   return (
     <Dialog.Root open={!!shown} onOpenChange={o => { if (!o) shown?.answer("skip"); }}>
-      <Dialog size="base" className="grid gap-6 p-8">
+      <Dialog size="base" className="grid gap-6 p-5 sm:p-8">
         <div className="grid gap-1.5">
           <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">{current?.name} is already in {placeName}</Dialog.Title>
           <Dialog.Description className="text-base text-kumo-subtle">

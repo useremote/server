@@ -10,7 +10,7 @@ use kumo_native::kumo::node::{div, el, icon, span, Component, El, Icon, Node, Ve
 use kumo_native::kumo::theme::Mode;
 pub use kumo_native::kumo::Appearance;
 use kumo_native::ui::{keyed, Cx, Key};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 mod settings;
 pub use settings::*;
@@ -135,12 +135,17 @@ pub fn destructive(label: &str) -> Button {
     Button::new(label).variant(ButtonVariant::Destructive)
 }
 
+/// Red words on an ordinary button: it ends something at once that can be started again.
+pub fn ends(label: &str) -> Button {
+    Button::new(label).variant(ButtonVariant::SecondaryDestructive)
+}
+
 /// An icon-only square button with its accessible name.
 pub fn icon_button(name: &str, label: &str) -> Button {
     Button::icon_only(name, label).icon_el(icon(name).class("size-4"))
 }
 
-/// A square ghost button, small: the title bar's controls and inline edit buttons.
+/// A square ghost button, small: the title bar's controls, and what stands beside a heading.
 pub fn ghost_icon(i: impl Into<Node>, label: &str) -> Button {
     let mut b = Button { variant: ButtonVariant::Ghost, size: Size::Sm, shape: ButtonShape::Square, aria_label: Some(label.into()), ..Default::default() };
     match i.into() {
@@ -150,9 +155,29 @@ pub fn ghost_icon(i: impl Into<Node>, label: &str) -> Button {
     b
 }
 
+/// A row's icon button, as high as its text buttons. Put them in [`row_actions`].
+pub fn row_icon(i: impl Into<Node>, label: &str) -> Button {
+    ghost_icon(i, label).size(Size::Base)
+}
+
+/// What stands at the end of a row: its text buttons, then its icon buttons. The last icon ends where the text, switches
+/// and buttons of the other rows end.
+pub fn row_actions(buttons: Vec<Node>, icons: Vec<Node>) -> Node {
+    let icons = (!icons.is_empty()).then(|| div().class("-mr-2.5 flex items-center").children(icons));
+    div().class("ml-auto flex shrink-0 items-center gap-2").children(buttons).child_opt(icons).into()
+}
+
 /// Draw a button, keyed for its handlers. `busy` shows Kumo's loader and disables it.
 pub fn btn(key: &str, b: Button) -> Node {
-    keyed(key, b.render())
+    keyed(key, one_line(b.render()))
+}
+
+/// A button is as high as one line, so its words never break.
+fn one_line(mut n: Node) -> Node {
+    if let Node::El(e) = &mut n {
+        e.class.push_str(" whitespace-nowrap");
+    }
+    n
 }
 
 // ------------------------------------------------------------------ window chrome
@@ -255,7 +280,7 @@ pub fn title_bar_with<M: Clone>(cx: &mut Cx<M>, logo_class: &str, title: &str, b
 
 // ------------------------------------------------------------------ sections and rows
 
-/// A heading over a card of rows.
+/// A heading over a card of rows. `action` holds small icon buttons, which end where those of the rows end.
 pub fn section(title: &str, action: Option<Node>, rows: Vec<Node>) -> Node {
     el("section")
         .class("grid grid-cols-1 gap-2")
@@ -263,15 +288,15 @@ pub fn section(title: &str, action: Option<Node>, rows: Vec<Node>) -> Node {
             div()
                 .class("flex min-h-7 items-end justify-between gap-2")
                 .child(el("h2").class("text-kumo-default text-lg font-semibold").text(title))
-                .child_opt(action),
+                .child_opt(action.map(|a| div().class("mr-2.5 flex items-center").child(a))),
         )
         .child(card(rows))
         .into()
 }
 
-/// A page's title with an optional quiet note, a back button and actions on the right.
-pub fn page_heading<M: Clone>(cx: &mut Cx<M>, title: &str, meta: Option<String>, back: Option<M>, actions: Vec<Node>) -> Node {
-    let mut head = div().class("flex min-w-72 flex-1 items-center gap-2");
+/// A page's title with a back button and actions on the right.
+pub fn page_heading<M: Clone>(cx: &mut Cx<M>, title: &str, back: Option<M>, actions: Vec<Node>) -> Node {
+    let mut head = div().class("flex min-w-44 flex-1 items-center gap-2");
     if let Some(back) = back {
         cx.on_click("back", back);
         cx.tooltip("back", "Back");
@@ -280,12 +305,7 @@ pub fn page_heading<M: Clone>(cx: &mut Cx<M>, title: &str, meta: Option<String>,
             Button::icon_only("arrow-left", "Back").variant(ButtonVariant::Ghost).icon_el(icon("arrow-left").class("size-4")).class("-ml-2 text-kumo-subtle"),
         ));
     }
-    head = head.child(
-        div()
-            .class("flex min-w-0 flex-1 items-baseline gap-3")
-            .child(keyed("page-heading", el("h1").class("text-kumo-default font-semibold min-w-0 truncate rounded-sm text-2xl leading-8 outline-none").text(title)))
-            .child_opt(meta.map(|m| span().class("truncate text-sm text-kumo-subtle tabular-nums").text(m))),
-    );
+    head = head.child(keyed("page-heading", el("h1").class("text-kumo-default font-semibold min-w-0 truncate rounded-sm text-2xl leading-8 outline-none").text(title)));
     // In a narrow window the actions go under the title instead of cutting it short.
     div()
         .class("flex min-h-9 flex-wrap items-center gap-2")
@@ -294,45 +314,89 @@ pub fn page_heading<M: Clone>(cx: &mut Cx<M>, title: &str, meta: Option<String>,
         .into()
 }
 
-/// A row that opens another page, with how things stand there. `tone` puts a green or amber dot before it.
-pub fn nav_row<M: Clone>(cx: &mut Cx<M>, key: &str, label: &str, value: &str, tone: Option<bool>, go: M) -> Node {
+/// A row that opens another page, with how things stand there.
+pub fn nav_row<M: Clone>(cx: &mut Cx<M>, key: &str, label: &str, value: &str, mark: Option<Mark>, go: M) -> Node {
     cx.on_click(key, go);
     keyed(
         key,
         el("button")
             .attr("type", "button")
-            .class("flex min-h-12 w-full cursor-pointer items-center gap-4 border-t border-kumo-hairline px-4 py-2.5 text-left first:border-t-0 hover:bg-kumo-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kumo-brand")
-            .child(span().class("w-32 shrink-0 text-sm text-kumo-default").text(label))
+            .class("flex min-h-[49px] w-full cursor-pointer items-center gap-4 border-t border-kumo-hairline px-4 py-2.5 text-left first:min-h-12 first:border-t-0 hover:bg-kumo-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kumo-brand")
+            .child(span().class(LABEL).text(label))
             .child(
                 span()
-                    .class("flex min-w-0 flex-1 items-center gap-2 text-sm text-kumo-subtle")
-                    .child_opt(tone.map(dot))
+                    .class("flex min-w-0 flex-1 items-center gap-2 text-sm text-kumo-default")
+                    .child_opt(mark.map(dot))
                     .child(span().class("truncate").text(value)),
             )
             .child(icon("caret-right").class("size-4 shrink-0 text-kumo-subtle")),
     )
 }
 
-/// The small green (fine) or amber dot before a status.
-pub fn dot(fine: bool) -> El {
-    span().class(if fine { "size-1.5 shrink-0 rounded-full bg-kumo-success" } else { "size-1.5 shrink-0 rounded-full bg-kumo-warning" })
+/// How something is doing. Words always follow the color.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// It works.
+    Good,
+    /// Someone should look at it.
+    Warn,
+    /// It's off or doesn't work.
+    Bad,
+    /// Not known, or about to change.
+    Idle,
 }
+
+/// The dot before a status.
+pub fn dot(mark: Mark) -> El {
+    span().class("size-2 shrink-0 rounded-full").class(match mark {
+        Mark::Good => "bg-kumo-success",
+        Mark::Warn => "bg-kumo-warning",
+        Mark::Bad => "bg-kumo-danger",
+        Mark::Idle => "bg-current text-kumo-subtle",
+    })
+}
+
+/// A status in one or two words behind its dot. `more` is what there is to know beyond that. It shows as a tooltip, also
+/// for the keyboard, and `key` names the status.
+pub fn state<M: Clone>(cx: &mut Cx<M>, key: &str, mark: Mark, words: &str, more: Option<&str>) -> Node {
+    let says = span().attr("role", "status").class("truncate").text(words);
+    let both = span().class("inline-flex min-w-0 max-w-full items-center gap-2 text-sm").child(dot(mark)).child(says);
+    let Some(more) = more else { return keyed(key, both) };
+    cx.tooltip(key, more);
+    cx.focusable(key);
+    keyed(key, both.class("cursor-default rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-kumo-brand"))
+}
+
+/// The column of labels, the same in every section.
+const LABEL: &str = "w-32 shrink-0 text-sm text-kumo-subtle";
 
 /// Kumo's LayerCard with no padding, holding rows.
 pub fn card(rows: Vec<Node>) -> Node {
     div().class("overflow-hidden rounded-lg bg-kumo-base shadow-xs ring ring-kumo-line p-0").children(rows).into()
 }
 
-pub fn row(children: Vec<Node>) -> Node {
-    div().class("flex min-h-12 items-center gap-4 border-t border-kumo-hairline px-4 py-2.5 first:border-t-0").children(children).into()
+/// A slim row that names the rows under it, where a card holds more than one group of them.
+pub fn group(title: &str) -> Node {
+    div()
+        .class("flex min-h-8 items-center border-t border-kumo-hairline bg-kumo-recessed px-4 py-1.5 first:border-t-0")
+        .child(el("h3").class("m-0 text-sm font-medium text-kumo-subtle").text(title))
+        .into()
 }
 
-/// A label and a value.
-pub fn fact(label: &str, value: Vec<Node>) -> Node {
-    row(vec![
-        span().class("w-32 shrink-0 text-sm text-kumo-subtle").text(label).into(),
-        div().class("flex min-w-0 flex-1 items-center gap-2 text-sm").children(value).into(),
-    ])
+pub fn row(children: Vec<Node>) -> Node {
+    div().class("flex min-h-[49px] items-center gap-4 border-t border-kumo-hairline px-4 py-2.5 first:min-h-12 first:border-t-0").children(children).into()
+}
+
+/// A label and a value, with what can be done about it (see [`row_actions`]).
+pub fn fact(label: &str, value: Vec<Node>, actions: Option<Node>) -> Node {
+    let mut c = vec![span().class(LABEL).text(label).into(), div().class("flex min-w-0 flex-1 items-center gap-2 text-sm").children(value).into()];
+    c.extend(actions);
+    control_row(c)
+}
+
+/// A short line in place of what isn't there yet, without a card around it.
+pub fn quiet(text: &str) -> Node {
+    el("p").attr("role", "status").class("m-0 text-sm text-kumo-subtle").text(text).into()
 }
 
 /// A row around a control, as high with a button or a segmented control as with a switch. Its label brings `py-1` of its
@@ -429,7 +493,7 @@ pub fn required(label: &str) -> El {
     span().text(label).child(span().class("ml-0.5 text-kumo-danger").text("*"))
 }
 
-/// "3 days 4 hours", in the two largest units. Never "0 minutes", which reads as if nothing runs.
+/// "3 days 4 hours", in the two largest units. "0 minutes" is left for what doesn't run.
 pub fn format_uptime(seconds: u64) -> String {
     let unit = |n: u64, name: &str| format!("{n} {name}{}", if n == 1 { "" } else { "s" });
     let (d, h, m) = (seconds / 86400, seconds / 3600 % 24, seconds / 60 % 60);
@@ -452,8 +516,8 @@ pub struct Test<'a> {
     pub fix: Option<Node>,
 }
 
-/// Every test by result: what needs attention first (failures, then warnings), then the rest.
-pub fn tests(list: Vec<Test>) -> Vec<Node> {
+/// Every test in one card, grouped by result: what needs attention first (failures, then warnings), then the rest.
+pub fn tests(list: Vec<Test>) -> Node {
     let (mut fail, mut warn, mut pass, mut other) = (vec![], vec![], vec![], vec![]);
     for t in list {
         match t.status {
@@ -465,11 +529,8 @@ pub fn tests(list: Vec<Test>) -> Vec<Node> {
         .push(test_row(t));
     }
     fail.append(&mut warn);
-    [("Needs attention", fail), ("Passed", pass), ("Not tested", other)]
-        .into_iter()
-        .filter(|(_, rows)| !rows.is_empty())
-        .map(|(title, rows)| section(title, None, rows))
-        .collect()
+    let groups = [("Needs attention", fail), ("Passed", pass), ("Not tested", other)];
+    card(groups.into_iter().filter(|(_, rows)| !rows.is_empty()).flat_map(|(title, rows)| std::iter::once(group(title)).chain(rows)).collect())
 }
 
 fn test_row(t: Test) -> Node {
@@ -498,7 +559,7 @@ pub fn report_dialog<M: Clone>(cx: &mut Cx<M>, class: &str, report: Option<&str>
     let body: Vec<Node> = match report {
         // A blank line keeps its height.
         Some(t) => t.lines().map(|l| div().class("whitespace-pre-wrap break-words").class_if(l.is_empty(), "h-lh").text(l).into()).collect(),
-        None => vec![div().class("text-kumo-subtle").text("Writing the report.").into()],
+        None => vec![div().class("text-kumo-subtle").text("Writing the report").into()],
     };
     let shown = scroll_box(cx, "report-box", vec![keyed("report-text", div().class("grid grid-cols-1 px-4 py-3 text-sm text-kumo-default").children(body))]);
     dialog(
@@ -510,7 +571,7 @@ pub fn report_dialog<M: Clone>(cx: &mut Cx<M>, class: &str, report: Option<&str>
         vec![
             dialog_heading("Copy report", Some(Node::Text("Names, addresses and secrets are replaced. Read it before you share it.".into()))),
             shown,
-            dialog_actions(vec![btn("report-cancel", button("Cancel")), btn("report-copy", primary("Copy").icon("copy").disabled(report.is_none()))]),
+            dialog_actions(vec![btn("report-cancel", button("Cancel")), btn("report-copy", primary("Copy").disabled(report.is_none()))]),
         ],
     )
 }
@@ -610,7 +671,7 @@ pub fn banner_btn(key: &str, tone: Tone, b: Button) -> Node {
         }
     };
     let primary = b.variant == ButtonVariant::Primary;
-    let mut n = b.render();
+    let mut n = one_line(b.render());
     if primary {
         if let Node::El(e) = &mut n {
             e.vars.retain(|(k, _)| !k.starts_with("kumo-button-emphasis"));
@@ -691,7 +752,10 @@ pub fn dialog_actions(buttons: Vec<Node>) -> Node {
 
 // ------------------------------------------------------------------ toasts
 
-/// A notice in the corner. Ordinary ones go after 5 seconds; failures stay until closed.
+/// How long an ordinary notice stays.
+pub const TOAST_TIME: Duration = Duration::from_secs(5);
+
+/// A notice in the corner. Ordinary ones go after [`TOAST_TIME`]; failures stay until closed.
 #[derive(Clone, Debug)]
 pub struct Toast {
     pub id: u64,

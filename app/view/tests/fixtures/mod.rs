@@ -5,7 +5,8 @@
 
 use remote_server_view::{Msg, Page, Server, ServerView, Spawn};
 use remote_ui::kumo::theme::Mode;
-use remote_ui::kumo_native::ui::Ui;
+use remote_ui::kumo::layout::{Kind, Laid};
+use remote_ui::kumo_native::ui::{Button, Input, Ui};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -18,6 +19,8 @@ pub const NOW: f64 = 1_797_618_240.0;
 pub struct Fixture {
     flags: Vec<String>,
     started: AtomicBool,
+    /// The server was stopped, as `stop` leaves it.
+    pub stopped: AtomicBool,
     pub calls: Mutex<Vec<(String, Value)>>,
     /// The address in use, as switching and stopping leave it.
     used: Mutex<Option<String>>,
@@ -40,7 +43,7 @@ impl Fixture {
     pub fn new(flags: &str) -> Self {
         let flags: Vec<String> = flags.split('+').map(String::from).collect();
         let used = Mutex::new(flags.iter().any(|f| f == "proxy").then(|| "https://remote.example.com".to_string()));
-        Fixture { flags, started: AtomicBool::new(false), calls: Mutex::new(vec![]), used, tried: AtomicBool::new(false), later: Mutex::new(0.0), refuse: Mutex::new(None) }
+        Fixture { flags, started: AtomicBool::new(false), stopped: AtomicBool::new(false), calls: Mutex::new(vec![]), used, tried: AtomicBool::new(false), later: Mutex::new(0.0), refuse: Mutex::new(None) }
     }
     fn has(&self, f: &str) -> bool {
         self.flags.iter().any(|x| x == f)
@@ -85,7 +88,7 @@ impl Fixture {
         ])
     }
     fn status(&self) -> Value {
-        let stopped = self.has("stopped") || (self.has("setup") && !self.started.load(Ordering::Relaxed));
+        let stopped = self.stopped.load(Ordering::Relaxed) || self.has("stopped") || (self.has("setup") && !self.started.load(Ordering::Relaxed));
         let owner = self.has("owner");
         let code = "7K2M-QX4T-9RHV-B3NP-W8CJ-5FZD-YA6G-1EKS";
         json!({
@@ -93,11 +96,11 @@ impl Fixture {
             
             "mode": self.settings()["mode"], "origin": match self.used.lock().unwrap().clone() {
                 Some(used) => used,
-                None => if self.has("long") { "https://living-room-pc-basement.tail1234ab.ts.net" } else if self.has("local") || self.has("proxy") { "https://localhost:5173" } else { "https://192.168.1.20:5173" }.into(),
+                None => if self.has("long") { LONG } else if self.has("local") || self.has("proxy") || self.has("nonet") { "https://localhost:5173" } else { "https://192.168.1.20:5173" }.into(),
             },
             "local": { "url": "https://localhost:5173", "plain": "http://localhost:5173", "trusted": !self.has("untrusted"), "canTrust": true },
             "uptimeSeconds": if stopped { Value::Null } else { json!(273_900) },
-            "connected": if self.has("setup") { 0 } else if self.has("one") { 1 } else { 3 },
+            "connected": if self.has("setup") || self.has("nobody") { 0 } else if self.has("one") { 1 } else { 3 },
             "stoppedUnexpectedly": self.has("crash"), "addressChangedFrom": self.has("moved").then_some("192.168.1.9"), "cpuPercent": if stopped { Value::Null } else { json!(12) },
             "memoryPercent": if stopped { Value::Null } else { json!(34) }, "diskPercent": 58, "version": "0.1.0",
             "dataDir": "C:\\Users\\you\\AppData\\Local\\Remote\\dashboard",
@@ -114,8 +117,8 @@ fn help() -> Value {
     serde_json::from_str(include_str!("help.json")).unwrap()
 }
 
-/// The addresses that lead here: `found` a tunnel and a made-up name, `gone` ones from before, `tail` another that works,
-/// `plain` one without https. `guarded` puts a sign-in page in front of them, `broken` lets the first one fail, and
+/// The addresses that lead here: `found` a tunnel and a made-up name, `gone` ones from before, `second` another that
+/// works. `guarded` puts a sign-in page in front of them, `broken` lets the first one fail, and
 /// `refused` lets it fail from the moment someone chooses it.
 impl Fixture {
     fn links(&self, refresh: bool) -> Value {
@@ -126,15 +129,11 @@ impl Fixture {
         if self.has("found") || self.has("proxy") {
             out.push(json!({ "origin": "https://remote.example.com", "by": "Cloudflare Tunnel", "sure": true, "detected": true }));
         }
-        if self.has("tail") {
-            out.push(json!({ "origin": TAIL, "by": "Tailscale", "sure": true, "detected": true }));
-        }
-        if self.has("plain") {
-            out.push(json!({ "origin": PLAIN, "by": "Tailscale", "sure": true, "detected": true, "insecure": PLAIN.replace("https", "http"), "serve": 443,
-                "problem": "http", "detail": help()["insecure"], "help": help()["http"] }));
+        if self.has("second") {
+            out.push(json!({ "origin": SECOND, "by": "Cloudflare Tunnel", "sure": true, "detected": true }));
         }
         if self.has("gone") {
-            out.push(json!({ "origin": "https://living-room-pc-basement.tail1234ab.ts.net", "by": "Tailscale", "sure": false, "detected": false }));
+            out.push(json!({ "origin": LONG, "by": "", "sure": false, "detected": false }));
             out.push(json!({ "origin": "https://new.example.com", "by": "Cloudflare Tunnel", "sure": refresh, "detected": refresh }));
         }
         json!(out)
@@ -173,9 +172,8 @@ impl Fixture {
     }
 }
 
-pub const TAIL: &str = "https://living-room-pc.tail1234ab.ts.net";
-/// Opens at http only.
-pub const PLAIN: &str = "https://living-room-pc.tail1234ab.ts.net:8080";
+pub const SECOND: &str = "https://home.example.com";
+pub const LONG: &str = "https://living-room-pc-basement.home.example.com";
 const OTHER: &str = "remote.example.com opens something else, not this Remote Server.";
 const PASSKEYS: &str = "You have no password, and passkeys only work at the address where you made them. If that isn't remote.example.com, add a password there first.";
 
@@ -207,6 +205,10 @@ impl Server for Fixture {
                 "addresses": if self.has("two") { json!(["192.168.1.20", "10.0.0.5"]) } else { json!(["192.168.1.20"]) },
                 "primaryAddress": if self.has("nonet") { Value::Null } else { json!("192.168.1.20") },
             }),
+            "stop" | "start" => {
+                self.stopped.store(joined == "stop", Ordering::Relaxed);
+                json!({ "ok": true })
+            }
             "diagnose" => json!({ "checks": self.checks() }),
             "diagnose report" => json!({ "markdown": "# Remote Server report\n\nWhat I was trying to do: \n\n- Version: 0.1.0 (stable)\n- Server: running\n- Reached by: other devices at home, port 5173, https://[address]:5173\n\n## Tests that didn't pass\n\n- Windows Firewall (warn): Other devices may be blocked from port 5173\n" }),
             "backup list" => json!({ "backups": self.backups(), "dir": "backups" }),
@@ -287,4 +289,36 @@ impl Harness {
         self.ui.render(&mut pm);
         pm.encode_png().unwrap()
     }
+}
+
+pub fn key(n: &Laid) -> Option<&str> {
+    match &n.kind {
+        Kind::Box(b) => b.key.as_deref(),
+        _ => None,
+    }
+}
+
+pub fn find<'a>(n: &'a Laid, want: &str) -> Option<&'a Laid> {
+    if key(n) == Some(want) { Some(n) } else { n.children.iter().find_map(|c| find(c, want)) }
+}
+
+pub fn click(h: &mut Harness, want: &str) {
+    if h.ui.laid().is_none() {
+        h.png();
+    }
+    let r = find(h.ui.laid().unwrap(), want).unwrap_or_else(|| panic!("no {want}")).rect;
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    h.ui.input(Input::Move(x, y));
+    h.ui.input(Input::Down(Button::Left, x, y));
+    h.ui.input(Input::Up(Button::Left, x, y));
+    h.settle();
+}
+
+/// Everything drawn in it.
+pub fn words(n: &Laid, out: &mut String) {
+    if let Kind::Para(p) = &n.kind {
+        p.pieces.iter().for_each(|p| out.push_str(&p.text));
+        out.push('\n');
+    }
+    n.children.iter().for_each(|c| words(c, out));
 }

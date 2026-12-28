@@ -15,6 +15,8 @@ import { writePrivateFile } from "./private-files.ts";
 
 export const CHECK_PATH = "/.well-known/remote-server/";
 const FILE = "domain-check.json", SEEN = "domain-seen", PROBE = "domain-probe.json";
+/** What the server says at an address it doesn't go by (unused-address.ts). */
+export const NOT_IN_USE = "This address isn't in use";
 /** How long a question is answered: enough to sign in to a page in front. */
 export const CHECK_MS = 5 * 60_000;
 
@@ -138,7 +140,7 @@ function socketsPass(origin: string): Promise<boolean> {
       let body = "";
       res.setEncoding("utf8");
       res.on("data", (c: string) => { if (body.length < 2000) body += c; });
-      res.on("end", () => resolve(!body.includes("Sign in to Remote first")));
+      res.on("end", () => resolve(!body.includes("Sign in to Remote first") && !body.includes(NOT_IN_USE)));
       res.on("error", () => resolve(true));
     });
     req.on("upgrade", (_res, socket) => { socket.destroy(); resolve(true); });

@@ -28,7 +28,7 @@ export const policyFrom = ({ requireApproval, ...privacy }: PolicyValues): Devic
 /** What any session on the device may use, whatever a person was given. The device page saves it with its settings. */
 export function DevicePolicySettings({ values, onChange }: { values: PolicyValues; onChange: (key: PolicyKey, on: boolean) => void }) {
   return (
-    <SettingsSection title="Sharing limits" description="For everyone who connects to this device, whatever their own access allows.">
+    <SettingsSection title="Sharing limits" tip="They apply to everyone, whatever a person was given.">
       {fields.map(({ key, label, help, tip }) => (
         <SettingRow key={key} label={label} help={help} tip={tip}>
           <Switch aria-label={label} checked={values[key]} onCheckedChange={checked => onChange(key, checked)} />

@@ -85,7 +85,7 @@ function target(d: AuthData, deviceId: string) {
 function unavailable(d: AuthData, deviceId: string, action: PowerAction) {
   try {
     const { link } = target(d, deviceId);
-    return link.power.actions.includes(action) ? undefined : `${LABEL[action]} is unavailable. Check Remote power and the emergency lock on the computer.`;
+    return link.power.actions.includes(action) ? undefined : "Turned off or blocked in Remote Connect on this device.";
   } catch (e) {
     return e instanceof HttpError ? e.message : "Unavailable.";
   }

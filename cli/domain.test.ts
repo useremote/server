@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { get } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { arrived, CHECK_PATH, forget, type Outcome, type Question } from "../dashboard/server/domain-check.ts";
+import { arrived, ask, CHECK_PATH, forget, type Outcome, type Question } from "../dashboard/server/domain-check.ts";
 import { defaultSettings, primaryLanAddress, readSettings, writeSettings } from "../dashboard/server/server-config.ts";
 import { findLinks } from "../dashboard/server/links.ts";
 import { checkAddress, connectDomain, disconnectDomain, domainOrigin, forgetDomain, forgettable, inUse, listAddresses } from "./domain.ts";
@@ -72,21 +73,33 @@ test("a domain is saved only once it reached this server", { timeout: 180_000 },
     assert.deepEqual(files(), kept);
     await startServer(paths);
 
-    // Looking changes nothing, and says what to do about plain http without asking the address.
-    const http = { origin: OTHER, by: "Tailscale", sure: true, insecure: "http://pc.tail1.ts.net:8443", serve: 443 };
-    const look = { look: async () => [http], check: async (): Promise<Outcome> => { throw new Error("asked"); } };
-    const seen = await checkAddress(paths, OTHER, look);
-    assert.ok(seen.state === "failed" && seen.problem === "http" && seen.help.steps[0]!.copy === `tailscale serve --bg ${PORT}`, JSON.stringify(seen));
-    assert.equal((await listAddresses(paths, look)).find((l) => l.origin === OTHER)?.problem, "http");
+    // Looking changes nothing, and says what to do.
+    const plain = { look: none.look, check: async (): Promise<Outcome> => ({ state: "failed", problem: "http", detail: "plain" }) };
+    const seen = await checkAddress(paths, OTHER, plain);
+    assert.ok(seen.state === "failed" && seen.problem === "http" && /Turn on HTTPS/.test(seen.help.steps[0]!.text), JSON.stringify(seen));
+    assert.deepEqual((await listAddresses(paths, plain)).map((l) => l.origin), [DOMAIN]);
     const used = await checkAddress(paths, DOMAIN, { check: async () => ({ state: "sign-in", by: "Cloudflare Access" }), look: none.look });
     assert.ok(used.used && used.state === "sign-in" && used.passed);
     assert.deepEqual(files(), kept);
 
+    const through = (path: string) => fetch(LOCAL + path, { headers: { "x-forwarded-host": "remote.example.com", "x-forwarded-for": "203.0.113.9" } });
+    assert.equal((await through("/")).status, 200);
     assert.equal((await disconnectDomain(paths)).origin, `https://localhost:${PORT}`);
     assert.equal(mode(), "local");
+    // The tunnel still leads here, so the server itself says no. A check of the address still gets its answer.
+    const off = await through("/");
+    assert.deepEqual([off.status, /isn't in use/.test(await off.text())], [403, true]);
+    assert.equal((await through(CHECK_PATH + ask(dir).id)).status, 200);
+    forget(dir);
+    assert.equal((await fetch(LOCAL + "/")).status, 200, "this computer still gets in");
+    // Neither do the computers that were added there. 401 is the answer to one without its credential.
+    const link = (headers: Record<string, string>) => new Promise((resolve, reject) => {
+      get(LOCAL + "/api/host", { headers: { connection: "Upgrade", upgrade: "websocket", ...headers } }, (res) => { res.resume(); resolve(res.statusCode); }).on("error", reject);
+    });
+    assert.deepEqual([await link({ host: "remote.example.com", "cf-connecting-ip": "203.0.113.9" }), await link({})], [403, 401]);
 
     // Deleting the one in use disconnects it, and it is gone from the list it was remembered in.
-    assert.deepEqual((await findLinks(dir, PORT, none)).map((l) => [l.origin, l.detected]), [[DOMAIN, false]]);
+    assert.deepEqual((await findLinks(dir, PORT, none)).map((l) => [l.origin, l.detected]), [[DOMAIN, true]]);
     await connectDomain(paths, "remote.example.com", { skipCheck: true });
     assert.ok(inUse(paths, DOMAIN));
     assert.deepEqual(await forgetDomain(paths, forgettable("remote.example.com")), { origin: DOMAIN, disconnected: true });

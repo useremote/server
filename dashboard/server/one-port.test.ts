@@ -152,9 +152,13 @@ test("the dashboard on this computer: https for the browser, http for tunnels an
     }
     assert.equal(await login(HTTP, HTTPS), 403);
     config.origin = HTTPS;
-    // A tunnel's request is answered over http, never sent elsewhere.
+    // With no address in use, a tunnel's request is refused (unused-address.ts), and never sent elsewhere.
     const forwarded = await ask(HTTP + "/api/auth/session", { headers: { host: "remote.example.com", "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https" } });
-    assert.deepEqual([forwarded.status, forwarded.headers.location], [200, undefined]);
+    assert.deepEqual([forwarded.status, forwarded.headers.location], [403, undefined]);
+    // An address set with REMOTE_ORIGIN has a proxy of its own, which may send any Host, whatever the saved mode says.
+    Object.assign(config, { origin: domain, ownOrigin: true, mode: "lan" });
+    assert.equal((await ask(HTTP + "/api/auth/session", { headers: { "x-forwarded-for": "203.0.113.9" } })).status, 200);
+    Object.assign(config, { origin: HTTPS, ownOrigin: false, mode: "local" });
 
     update((d) => { d.owner = { id: "owner", name: "Owner", username: "owner" }; });
     const cookie = "__Host-remote_session=" + createSession(load().revision);

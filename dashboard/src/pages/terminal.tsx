@@ -3,7 +3,6 @@ import { memo, useCallback, useEffect, useRef, useState, type ClipboardEvent, ty
 import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Empty } from "@cloudflare/kumo/components/empty";
-import { TerminalWindowIcon, XCircleIcon } from "@phosphor-icons/react";
 import { Keys } from "@remote/ui/keys";
 import {
   Bucket, INPUT_BURST_BYTES, INPUT_BYTES_PER_SECOND, INPUT_MAX_BYTES, MAX_COLS, MAX_ROWS, MIN_COLS, MIN_ROWS, PASTE_MAX_BYTES, utf8Bytes,
@@ -195,7 +194,7 @@ function TerminalView({ id, name }: { id: string; name: string }) {
       return;
     }
     if (!bucket.current.take(bytes)) {
-      toasts.add({ title: "Slow down", description: "That's more input than the terminal accepts at once. Wait a moment and try again.", variant: "error", timeout: 6000 });
+      toasts.add({ title: "Too much input at once", description: "Wait a moment and try again.", variant: "error", timeout: 6000 });
       return;
     }
     for (const piece of chunks(data, INPUT_MAX_BYTES)) sendRaw(auto ? { t: "input", data: piece, auto: true } : { t: "input", data: piece });
@@ -366,26 +365,26 @@ function TerminalView({ id, name }: { id: string; name: string }) {
   return (
     <>
       <SectionHeading
-        title="Terminal"
+        title="PowerShell"
         actions={
           phase === "open" || phase === "opening" ? (
-            <Button variant="destructive" icon={<XCircleIcon />} onClick={end}>End terminal</Button>
+            <Button variant="destructive" onClick={end}>End terminal</Button>
           ) : (
-            <Button variant="primary" icon={<TerminalWindowIcon />} disabled={!canOpen || !info?.available || !!other} onClick={() => void open()}>
+            <Button variant="primary" disabled={!canOpen || !info?.available || !!other} onClick={() => void open()}>
               Open terminal
             </Button>
           )
         }
       />
-      <ConfirmIdentity methods={methods} description={`Verify your identity to open a terminal on ${name}.`}
+      <ConfirmIdentity methods={methods} description={`To open a terminal on ${name}.`}
         cancel={() => setMethods(undefined)} retry={() => { setMethods(undefined); void open(); }} />
       <DismissibleBanner show={!!problem} variant="error" title="Couldn't check this device" description={problem} />
       {other && (
         <Banner
           variant="alert"
-          title="A terminal is already open on this device"
+          title="Terminal already open"
           description={`${other.user}, ${other.client || "another browser"}${other.state === "opening" ? ", opening" : ""}. End it to open a new one.`}
-          action={<Banner.Action variant="secondary" icon={<XCircleIcon />} onClick={() => void endOther(other)}>End terminal</Banner.Action>}
+          action={<Banner.Action variant="secondary" onClick={() => void endOther(other)}>End terminal</Banner.Action>}
         />
       )}
       {!other && info && !info.available && canOpen && <Banner variant="alert" title="The terminal is unavailable" description={info.reason} />}
@@ -409,7 +408,7 @@ function TerminalView({ id, name }: { id: string; name: string }) {
         />
         {phase === "checking" || phase === "opening" ? (
           <div role="status" className="absolute inset-0 grid place-items-center p-6 text-center font-sans text-base text-kumo-subtle">
-            {phase === "checking" ? "Checking this device…" : "Opening a terminal…"}
+            {phase === "checking" ? "Checking availability…" : "Opening a terminal…"}
           </div>
         ) : s ? (
           <div ref={scroller} role="log" aria-live="off" aria-label={`Terminal on ${name}`} className="absolute inset-0 overflow-y-auto p-2 [&_*]:transition-none">
@@ -427,17 +426,18 @@ function TerminalView({ id, name }: { id: string; name: string }) {
           </div>
         ) : (
           <div className="absolute inset-0 grid place-items-center p-6 text-center font-sans text-base text-kumo-subtle">
-            PowerShell on {name}
+            No terminal open
           </div>
         )}
       </div>
-      <div id="terminal-help" className="grid gap-2 text-base text-kumo-subtle">
-        <ul className="grid gap-1.5">
-          <li className="flex flex-wrap items-center gap-x-2"><Keys keys="Ctrl+C" /> <span>Interrupts, or copies when text is selected.</span></li>
-          <li className="flex flex-wrap items-center gap-x-2"><Keys keys="Ctrl+V" /> <span>Pastes from this browser.</span></li>
-          <li className="flex flex-wrap items-center gap-x-2"><Keys keys={LEAVE_KEY} /> <span>Moves focus out of the terminal. Tab completes in the shell.</span></li>
+      <div id="terminal-help" className="flex flex-wrap items-center gap-x-6 gap-y-1.5 text-base text-kumo-subtle">
+        {/* A phone or tablet without a mouse has no Ctrl key to press. */}
+        <ul className="mr-auto flex flex-wrap gap-x-6 gap-y-1.5 not-any-pointer-fine:hidden">
+          <li className="flex items-center gap-x-2"><Keys keys="Ctrl+C" /> <span>Interrupt or copy</span></li>
+          <li className="flex items-center gap-x-2"><Keys keys="Ctrl+V" /> <span>Paste</span></li>
+          <li className="flex items-center gap-x-2"><Keys keys={LEAVE_KEY} /> <span>Leave the terminal</span></li>
         </ul>
-        {info?.active && phase === "open" && <p>Ends by <LocalTimestamp timestamp={info.active.endsAt} />.</p>}
+        {info?.active && phase === "open" && <p>Ends by <LocalTimestamp timestamp={info.active.endsAt} /></p>}
       </div>
     </>
   );

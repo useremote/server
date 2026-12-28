@@ -98,11 +98,11 @@ function unavailable(d: AuthData, deviceId: string): { status: number; reason: s
   if (d.server.native_host_enabled === false) return { status: 409, reason: "Hosting is turned off in settings." };
   const link = connectedHost(device);
   if (!link)
-    return { status: 409, reason: "The computer is offline. It may be turned off, locked or disconnected in Remote Connect on the computer." };
+    return { status: 409, reason: "The computer isn't reachable." };
   const level = link.health?.level;
   if (!link.terminalAvailable && (level === "view" || level === "control"))
     return { status: 409, reason: `This computer allows ${level === "view" ? "View only" : "Control"} at most. Change it in Remote Connect on that computer.` };
-  if (!link.terminalAvailable) return { status: 409, reason: "The terminal is turned off on the computer. Someone there can allow it in Remote Connect, under Remote terminal." };
+  if (!link.terminalAvailable) return { status: 409, reason: "The terminal is turned off on the computer. Turn on Remote terminal in Remote Connect there." };
 }
 
 export function endTerminal(link: Host) {

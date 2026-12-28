@@ -87,6 +87,7 @@ async function connectHost(deviceId: string, credential: string) {
   const host = hostSocket(deviceId, credential);
   const hello = await receive(host);
   assert.equal(hello.op, "paired");
+  assert.equal(hello.localHttps, false, "http://localhost has no https beside it here");
   assert.equal(hello.protocol, 1, "the dashboard tells hosts its bridge protocol");
   // Hosts report health as soon as they are accepted; viewers are refused until then.
   host.send(JSON.stringify({ op: "health", adminInput: true, enabled: true, uptime: 1, monitors: [], liveAccess: true }));

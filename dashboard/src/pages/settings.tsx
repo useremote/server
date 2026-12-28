@@ -2,17 +2,16 @@ import { useEffect, useState } from "react";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Switch } from "@cloudflare/kumo/components/switch";
 import { Tabs } from "@cloudflare/kumo/components/tabs";
-import { StethoscopeIcon } from "@phosphor-icons/react";
 import { defaultGlobalSettings, defaultSessionSettings, type PersonalSettings, type ServerSettings, type SettingValue } from "../lib/types";
 import { actions, run, useStore } from "../lib/store";
 import { isAdmin } from "../lib/access";
 import { isOwnerAccount } from "../lib/owner";
-import { automaticReset, changeSetting, globalFields, overrideNotes, personalFields, QUALITY, sessionFields } from "../lib/settings";
+import { automaticReset, changeSetting, globalFields, personalFields, QUALITY, sessionFields } from "../lib/settings";
 import { backend } from "../lib/backend";
 import { navigate, Redirect } from "../lib/router";
-import { AdvancedSection, PageHeader, SaveBar, SettingRow, SettingsSection } from "../components/common";
+import { AdvancedSection, PageHeader, SaveBar, SettingRow } from "../components/common";
 import { ScopeSettings } from "../components/scope-settings";
-import { UpdateChannelSection } from "../components/update";
+import { VersionRow } from "../components/update";
 import { TransferOwnership } from "../components/transfer-ownership";
 import { AppShell } from "../components/shell";
 import { AccountSettings } from "./account";
@@ -56,8 +55,8 @@ function Preferences() {
     <>
       <ScopeSettings fields={preferenceFields} values={draft}
         onChange={(key, value) => setDraft(d => changeSetting(d, key, value))}
-        notes={overrideNotes(draft)} sectionResets={{ Streaming: automaticReset }}
-        descriptions={{ Streaming: "Used for every device you connect to. You can change one device from the toolbar while connected." }}
+        sectionResets={{ Streaming: automaticReset }}
+        tips={{ Streaming: "Your defaults for every device. The toolbar in a session changes them for that device." }}
         defaults={preferenceDefaults} onResetMany={entries => setDraft(d => ({ ...d, ...entries }))} />
       <SaveBar dirty={dirty} saving={saving} onDiscard={() => setDraft(saved)} onSave={async () => {
         setSaving(true);
@@ -72,8 +71,8 @@ function Preferences() {
 
 const pick = (key: string, section: string) => globalFields.filter(f => f.key === key).map(f => ({ ...f, section }));
 const advancedFields = [
-  ...pick("session_idle_timeout_minutes", "Sessions"),
-  ...["max_allowed_stream_resolution", "max_allowed_frame_rate", "max_allowed_bitrate"].flatMap(key => pick(key, "Limit bandwidth")),
+  ...pick("session_idle_timeout_minutes", "Session limits"),
+  ...["max_allowed_stream_resolution", "max_allowed_frame_rate", "max_allowed_bitrate"].flatMap(key => pick(key, "Session limits")),
 ];
 
 function Server() {
@@ -90,25 +89,16 @@ function Server() {
     onResetMany: (entries: Record<string, SettingValue>) => setDraft(d => ({ ...d, ...entries })) };
   return (
     <>
-      <ScopeSettings fields={general} {...settings} />
-      {owner && <>
-        <SettingsSection title="Adding devices">
-          <AdminsAddDevices />
-        </SettingsSection>
-        <SettingsSection title="Troubleshooting">
-          <SettingRow label="Diagnostics" help="Check that Remote Server is set up correctly and can be reached, and copy a report if you need help.">
-            <Button icon={<StethoscopeIcon />} onClick={() => navigate("/settings/diagnostics")}>Run tests</Button>
-          </SettingRow>
-        </SettingsSection>
-      </>}
+      <ScopeSettings fields={general} {...settings} extraRows={{ General: <>
+        {owner && <AdminsAddDevices />}
+        {owner && <SettingRow label="Diagnostics">
+          <Button onClick={() => navigate("/settings/diagnostics")}>Run tests</Button>
+        </SettingRow>}
+        <VersionRow />
+      </> }} />
       <AdvancedSection>
         <ScopeSettings fields={advancedFields} {...settings} />
-        <UpdateChannelSection />
-        {owner && <SettingsSection title="Ownership">
-          <SettingRow label="Transfer ownership">
-            <TransferOwnership />
-          </SettingRow>
-        </SettingsSection>}
+        {owner && <div className="flex justify-end border-t border-kumo-line pt-4"><TransferOwnership /></div>}
       </AdvancedSection>
       <SaveBar dirty={dirty} saving={saving} onDiscard={() => setDraft(saved)} onSave={async () => {
         setSaving(true);
@@ -124,7 +114,7 @@ function AdminsAddDevices() {
   const on = useStore(s => s.policies?.adminsAddDevices ?? true);
   const [saving, setSaving] = useState(false);
   return (
-    <SettingRow label="Admins can add devices" help="Admins can create pairing codes in Add device. Off, only you can.">
+    <SettingRow label="Admins can add devices" tip="Turning this off cancels unused pairing codes created by Admins.">
       <Switch aria-label="Admins can add devices" checked={on} disabled={saving} onCheckedChange={async checked => {
         setSaving(true);
         await run(() => backend.savePolicies({ adminsAddDevices: checked }), "Couldn't change who can add devices",

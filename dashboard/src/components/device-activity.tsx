@@ -67,11 +67,11 @@ export function DeviceActivity({ device, terminals }: { device: Pick<Device, "id
           <li key={s.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Line tone={s.pending ? "warning" : "success"}>{text}</Line>
             {s.pending ? !s.waitingForComputer && device.manages && s.canDisconnect !== false && (
-              <>
+              <span className="flex gap-2">
                 <Button size="sm" variant="primary" loading={approving === s.id} disabled={approving !== null}
                   onClick={async () => { setApproving(s.id); await actions.approveSession(s.id); setApproving(null); }}>Approve</Button>
                 <Button size="sm" variant="secondary-destructive" disabled={approving === s.id} onClick={() => openDialog("disconnect", { sessionId: s.id })}>Deny</Button>
-              </>
+              </span>
             ) : mayEnd && (
               <Button size="sm" variant="secondary-destructive" aria-label={`End ${mine ? "your" : `${s.user}'s`} session on ${device.name}`}
                 onClick={() => openDialog("disconnect", { sessionId: s.id })}>End</Button>

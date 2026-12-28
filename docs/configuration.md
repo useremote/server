@@ -10,7 +10,7 @@ Most people only need the app's **Settings** page. What you set in the dashboard
 | --- | --- | --- | --- |
 | `local` | Only this computer | `https://localhost:<port>` | The default |
 | `lan` | Devices on your home network | `https://<this computer's address>:<port>` | **Let devices on my home network connect directly**, under **Address** |
-| `proxy` | Anyone who can open your domain | Your domain | **Use this address**, under **Address** |
+| `proxy` | Anyone who can open your domain | Your domain | **Use**, under **Address** |
 
 In a terminal, use `remote-server setup --mode local`, `remote-server setup --mode lan` or `remote-server domain connect <domain>`.
 
@@ -38,26 +38,26 @@ The certificate is valid for two years and renews itself with the same key, so p
 
 ## Your own domain
 
-Proxies reach the server at `http://localhost:<port>`. A Cloudflare Tunnel, Tailscale Serve or reverse proxy on the same computer puts your domain in front of it.
+Proxies reach the server at `http://localhost:<port>`. A Cloudflare Tunnel or another reverse proxy on the same computer puts your domain in front of it.
 
 1. Point the tunnel or proxy at `http://localhost:<port>`. In a Cloudflare Tunnel that is the service of the public hostname. `https://localhost:<port>` works too if the proxy doesn't check the certificate. Send every path there and pass WebSocket upgrades.
-2. The address shows up in the app under **Other addresses**. Choose **Use this address**, or run `remote-server domain connect remote.example.com`.
+2. The address shows up in the app under **On your other devices**. Choose **Use**, or run `remote-server domain connect remote.example.com`.
 
-With neither yet, **Show me how** under **Address** has the steps for Tailscale and Cloudflare.
+With neither yet, **Show me how** under **Address** has the steps for a Cloudflare Tunnel.
 
 One address at a time is for your other devices, so a new one replaces the one in use. The app says what changes before it switches. The domain is saved only after a request through it reached this server. Otherwise nothing changes, the address in use stays, and the app says why.
 
-**Check again** only looks whether an address works and never changes anything. **What to do** has the steps for what it found. The app looks at the address in use and the ones a tunnel names by itself while Home shows.
+**Check again** only looks whether an address works and never changes anything. **How to fix** has the steps for what it found. The app looks at the address in use and the ones a tunnel names by itself while Home shows.
 
-**It has to open over https.** Tailscale can also serve a plain http address. The app shows it as `http://`, says that it can't be used yet, and has the command that turns on https.
+**It has to open over https,** with a certificate that browsers accept.
 
 **Before you rely on it,** add a password or a second passkey. A passkey works only at the address it was made at. `https://localhost:<port>` keeps working on this computer, so a broken tunnel locks nobody out.
 
-**If the address doesn't show up,** open your domain once in a browser. The app finds Cloudflare Tunnel and Tailscale by itself, and any other proxy when a request comes through it. Anyone who can send a request through a proxy can put a name in it, so the app checks such an address only when you choose **Check**. Use it only if it's yours.
+**If the address doesn't show up,** open your domain once in a browser. The app finds a Cloudflare Tunnel by itself, and any other proxy when a request comes through it. Anyone who can send a request through a proxy can put a name in it, so the app checks such an address only when you choose **Check**. Use it only if it's yours.
 
-**The list remembers.** An address that was found or used before stays in it. The refresh button looks again at once. **Stop using** goes back to this computer only and keeps the address in the list. Deleting it takes it off the list. It comes back when you refresh, if a tunnel or proxy still leads here.
+**The list remembers.** An address that was found or used before stays in it. The refresh button looks again at once. **Stop using** goes back to this computer only and keeps the address in the list. The tunnel or proxy still leads here, so the server turns away whoever opens the address and says that it isn't in use. It recognizes those visits by the public name or the forwarding headers that the tunnel or proxy sends, as Cloudflare Tunnel does. A proxy that sends neither has to be turned off itself. Deleting it takes it off the list. It comes back when you refresh, if a tunnel or proxy still leads here.
 
-**With a sign-in page in front,** such as Cloudflare Access, your browser opens when you choose the address. Sign in there and the app finishes. Until someone did, the app can't tell whether the address works, and offers **Sign in to check**. Remote Connect can't sign in to such a page, so pair and connect computers at an address without one, such as your home network's.
+**With a sign-in page in front,** such as Cloudflare Access, your browser opens when you choose the address. Sign in there and the app finishes. Until someone did, the app can't tell whether the address works, and offers **Sign in**. Remote Connect can't sign in to such a page, so pair and connect computers at an address without one, such as your home network's.
 
 **If your proxy answers only from outside your network,** `remote-server domain connect <domain> --skip-check` saves the domain unchecked.
 

@@ -4,7 +4,7 @@ import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Input } from "@cloudflare/kumo/components/input";
-import { DesktopIcon, DeviceMobileIcon, DotsThreeIcon, KeyIcon, PasswordIcon, PencilSimpleIcon, PlusIcon, ShieldCheckIcon, TrashIcon, UsbIcon, UserIcon, VaultIcon } from "@phosphor-icons/react";
+import { DesktopIcon, DeviceMobileIcon, DotsThreeIcon, KeyIcon, PasswordIcon, PencilSimpleIcon, ShieldCheckIcon, TrashIcon, UsbIcon, UserIcon, VaultIcon } from "@phosphor-icons/react";
 import { actions, failed, getState, setState, toasts, useStore } from "../lib/store";
 import { call } from "../lib/remote-backend";
 import type { Passkey } from "../lib/types";
@@ -14,25 +14,28 @@ import { RoleBadge } from "../components/role-badge";
 import { AccessCountdown } from "../components/access-countdown";
 import { passkeysUsable } from "../lib/passkeys";
 import { DeleteAccountDialog, UsernameDialog } from "../components/account-dialogs";
+import { Tip } from "../components/tip";
 
 
-function Method({ icon, name, detail, status, action }: { icon: ReactNode; name: string; detail: ReactNode; status?: ReactNode; action: ReactNode }) {
+function Method({ icon, name, detail, status, action }: { icon: ReactNode; name: string; detail?: ReactNode; status?: ReactNode; action: ReactNode }) {
   return (
-    <Row className="flex-wrap py-3">
-      <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-md bg-kumo-tint text-kumo-default [&>svg]:size-4">
+    <Row className="flex-wrap gap-3">
+      <span aria-hidden className="hidden shrink-0 items-center text-kumo-subtle sm:flex [&>svg]:size-4">
         {icon}
       </span>
-      <div className="grid min-w-48 flex-1 gap-0.5">
-        <span className="flex items-center gap-2 text-base font-medium text-kumo-default">
+      <div className="grid min-w-32 flex-1 gap-0.5 [overflow-wrap:anywhere]">
+        <span className="flex flex-wrap items-center gap-2 text-base font-medium text-kumo-default">
           {name}
           {status}
         </span>
-        <span className="text-sm text-kumo-subtle">{detail}</span>
+        {detail && <span className="text-base text-kumo-subtle">{detail}</span>}
       </div>
-      {action}
+      <div className="ml-auto">{action}</div>
     </Row>
   );
 }
+
+const OWNER_STAYS = "Transfer ownership first, in the Server tab under Advanced.";
 
 const on = (label = "On") => (
   <Badge variant="success" appearance="dot">
@@ -43,7 +46,7 @@ const on = (label = "On") => (
 function MethodDialog({ open, onOpenChange, children }: { open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto p-8">
+      <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 sm:p-8">
         {children}
         <DialogClose />
       </Dialog>
@@ -107,20 +110,23 @@ function PasswordForm({ hasPassword, onDone }: { hasPassword: boolean; onDone: (
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
   const [mismatch, setMismatch] = useState(false);
+  const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   return (
     <DialogForm
       title={hasPassword ? "Change password" : "Set a password"}
-      description={hasPassword ? "Use at least 12 characters. Passkeys stay as they are." : "Use at least 12 characters. You'll sign in with your username and this password."}
+      description={hasPassword ? undefined : "Sign in with your username and this password."}
       submit={hasPassword ? "Update password" : "Set password"}
       busy={busy}
       onCancel={onDone}
       onSubmit={async () => {
         if (next !== again) return setMismatch(true);
         setBusy(true);
-        const ok = await actions.changePassword(hasPassword ? current : "", next);
+        setError(undefined);
+        const problem = await actions.changePassword(hasPassword ? current : "", next);
         setBusy(false);
-        if (ok) onDone();
+        if (problem === undefined) onDone();
+        else setError(problem);
       }}
     >
       {hasPassword && <Input label={req("Current password")} type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.currentTarget.value)} required autoFocus />}
@@ -139,13 +145,13 @@ function PasswordForm({ hasPassword, onDone }: { hasPassword: boolean; onDone: (
         label={req("Confirm new password")}
         type="password"
         autoComplete="new-password"
-        placeholder="Repeat the new password"
         value={again}
         onChange={(e) => { setAgain(e.currentTarget.value); setMismatch(false); }}
         error={mismatch ? "The new passwords don't match." : undefined}
         minLength={12}
         required
       />
+      {error && <p role="alert" className="text-base text-kumo-danger">{error}</p>}
     </DialogForm>
   );
 }
@@ -214,9 +220,8 @@ function AuthenticatorForm({ onDone }: { onDone: () => void }) {
           {setup ? <img src={setup.qr} alt="QR code for your authenticator app" className="size-full" /> : <span className="text-sm text-black/60">Loading</span>}
         </div>
         <div className="grid min-w-0 flex-1 gap-1">
-          <span className="text-base font-medium text-kumo-default">Can't scan it?</span>
-          <span className="text-sm text-kumo-subtle">Enter this key in your app:</span>
-          <code className="text-sm break-words text-kumo-default">{setup?.secret ?? ""}</code>
+          <span className="text-base text-kumo-subtle">Can't scan it? Enter this key:</span>
+          <code className="text-base break-words text-kumo-default">{setup?.secret ?? ""}</code>
         </div>
       </div>
       <Input
@@ -256,7 +261,6 @@ function ProfileForm({ onDone }: { onDone: () => void }) {
       }}
     >
       <Input label={req("Name")} autoComplete="name" value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={80} required autoFocus />
-      <Input label="Username" value={me?.username ?? ""} readOnly disabled />
     </DialogForm>
   );
 }
@@ -272,7 +276,7 @@ function ProfileSection({ onEdit, onUsername }: { onEdit: () => void; onUsername
           name={me?.name ?? ""}
           detail={me?.username ?? ""}
           status={me && <><RoleBadge role={me.role} /><AccessCountdown expiresAt={me.expiresAt} /></>}
-          action={<span className="flex flex-wrap gap-2"><Button onClick={onUsername}>Change username</Button><Button icon={<PencilSimpleIcon />} onClick={onEdit}>Edit profile</Button></span>}
+          action={<span className="flex flex-wrap items-center justify-end gap-2"><Button onClick={onEdit}>Edit profile</Button><Button onClick={onUsername}>Change username</Button></span>}
         />
       </Card>
     </section>
@@ -351,13 +355,13 @@ export function AccountSettings() {
   const kindIcon = { pc: <DesktopIcon />, phone: <DeviceMobileIcon />, manager: <VaultIcon />, key: <UsbIcon /> } as const;
   const credentialRows = (list: Passkey[]) =>
     list.map((p) => (
-      <Row key={p.id} className="pl-16">
+      <Row key={p.id} className="sm:pl-11">
         <span aria-hidden className="flex text-kumo-subtle [&>svg]:size-4">
           {kindIcon[p.kind] ?? <KeyIcon />}
         </span>
         <div className="grid min-w-0 flex-1 gap-0.5">
           <span className="truncate text-base text-kumo-default">{p.name}</span>
-          <Meta className="text-sm">
+          <Meta>
             <>Added <LocalTimestamp timestamp={p.added} inline /></>
             {p.lastUsed ? <>Last used <LocalTimestamp timestamp={p.lastUsed} inline /></> : "Not used yet"}
           </Meta>
@@ -402,28 +406,25 @@ export function AccountSettings() {
             icon={<PasswordIcon />}
             name="Password"
             detail={settings?.password ? <>Last changed <LocalTimestamp timestamp={settings.password.changedAt} inline /></> : "Not set up"}
-            status={settings?.password && on()}
             action={<Button onClick={() => show("password")}>{settings?.password ? "Change password" : "Set password"}</Button>}
           />
           <Method
             icon={<KeyIcon />}
             name="Passkeys"
-            detail={usable ? "Sign in with your fingerprint, face or screen lock." : "Passkeys don't work at this address. Sign in with your password here."}
+            detail={usable ? undefined : "Passkeys don't work at this address. Use your password."}
             status={passkeys.length > 0 && on(`${passkeys.length} added`)}
-            action={usable ? <Button icon={<PlusIcon />} onClick={() => show("passkey")}>Add passkey</Button> : null}
+            action={usable ? <Button onClick={() => show("passkey")}>Add passkey</Button> : null}
           />
           {credentialRows(passkeys)}
           <Method
             icon={<ShieldCheckIcon />}
             name="Authenticator app"
-            detail="Asks for a code from the app after you sign in."
             status={settings?.totp && on()}
             action={settings?.totp ? <Button onClick={() => setTotpOffOpen(true)}>Turn off</Button> : <Button onClick={() => show("totp")}>Set up</Button>}
           />
           {(usable || keys.length > 0) && <Method
             icon={<UsbIcon />}
             name="Security key"
-            detail="A hardware key, such as a YubiKey."
             status={keys.length > 0 && on(`${keys.length} added`)}
             action={usable ? <Button onClick={() => show("key")}>Add key</Button> : null}
           />}
@@ -432,17 +433,11 @@ export function AccountSettings() {
       </section>
 
       <BrowserSessions />
-      <section className="grid grid-cols-[minmax(0,1fr)] gap-3">
-        <SectionHeading title="Delete account" />
-        <Card>
-          <Method
-            icon={<TrashIcon />}
-            name="Delete your account"
-            detail={me?.role === "Owner" ? "You are the Owner. First transfer ownership to someone else, in the Server tab under Advanced." : "Deletes your sign-in methods and your access to every device. History keeps a record."}
-            action={<Button variant="secondary-destructive" disabled={!me || me.role === "Owner"} onClick={() => setDeleteAccountOpen(true)}>Delete account</Button>}
-          />
-        </Card>
-      </section>
+      <div className="flex justify-end border-t border-kumo-line pt-4">
+        {me?.role === "Owner"
+          ? <Tip content={OWNER_STAYS}><Button variant="secondary-destructive" aria-disabled="true" aria-description={OWNER_STAYS} className="cursor-not-allowed opacity-50">Delete account</Button></Tip>
+          : <Button variant="secondary-destructive" disabled={!me} onClick={() => setDeleteAccountOpen(true)}>Delete account</Button>}
+      </div>
       </div>
 
       <UsernameDialog open={usernameOpen} onOpenChange={setUsernameOpen} current={me?.username ?? ""} onSave={username => actions.changeUsername(username)} />
@@ -461,7 +456,7 @@ export function AccountSettings() {
       <MethodDialog {...dialogProps("totp")}>{shown === "totp" && <AuthenticatorForm onDone={close} />}</MethodDialog>
 
       <Dialog.Root open={renameOpen} onOpenChange={setRenameOpen}>
-        <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto p-8">
+        <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 sm:p-8">
           <form
             className="grid gap-6"
             onSubmit={(e) => {
@@ -490,7 +485,7 @@ export function AccountSettings() {
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title={`Delete ${target?.name ?? "passkey"}?`}
-        description={settings?.password || all.length > 1 ? "You won't be able to sign in with it any more. Your other sign-in methods still work." : "This is your only way to sign in. Set a password or add another passkey first, or you won't be able to sign in again."}
+        description={settings?.password || all.length > 1 ? "You can't sign in with it any more. Your other sign-in methods still work." : "This is your only way to sign in. Set a password or add another passkey first, or you can't sign in again."}
         confirm="Delete"
         onConfirm={() => target && actions.deletePasskey(target.id)}
       />

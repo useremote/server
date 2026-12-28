@@ -3,8 +3,6 @@ import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
 import { Input } from "@cloudflare/kumo/components/input";
 import { Select } from "@cloudflare/kumo/components/select";
-import { Text } from "@cloudflare/kumo/components/text";
-import { CrownIcon } from "@phosphor-icons/react";
 import { actions, useStore } from "../lib/store";
 import { DialogClose } from "./common";
 
@@ -37,18 +35,17 @@ export function TransferOwnership() {
 
   return (
     <>
-      <Button variant="destructive" icon={<CrownIcon />} onClick={() => show(true)}>Transfer ownership</Button>
+      <Button variant="secondary-destructive" onClick={() => show(true)}>Transfer ownership</Button>
       <Dialog.Root open={open} onOpenChange={show}>
-        <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-5 p-6">
+        <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-5 p-5 sm:p-8">
           <div className="grid gap-1.5">
             <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Transfer ownership</Dialog.Title>
             <Dialog.Description className="text-base text-kumo-subtle">
-              The new Owner takes over this Remote, its settings and its sign-in methods. You become an Admin and keep your own devices. You confirm with your passkey or authenticator code first.
+              {candidates.length === 0 ? "Nobody can take over yet. The new Owner needs an approved account with a way to sign in and no end date."
+                : "They take over this server and its settings. You become an Admin and keep your devices."}
             </Dialog.Description>
           </div>
-          {candidates.length === 0 ? (
-            <Text variant="secondary">Nobody can take over yet. The new Owner needs an approved account with a way to sign in and no end date for their access.</Text>
-          ) : (
+          {candidates.length > 0 && (
             <>
               <Select className="w-full" label="New Owner" placeholder="Choose an account" items={items} value={target} disabled={busy}
                 onValueChange={value => typeof value === "string" && setTarget(value)} />
@@ -59,10 +56,10 @@ export function TransferOwnership() {
             </>
           )}
           <div className="flex justify-end gap-2">
-            <Button disabled={busy} onClick={() => show(false)}>Cancel</Button>
-            <Button variant="destructive" loading={busy} disabled={busy || !chosen || typed.trim().toLowerCase() !== chosen.username} onClick={() => void confirm()}>
+            <Button disabled={busy} onClick={() => show(false)}>{candidates.length ? "Cancel" : "Close"}</Button>
+            {candidates.length > 0 && <Button variant="destructive" loading={busy} disabled={busy || !chosen || typed.trim().toLowerCase() !== chosen.username} onClick={() => void confirm()}>
               Transfer ownership
-            </Button>
+            </Button>}
           </div>
           <DialogClose disabled={busy} />
         </Dialog>

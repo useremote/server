@@ -5,7 +5,7 @@
 // - mode "local": this computer only, https://localhost:<port> on 127.0.0.1 (localhost-certificate.ts).
 // - mode "lan": HTTPS with a self-signed certificate (tls.ts), listening on the chosen LAN address and on loopback only,
 //   origin https://<LAN address>:<port>. Hosts pin the certificate when they pair.
-// - mode "proxy": the user's own reverse proxy, Tailscale Serve or Cloudflare Tunnel in front, publicUrl as the origin,
+// - mode "proxy": the user's own reverse proxy or Cloudflare Tunnel in front, publicUrl as the origin,
 //   listening on 127.0.0.1 and trusting the proxy's X-Forwarded-For.
 //
 // In every mode this computer opens https://localhost:<port>, and the same port takes plain http from this computer for
@@ -233,7 +233,7 @@ const VIRTUAL = /vEthernet|VirtualBox|VMware|Hyper-V|WSL|docker|^br-|^veth|^virb
 /** An IPv4 address only a home network uses: 192.168, 10 or 172.16 to 172.31. */
 export const isHomeAddress = (address: string) => /^(192\.168|10\.\d+|172\.(1[6-9]|2\d|3[01]))\.\d+\.\d+$/.test(address);
 
-/** An IPv4 address the internet can't reach: a home address, or 100.64 to 100.127, which private VPNs such as Tailscale use. */
+/** An IPv4 address the internet can't reach: a home address, or 100.64 to 100.127, which private VPNs use. */
 export const isPrivateAddress = (address: string) => isHomeAddress(address) || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+$/.test(address);
 
 type Interfaces = ReturnType<typeof networkInterfaces>;

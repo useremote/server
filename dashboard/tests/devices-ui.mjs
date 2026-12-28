@@ -218,7 +218,7 @@ try {
   assert.equal(await dialog.getByRole("textbox").count(), 0);
   await dialog.getByRole("button", { name: "Copy pairing code" }).tap();
   await page.waitForFunction(async expected => await navigator.clipboard.readText() === expected, code);
-  await dialog.getByRole("button", { name: "Close", exact: true }).tap();
+  await dialog.getByRole("button", { name: "Close dialog", exact: true }).tap();
   await dialog.waitFor({ state: "hidden" });
   await page.context().close();
   console.log("Headless device onboarding, pairing progress, access limits, settings and sharing passed");

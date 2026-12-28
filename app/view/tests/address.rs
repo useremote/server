@@ -1,9 +1,10 @@
 //! The Address section: looking again, deleting, trusting localhost and the home network switch.
 
 mod fixtures;
-use fixtures::{Harness, PLAIN, TAIL};
+use fixtures::{Harness, SECOND};
 use remote_server_view::address::Do;
 use remote_server_view::Msg;
+use fixtures::{find, words};
 use serde_json::{json, Value};
 
 const DOMAIN: &str = "https://remote.example.com";
@@ -16,6 +17,16 @@ fn sent(h: &Harness, args: Value) -> usize {
 }
 fn opened(h: &Harness) -> Vec<String> {
     h.server.calls.lock().unwrap().iter().filter(|(c, _)| c == "open_url").map(|(_, a)| a["url"].as_str().unwrap().to_string()).collect()
+}
+/// Clicks in a window that shows the whole page.
+fn click(h: &mut Harness, key: &str) {
+    h.ui.resize((960.0, 2000.0), 1.0);
+    fixtures::click(h, key);
+}
+/// The switch dialog's answer.
+fn switch(h: &mut Harness, origin: &str) {
+    act(h, Do::SwitchAsk(origin.into()));
+    act(h, Do::SwitchConfirm);
 }
 fn toast(h: &Harness) -> &str {
     &h.ui.app.toasts.last().unwrap().title
@@ -49,7 +60,7 @@ fn an_address_is_deleted_only_after_it_is_confirmed() {
     act(&mut h, Do::ForgetConfirm);
     assert_eq!(sent(&h, forget.clone()), 1);
     assert!(h.ui.app.links.iter().all(|l| l.origin != DOMAIN));
-    assert_eq!(h.ui.app.toasts.last().unwrap().description, None);
+    assert!(h.ui.app.toasts.is_empty(), "the list shows it");
 
     // The one in use is stopped first, so nobody is cut off by tidying up a list.
     let mut h = Harness::new("overview", "proxy");
@@ -113,6 +124,18 @@ fn hides(h: &mut Harness, what: &str) {
     let all = says(h);
     assert!(!all.iter().any(|t| t.contains(what)), "{what:?} shows: {all:#?}");
 }
+/// How many buttons lead to the steps. Each names its address for screen readers.
+fn fixes(h: &mut Harness) -> usize {
+    says(h).iter().filter(|t| t.starts_with("How to fix")).count()
+}
+/// The words after the dot of the row with this key.
+#[track_caller]
+fn state(h: &mut Harness, key: &str) -> String {
+    h.png();
+    let mut out = String::new();
+    words(find(h.ui.laid().unwrap(), key).unwrap_or_else(|| panic!("no {key}")), &mut out);
+    out.trim().into()
+}
 fn changes(h: &Harness) -> usize {
     let changing = |a: &Value| a["args"][0] == "domain" && !matches!(a["args"][1].as_str(), Some("find" | "check"));
     h.server.calls.lock().unwrap().iter().filter(|(_, a)| changing(a) || a["args"][1] == "set").count()
@@ -123,10 +146,11 @@ fn an_address_is_used_only_after_it_worked_and_someone_confirmed() {
     let mut h = Harness::new("overview", "local+found");
     let offered: Vec<&str> = h.ui.app.other_links().iter().map(|l| l.origin.as_str()).collect();
     assert_eq!(offered, [DOMAIN, "https://old.example.com"], "what a tunnel names comes first");
+    let row = |h: &mut Harness, origin: &str| state(h, &format!("about-{origin}"));
     assert_eq!((sent(&h, json!(["domain", "check", DOMAIN])), changes(&h)), (1, 0), "it is looked at by itself");
     assert_eq!(sent(&h, json!(["domain", "check", "https://old.example.com"])), 0, "anyone can make up a name");
-    shows(&mut h, "Ready to use. It opens from anywhere");
-    shows(&mut h, "You can open the dashboard on your other devices");
+    assert_eq!(row(&mut h, DOMAIN), "Ready");
+    assert_eq!(row(&mut h, "https://old.example.com"), "Not checked");
     act(&mut h, Do::SwitchAsk("https://old.example.com".into()));
     assert!(h.ui.app.address.ask.is_none(), "not before it worked");
 
@@ -138,31 +162,32 @@ fn an_address_is_used_only_after_it_worked_and_someone_confirmed() {
     act(&mut h, Do::SwitchConfirm);
     assert_eq!(sent(&h, json!(["domain", "connect", DOMAIN])), 1);
     assert_eq!(h.ui.app.used(), Some(DOMAIN));
-    assert_eq!(toast(&h), "remote.example.com is in use now");
-    shows(&mut h, "Working. It opens from anywhere");
+    assert_eq!(state(&mut h, "about-used"), "Working");
+    assert!(h.ui.app.toasts.is_empty(), "the list shows it");
     hides(&mut h, "Away from home");
 }
 
 #[test]
 fn a_failed_switch_leaves_the_working_address_shown_as_working() {
     for close in [false, true] {
-        // The tail address works and is in use, and the switch to the other one fails.
-        let mut h = Harness::new("overview", "local+found+tail+refused");
-        h.server.put_in_use(TAIL);
+        // The second address works and is in use, and the switch to the other one fails.
+        let mut h = Harness::new("overview", "local+found+second+refused");
+        h.server.put_in_use(SECOND);
         h.send(Msg::SetupDone);
-        shows(&mut h, "Working. It opens on devices signed in to your Tailscale");
-        act(&mut h, Do::SwitchAsk(DOMAIN.into()));
-        act(&mut h, Do::SwitchConfirm);
-        assert_eq!(h.ui.app.used(), Some(TAIL));
+        assert_eq!(state(&mut h, "about-used"), "Working");
+        switch(&mut h, DOMAIN);
+        assert_eq!(h.ui.app.used(), Some(SECOND));
         shows(&mut h, "Didn't switch to remote.example.com");
-        shows(&mut h, "Working. It opens on devices signed in to your Tailscale");
-        hides(&mut h, "Not working now");
-        shows(&mut h, "It opens something else, not this Remote Server. living-room-pc.tail1234ab.ts.net is still in use.");
-        shows(&mut h, "Can't be used yet");
+        assert_eq!(state(&mut h, "about-used"), "Working");
+        hides(&mut h, "Not working");
+        shows(&mut h, "It opens something else, not this Remote Server. home.example.com is still in use.");
+        assert_eq!(state(&mut h, &format!("about-{DOMAIN}")), "Not ready");
+        assert_eq!(fixes(&mut h), 1, "the banner has the way out, so the row doesn't");
         if close {
             h.send(Msg::Hide("switch-failed".into()));
             hides(&mut h, "Didn't switch");
-            shows(&mut h, "Can't be used yet. It opens something else, not this Remote Server");
+            assert_eq!(state(&mut h, &format!("about-{DOMAIN}")), "Not ready");
+            assert_eq!(fixes(&mut h), 1, "now the row has it");
             // It comes up again only with another try.
             h.send(Msg::Tick);
             hides(&mut h, "Didn't switch");
@@ -172,12 +197,12 @@ fn a_failed_switch_leaves_the_working_address_shown_as_working() {
 
 #[test]
 fn check_again_never_changes_anything() {
-    for (flags, origin, args) in [
-        ("proxy+broken", DOMAIN, json!(["domain", "check", DOMAIN])),
-        ("local+found+broken", DOMAIN, json!(["domain", "check", DOMAIN])),
-        ("local+found", "https://old.example.com", json!(["domain", "check", "https://old.example.com"])),
-        ("local+plain", PLAIN, json!(["domain", "find"])),
+    for (flags, origin, row, found) in [
+        ("proxy+broken", DOMAIN, "about-used", "Not working"),
+        ("local+found+broken", DOMAIN, "about-https://remote.example.com", "Not ready"),
+        ("local+found", "https://old.example.com", "about-https://old.example.com", "Ready"),
     ] {
+        let args = json!(["domain", "check", origin]);
         let mut h = Harness::new("overview", flags);
         let before = sent(&h, args.clone());
         h.ui.send(Msg::Address(Do::Check(origin.into())));
@@ -185,7 +210,7 @@ fn check_again_never_changes_anything() {
         h.settle();
         assert_eq!((sent(&h, args.clone()) - before, changes(&h)), (1, 0), "{flags}");
         assert_eq!(opened(&h), [""; 0], "{flags}: no sign-in page opens");
-        assert!(!h.ui.app.toasts.is_empty(), "{flags}: it says what it found");
+        assert_eq!(state(&mut h, row), found, "{flags}: it says what it found");
     }
 }
 
@@ -193,10 +218,10 @@ fn check_again_never_changes_anything() {
 fn an_address_that_stops_working_says_so_and_stays_in_use() {
     let mut h = Harness::new("overview", "proxy+broken");
     shows(&mut h, "remote.example.com doesn't work now");
-    shows(&mut h, "Not working now");
+    assert_eq!((state(&mut h, "about-used").as_str(), fixes(&mut h)), ("Not working", 1));
     h.send(Msg::Hide("address-down".into()));
     hides(&mut h, "doesn't work now");
-    shows(&mut h, "Not working now. It opens something else, not this Remote Server");
+    assert_eq!((state(&mut h, "about-used").as_str(), fixes(&mut h)), ("Not working", 1));
     assert_eq!((h.ui.app.used(), changes(&h)), (Some(DOMAIN), 0));
 
     // It is looked at again every minute while it fails, and answers that are old say nothing.
@@ -228,17 +253,17 @@ fn an_answer_from_while_the_server_restarts_says_nothing() {
     let toasts = h.ui.app.toasts.len();
     h.ui.send(Msg::Reply(op, Ok(json!({ "state": "failed", "detail": "It didn't answer." }))));
     assert_eq!(h.ui.app.toasts.len(), toasts);
-    shows(&mut h, "Waiting for the server");
+    assert_eq!(state(&mut h, "about-used"), "Restarting");
     h.settle();
     assert_eq!(looks(&h), before + 2, "it is looked at again once the server runs");
-    shows(&mut h, "Working. It opens from anywhere");
+    assert_eq!(state(&mut h, "about-used"), "Working");
 }
 
 #[test]
 fn a_sign_in_page_opens_in_the_browser_as_the_dialog_said() {
     let page = format!("{DOMAIN}/.well-known/remote-server/1");
     let mut h = Harness::new("overview", "local+found+guarded");
-    shows(&mut h, "Ready to use. Cloudflare Access asks people to sign in first");
+    assert_eq!(state(&mut h, &format!("about-{DOMAIN}")), "Ready");
     act(&mut h, Do::SwitchAsk(DOMAIN.into()));
     assert!(says(&mut h).iter().any(|t| t.contains("your browser opens for that")));
     h.ui.send(Msg::Address(Do::SwitchConfirm));
@@ -247,14 +272,14 @@ fn a_sign_in_page_opens_in_the_browser_as_the_dialog_said() {
     assert_eq!(opened(&h), [page.clone()]);
     assert!(h.ui.app.domain.busy);
     shows(&mut h, "Sign in to Cloudflare Access to finish");
-    shows(&mut h, "Waiting for you to sign in");
+    assert_eq!(state(&mut h, &format!("about-{DOMAIN}")), "Signing in");
     if let Some(out) = std::env::var_os("REMOTE_PARITY_OUT") {
         std::fs::create_dir_all(&out).unwrap();
         std::fs::write(std::path::Path::new(&out).join("address-sign-in.png"), h.png()).unwrap();
     }
     h.settle();
     assert!(!h.ui.app.domain.busy && h.ui.app.domain.sign_in.is_none() && h.ui.app.address.attempt.is_none());
-    shows(&mut h, "In use. Cloudflare Access asks people to sign in first");
+    assert_eq!(state(&mut h, "about-used"), "Working");
 
     // Cancelled: the person knows, so nothing is said to have failed.
     let mut h = Harness::new("overview", "local+found+guarded+cancelled");
@@ -264,25 +289,10 @@ fn a_sign_in_page_opens_in_the_browser_as_the_dialog_said() {
 
     // In use, and nobody ever got through: signing in finishes the check, and it stays in use.
     let mut h = Harness::new("overview", "proxy+guarded");
-    shows(&mut h, "In use. Not checked yet, because Cloudflare Access asks for a sign-in first");
-    act(&mut h, Do::SignIn);
+    assert_eq!(state(&mut h, "about-used"), "Not checked");
+    click(&mut h, "sign-in-used");
     assert_eq!((opened(&h), h.ui.app.used()), (vec![page], Some(DOMAIN)));
-    shows(&mut h, "In use. Cloudflare Access asks people to sign in first");
-}
-
-#[test]
-fn an_address_without_https_shows_as_it_opens_and_says_what_to_do() {
-    let mut h = Harness::new("overview", "local+plain");
-    assert_eq!(sent(&h, json!(["domain", "check", PLAIN])), 0, "there is nothing to ask");
-    h.ui.resize((960.0, 680.0), 1.0);
-    let all = says(&mut h).concat();
-    assert!(all.contains("http://living-room-pc.") && !all.contains(PLAIN), "{all}");
-    act(&mut h, Do::SwitchAsk(PLAIN.into()));
-    assert!(h.ui.app.address.ask.is_none());
-    act(&mut h, Do::Fix(PLAIN.into()));
-    shows(&mut h, "tailscale serve --bg 5173");
-    act(&mut h, Do::Check(PLAIN.into()));
-    assert!(h.ui.app.address.guide.is_none());
+    assert_eq!(state(&mut h, "about-used"), "Working");
 }
 
 #[test]
@@ -296,16 +306,16 @@ fn stopping_asks_first_and_goes_back_to_this_computer() {
     act(&mut h, Do::StopConfirm);
     assert_eq!(sent(&h, json!(["domain", "disconnect"])), 1);
     assert!(h.ui.app.used().is_none() && !h.ui.app.domain.busy);
-    shows(&mut h, "Ready to use. It opens from anywhere");
+    assert_eq!(state(&mut h, &format!("about-{DOMAIN}")), "Ready", "it stays in the list");
 }
 
 #[test]
 fn with_the_server_stopped_nothing_is_said_to_work() {
-    let mut h = Harness::new("overview", "proxy+tail+stopped");
-    shows(&mut h, "Offline until you start the server");
-    shows(&mut h, "Found in Tailscale. Not checked yet");
+    let mut h = Harness::new("overview", "proxy+second+stopped");
+    assert_eq!(["about-local", "about-used"].map(|k| state(&mut h, k)), ["Offline", "Offline"]);
+    assert_eq!(state(&mut h, &format!("about-{SECOND}")), "Not checked");
     hides(&mut h, "Working");
-    hides(&mut h, "Ready to use");
+    hides(&mut h, "Ready");
     for what in [Do::Check(DOMAIN.into()), Do::StopAsk, Do::SignIn] {
         act(&mut h, what);
     }
@@ -313,14 +323,92 @@ fn with_the_server_stopped_nothing_is_said_to_work() {
 }
 
 #[test]
-fn the_ways_to_open_it_away_from_home_are_one_click_away() {
+fn how_to_open_it_away_from_home_is_one_click_away() {
     let mut h = Harness::new("overview", "local");
-    shows(&mut h, "Not set up yet");
-    act(&mut h, Do::Away);
-    shows(&mut h, "With Tailscale, for your own devices");
-    act(&mut h, Do::Way(1));
+    shows(&mut h, "Not set up");
+    click(&mut h, "away");
     shows(&mut h, "With Cloudflare, at your own domain");
     act(&mut h, Do::Refresh);
     assert!(h.ui.app.address.guide.is_none());
     assert_eq!(sent(&h, json!(["domain", "find", "--refresh"])), 1);
+}
+
+#[test]
+fn every_address_that_opens_has_a_button_that_opens_it() {
+    for (flags, rows) in [
+        ("local", vec![("open-local", "https://localhost:5173")]),
+        ("", vec![("open-local", "https://localhost:5173"), ("open-origin", "https://192.168.1.20:5173")]),
+        ("proxy+second", vec![("open-local", "https://localhost:5173"), ("open-origin", DOMAIN)]),
+    ] {
+        for (key, url) in rows {
+            let mut h = Harness::new("overview", flags);
+            click(&mut h, key);
+            assert_eq!(opened(&h), [url], "{flags}: {key}");
+        }
+    }
+    // An address that isn't in use turns people away, so there is nothing to open yet.
+    let mut h = Harness::new("overview", "local+found");
+    h.png();
+    assert!(find(h.ui.laid().unwrap(), "open-origin").is_none() && find(h.ui.laid().unwrap(), "copy-origin").is_none());
+    // Stopped: the button is off and says why.
+    let mut h = Harness::new("overview", "stopped");
+    click(&mut h, "open-origin");
+    assert!(opened(&h).is_empty());
+    h.png();
+    assert!(find(h.ui.laid().unwrap(), "open-origin-why").is_some());
+}
+
+/// Without the code, another device could only guess it. The code goes in the part of the address that stays in the browser.
+#[test]
+fn until_there_is_an_owner_every_way_in_brings_the_setup_code() {
+    const CODE: &str = "/#setup=7K2M-QX4T-9RHV-B3NP-W8CJ-5FZD-YA6G-1EKS";
+    for (key, origin) in [("open-dashboard", "https://192.168.1.20:5173"), ("open-origin", "https://192.168.1.20:5173"), ("open-local", "https://localhost:5173")] {
+        let mut h = Harness::new("overview", "owner");
+        click(&mut h, key);
+        assert_eq!(opened(&h), [format!("{origin}{CODE}")], "{key}");
+    }
+    let mut h = Harness::new("overview", "owner");
+    shows(&mut h, "Create the owner account");
+    shows(&mut h, "Setup code");
+    let mut h = Harness::new("overview", "");
+    hides(&mut h, "Create the owner account");
+    hides(&mut h, "Setup code");
+}
+
+#[test]
+fn the_old_address_does_not_come_back_while_a_change_lands() {
+    // Stopped using: the settings from before are read once more, and must not show the address again.
+    let mut h = Harness::new("overview", "proxy");
+    act(&mut h, Do::StopAsk);
+    h.ui.send(Msg::Address(Do::StopConfirm));
+    let done = h.queue.borrow_mut().remove(0);
+    h.ui.send(done);
+    assert!(h.ui.app.domain.busy, "until the settings say so");
+    assert_eq!(state(&mut h, "about-used"), "Stopping");
+    h.settle();
+    assert!(!h.ui.app.domain.busy && h.ui.app.used().is_none());
+
+    let mut h = Harness::new("overview", "local+found");
+    act(&mut h, Do::SwitchAsk(DOMAIN.into()));
+    h.ui.send(Msg::Address(Do::SwitchConfirm));
+    let done = h.queue.borrow_mut().remove(0);
+    h.ui.send(done);
+    assert_eq!(state(&mut h, &format!("about-{DOMAIN}")), "Switching");
+    h.settle();
+    assert_eq!(state(&mut h, "about-used"), "Working");
+}
+
+/// Both groups are in one card, and what was found is in the second.
+#[test]
+fn all_addresses_are_in_one_list() {
+    let mut h = Harness::new("overview", "proxy+second+found");
+    h.ui.resize((960.0, 2000.0), 1.0);
+    let mut text = String::new();
+    words(h.ui.laid().unwrap(), &mut text);
+    let at = |what: &str| text.find(what).unwrap_or_else(|| panic!("{what} is missing: {text}"));
+    let order = ["Address\n", "On this computer\n", "https://localhost:5173", "On your other devices\n", DOMAIN, SECOND, "https://old.example.com"].map(at);
+    assert!(order.is_sorted(), "{order:?} {text}");
+    assert!(!text.contains("Other addresses"));
+    let left = ["about-local", "about-used", &format!("about-{SECOND}")].map(|k| find(h.ui.laid().unwrap(), k).unwrap().rect.x);
+    assert!(left.iter().all(|x| *x == left[0]), "the states stand under each other: {left:?}");
 }

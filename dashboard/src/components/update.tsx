@@ -6,7 +6,7 @@ import { Dialog } from "@cloudflare/kumo/components/dialog";
 import { Tooltip } from "@cloudflare/kumo/components/tooltip";
 import { ArrowCircleUpIcon, ArrowClockwiseIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { CHANNEL_INFO, buildLabel, parseNotes, type Inline } from "@remote/shared/releases";
-import { DialogClose, SettingRow, SettingsSection } from "./common";
+import { DialogClose, SettingRow } from "./common";
 import { call } from "../lib/remote-backend";
 import { actions, getState, snapshot, useStore } from "../lib/store";
 import { formatDate, formatDateTime, formatTime } from "../lib/clock";
@@ -151,13 +151,13 @@ function ReleaseButton({ tooltipSide }: { tooltipSide?: "top" | "right" }) {
     <>
       <Tooltip content={label} side={tooltipSide} render={<Button variant="ghost" shape="square" aria-label={label} icon={icon} onClick={openDialog} />} />
       <Dialog.Root open={open} onOpenChange={setOpen}>
-        <Dialog size="lg" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-6 p-8">
+        <Dialog size="lg" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-6 p-5 sm:p-8">
           <div className="flex items-start gap-3 pr-4">
             <div className="grid flex-1 gap-1.5">
               <Dialog.Title className="text-lg font-semibold">{latest ? "New version available" : "Updates"}</Dialog.Title>
-              <Dialog.Description className="text-base text-kumo-subtle">
-                {latest ? `Remote ${latest.version} is out. Your dashboard is on ${check?.current || "an unknown version"}.` : error ? "The last check didn't finish." : check ? "No verified update is available." : "Checking GitHub for releases."}
-              </Dialog.Description>
+              {!latest && !error && !noKey && <Dialog.Description className="text-base text-kumo-subtle">
+                {check ? "No update available." : "Checking for updates…"}
+              </Dialog.Description>}
             </div>
             <Tooltip
               content="Check now"
@@ -176,22 +176,18 @@ function ReleaseButton({ tooltipSide }: { tooltipSide?: "top" | "right" }) {
           </dl>
           {error && <Banner variant="error" size="sm" title="Couldn't check for updates" description={error} />}
           {!error && latest && (
-            <div className="grid gap-1 rounded-lg bg-kumo-recessed px-4 py-3 text-base ring ring-kumo-line">
+            <div className="grid gap-1 text-base">
               <h3 className="m-0 text-base font-semibold text-kumo-default">Update the deployment</h3>
-              <p className="m-0 text-kumo-subtle">{`${DEPLOY_STEPS} Remote can't install ${latest.version} from this page.`}</p>
+              <p className="m-0 text-kumo-subtle">{DEPLOY_STEPS}</p>
             </div>
           )}
           {!error && !latest && noKey && <Banner variant="alert" size="sm" title="Releases can't be verified" description={check?.blocked} />}
           {shown.length > 0 && <ReleaseLog releases={shown} />}
-          <div className="flex flex-wrap items-center gap-2">
-            {latest && (
-              <LinkButton variant="ghost" href={latest.url} external>
-                View on GitHub
-              </LinkButton>
-            )}
-            <span className="flex-1" />
-            <Button onClick={() => setOpen(false)}>Close</Button>
-          </div>
+          {latest && (
+            <LinkButton className="justify-self-start" href={latest.url} external>
+              View on GitHub
+            </LinkButton>
+          )}
           <DialogClose />
         </Dialog>
       </Dialog.Root>
@@ -199,22 +195,18 @@ function ReleaseButton({ tooltipSide }: { tooltipSide?: "top" | "right" }) {
   );
 }
 
-export function UpdateChannelSection({ locked = false }: { locked?: boolean }) {
+/** The installed version, a row of the server's settings. */
+export function VersionRow() {
   const admin = useStore((s) => isAdmin(s.me));
-  return admin ? <ChannelSection locked={locked} /> : null;
-}
-
-function ChannelSection({ locked }: { locked: boolean }) {
   const check = useStore((s) => s.releases);
   useEffect(() => {
-    if (!locked && !check?.channel) void snapshot.keep(call<ReleaseCheck>("GET", "/api/update"), (releases) => ({ releases })).catch(() => {});
+    if (admin && !check?.channel) void snapshot.keep(call<ReleaseCheck>("GET", "/api/update"), (releases) => ({ releases })).catch(() => {});
   }, []);
   const build = check?.buildChannel;
+  if (!admin) return null;
   return (
-    <SettingsSection title="Updates">
-      <SettingRow label="Installed version">
-        <span className="text-base text-kumo-default">{check?.current && build ? buildLabel(check.current, build) : "Unknown"}</span>
-      </SettingRow>
-    </SettingsSection>
+    <SettingRow label="Installed version">
+      <span className="text-base text-kumo-default">{check?.current && build ? buildLabel(check.current, build) : "Unknown"}</span>
+    </SettingRow>
   );
 }

@@ -2,7 +2,6 @@
 //! popup it opens, the Updates section, the button that shows the advanced settings, and when to look for updates.
 
 use crate::*;
-use std::time::Duration;
 
 // ------------------------------------------------------------------ info
 
@@ -118,8 +117,9 @@ pub struct Updates<'a, M> {
 
 pub fn updates_section<M: Clone>(cx: &mut Cx<M>, u: Updates<M>, about: impl Fn(&mut Cx<M>, &str, Node) -> Node) -> Node {
     let version = if u.version.is_empty() { "Unknown" } else { u.version };
-    let badge = u.badge.map(|b| Badge::new(b).variant(BadgeVariant::Orange).render());
-    let mut rows = vec![about(cx, "version", fact("Version", vec![span().class("tabular-nums").text(version).into()].into_iter().chain(badge).collect()))];
+    // A version that says so itself doesn't need it twice.
+    let badge = u.badge.filter(|b| !version.to_lowercase().contains(&format!("-{}", b.to_lowercase()))).map(|b| Badge::new(b).variant(BadgeVariant::Orange).render());
+    let mut rows = vec![about(cx, "version", fact("Version", vec![span().class("tabular-nums").text(version).into()].into_iter().chain(badge).collect(), None))];
 
     let (mark, says) = match u.state {
         UpdateState::Unchecked => (None, "Not checked yet".to_string()),
@@ -130,16 +130,18 @@ pub fn updates_section<M: Clone>(cx: &mut Cx<M>, u: Updates<M>, about: impl Fn(&
         UpdateState::Problem(why) => (Some(icon("warning-circle").class("text-kumo-warning")), why.into()),
     };
     let when = u.checked_at.filter(|_| u.state != UpdateState::Checking).map(|(t, ago)| checked(&t, ago));
-    let state = div()
-        // It wraps beside the buttons, which go under it only where it would get too narrow to read.
-        .class("flex min-w-48 flex-1 items-start gap-2 text-sm")
+    let mut says = div()
+        .class("flex min-w-0 items-start gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-kumo-brand")
         .child_opt(mark.map(|i| span().class("flex h-lh shrink-0 items-center").child(i)))
-        .child(
-            div()
-                .class("grid min-w-0 flex-1 gap-0.5")
-                .child(span().attr("role", "status").text(says))
-                .child_opt(when.map(|w| span().class("text-kumo-subtle tabular-nums").text(w))),
-        );
+        .child(span().attr("role", "status").class("min-w-0").text(says));
+    if let Some(when) = when {
+        cx.tooltip("update-checked", when);
+        cx.focusable("update-checked");
+        says = says.attr("data-key", "update-checked");
+    }
+    // It wraps beside the buttons, which go under it only where it would get too narrow to read.
+    let long = matches!(u.state, UpdateState::Available(_) | UpdateState::Installing(_) | UpdateState::Problem(_));
+    let state = div().class("flex flex-1 text-sm").class(if long { "min-w-48" } else { "min-w-28" }).child(says);
     let mut buttons = vec![];
     match u.state {
         UpdateState::Available(_) => {
@@ -155,11 +157,11 @@ pub fn updates_section<M: Clone>(cx: &mut Cx<M>, u: Updates<M>, about: impl Fn(&
     }
     buttons.push(btn("check-updates", button("Check for updates").loading(u.checking).disabled(busy)));
     let status = control_row(vec![
-        span().class("w-32 shrink-0 py-1 text-sm text-kumo-subtle").text("Status").into(),
+        span().class(LABEL).class("py-1").text("Status").into(),
         div()
             .class("flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-1")
             .child(state)
-            .child(div().class("flex shrink-0 items-center gap-2").children(buttons))
+            .child(div().class("ml-auto flex shrink-0 items-center gap-2").children(buttons))
             .into(),
     ]);
     rows.push(about(cx, "update-status", status));

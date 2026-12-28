@@ -1,45 +1,16 @@
-//! What the Settings page promises: every setting has an info button that opens a popup and changes nothing, and
+//! What the Settings page and the settings on Backups promise: every setting has an info button that opens a popup and changes nothing, and
 //! updates are looked for only when the person lets the app.
 
 mod fixtures;
-use fixtures::Harness;
+use fixtures::{click, find, key, words, Harness};
 use remote_server_view::{info, Msg, Page, Update};
 use remote_ui::kumo::layout::{Kind, Laid};
 use remote_ui::kumo::Mode;
-use remote_ui::kumo_native::ui::{Button, Input, Key, KeyPress};
+use remote_ui::kumo_native::ui::{Input, Key, KeyPress};
 
 fn press(h: &mut Harness, key: Key) {
     h.ui.input(Input::Key(KeyPress { key, ctrl: false, shift: false, alt: false }));
     h.settle();
-}
-
-fn key(n: &Laid) -> Option<&str> {
-    match &n.kind {
-        Kind::Box(b) => b.key.as_deref(),
-        _ => None,
-    }
-}
-
-fn find<'a>(n: &'a Laid, want: &str) -> Option<&'a Laid> {
-    if key(n) == Some(want) { Some(n) } else { n.children.iter().find_map(|c| find(c, want)) }
-}
-
-fn click(h: &mut Harness, want: &str) {
-    let r = find(h.ui.laid().unwrap(), want).unwrap_or_else(|| panic!("no {want}")).rect;
-    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
-    h.ui.input(Input::Move(x, y));
-    h.ui.input(Input::Down(Button::Left, x, y));
-    h.ui.input(Input::Up(Button::Left, x, y));
-    h.settle();
-}
-
-/// Everything drawn in it.
-fn words(n: &Laid, out: &mut String) {
-    if let Kind::Para(p) = &n.kind {
-        p.pieces.iter().for_each(|p| out.push_str(&p.text));
-        out.push('\n');
-    }
-    n.children.iter().for_each(|c| words(c, out));
 }
 
 /// Settings with the advanced ones open, in a window that shows them all.
@@ -74,11 +45,12 @@ fn infos(n: &Laid, out: &mut Vec<String>) {
 #[test]
 fn every_setting_has_an_info_named_after_it() {
     let mut shown = std::collections::BTreeSet::new();
-    for flags in ["", "custom+two"] {
-        let mut h = all(flags);
+    for (page, flags, least) in [("settings", "", 8), ("settings", "two", 9), ("backups", "custom", 2)] {
+        let mut h = if page == "settings" { all(flags) } else { Harness::new(page, flags) };
+        h.ui.resize((960.0, 4000.0), 1.0);
         let tree = h.ui.accessibility("Settings");
         let mut found = vec![];
-        rows(find(h.ui.laid().unwrap(), "main-settings").unwrap(), &mut found);
+        rows(find(h.ui.laid().unwrap(), &format!("main-{page}")).unwrap(), &mut found);
         let mut settings = 0;
         for row in found {
             let (mut text, mut keys) = (String::new(), vec![]);
@@ -86,6 +58,11 @@ fn every_setting_has_an_info_named_after_it() {
             infos(row, &mut keys);
             // The page's own heading, and the button for the advanced settings.
             if text.starts_with("Settings\n") || find(row, "advanced").is_some() {
+                continue;
+            }
+            // On Backups only what says how long they are kept needs one.
+            if page == "backups" && keys.is_empty() {
+                assert!(!text.contains("keep"), "{text}");
                 continue;
             }
             settings += 1;
@@ -96,7 +73,7 @@ fn every_setting_has_an_info_named_after_it() {
             assert_eq!(tree.nodes.iter().filter(|(_, n)| n.label() == Some(name.as_str())).count(), 1, "{flags}: {name}");
             shown.insert(keys.remove(0));
         }
-        assert!(settings >= 8, "{flags}: only {settings} rows were looked at");
+        assert!(settings >= least, "{page} {flags}: only {settings} rows were looked at");
     }
     let known: std::collections::BTreeSet<_> = info::INFO.iter().map(|i| i.key.to_string()).collect();
     assert_eq!(shown, known, "every text belongs to a setting");
@@ -108,9 +85,10 @@ fn every_setting_has_an_info_named_after_it() {
 
 #[test]
 fn an_info_opens_over_the_page_and_changes_nothing() {
-    let mut h = all("custom");
-    let sent = h.server.calls.lock().unwrap().len();
-    for i in info::INFO.iter().filter(|i| ["startup", "keep-days", "port", "data-folder"].contains(&i.key)) {
+    for i in info::INFO.iter().filter(|i| ["startup", "keep-days", "port", "database"].contains(&i.key)) {
+        let page = if i.key == "keep-days" { Page::Backups } else { Page::Settings };
+        let mut h = if page == Page::Settings { all("") } else { Harness::new("backups", "custom") };
+        let sent = h.server.calls.lock().unwrap().len();
         let button = format!("info-{}", i.key);
         for close in ["escape", "close"] {
             click(&mut h, &button);
@@ -126,10 +104,10 @@ fn an_info_opens_over_the_page_and_changes_nothing() {
             }
             assert_eq!(h.ui.app.info, None, "{close}");
             assert_eq!(focused(&mut h), format!("About {}", i.name), "{close}: the focus goes back");
-            assert!(h.ui.app.page == Page::Settings, "{close}: Settings stays open");
+            assert!(h.ui.app.page == page, "{close}: the page stays open");
         }
+        assert_eq!(h.server.calls.lock().unwrap().len(), sent, "nothing was changed or asked");
     }
-    assert_eq!(h.server.calls.lock().unwrap().len(), sent, "nothing was changed or asked");
 }
 
 #[test]

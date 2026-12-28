@@ -1,10 +1,11 @@
-import { BuildChannelBadge } from "../components/build-channel-badge";
+import { BrandHeader } from "../components/shell";
+import { NewUsername } from "../components/account-dialogs";
 import { useEffect, useState } from "react";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Input } from "@cloudflare/kumo/components/input";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { Text } from "@cloudflare/kumo/components/text";
-import { FingerprintIcon, PasswordIcon } from "@phosphor-icons/react";
+import { FingerprintIcon } from "@phosphor-icons/react";
 import { actions, useStore } from "../lib/store";
 import { call, register } from "../lib/remote-backend";
 import { PageCenter, req } from "../components/common";
@@ -117,11 +118,12 @@ export function InvitationPage() {
   if (token && unusable) {
     return (
       <PageCenter>
-        <LayerCard className="grid w-full max-w-sm gap-5 px-6 py-5">
-          <div className="grid gap-1.5">
+        <LayerCard className="grid w-full max-w-sm gap-6 px-6 py-6">
+          <BrandHeader />
+          <div className="grid gap-1">
             <Text as="h1" variant="heading" size="lg">{unusable.offline ? "Couldn't reach Remote" : "This invitation can't be used"}</Text>
             <Text variant="secondary">{unusable.reason}</Text>
-            {!unusable.offline && <Text variant="secondary">Invitations work once and last ten minutes. Ask the person who invited you for a new link and PIN.</Text>}
+            {!unusable.offline && <Text variant="secondary">Ask for a new link and PIN. Invitations work once and expire in 10 minutes.</Text>}
           </div>
           <div className="grid gap-2">
             {unusable.offline && <Button variant="primary" onClick={() => setAttempt(a => a + 1)}>Try again</Button>}
@@ -135,9 +137,12 @@ export function InvitationPage() {
   if (!token && !me) {
     return (
       <PageCenter>
-        <LayerCard className="grid w-full max-w-sm gap-5 px-6 py-5">
-          <Text as="h1" variant="heading" size="lg">This invitation link is incomplete</Text>
-          <Text variant="secondary">Ask the person who invited you for a new link. Invitations work once and last ten minutes.</Text>
+        <LayerCard className="grid w-full max-w-sm gap-6 px-6 py-6">
+          <BrandHeader />
+          <div className="grid gap-1">
+            <Text as="h1" variant="heading" size="lg">This invitation link is incomplete</Text>
+            <Text variant="secondary">Ask for a new link.</Text>
+          </div>
           <Button variant="primary" onClick={() => location.assign("/sign-in")}>Go to sign in</Button>
         </LayerCard>
       </PageCenter>
@@ -146,27 +151,24 @@ export function InvitationPage() {
 
   return (
     <PageCenter>
-      <LayerCard className="grid w-full max-w-sm gap-5 px-6 py-5">
-        <header className="flex items-center gap-2 text-sm font-medium">
-          Remote
-          <BuildChannelBadge />
-        </header>
+      <LayerCard className="grid w-full max-w-sm gap-6 px-6 py-6">
+        <div className="grid gap-4">
+        <BrandHeader />
         <div className="grid gap-1">
           <Text as="h1" variant="heading" size="lg">{token ? "You're invited to Remote" : "Sign in to Remote"}</Text>
           {token && !me && (mode === "create" || mode === "create-password") && (
-            <Text variant="secondary">An owner or admin approves your access after you sign up.</Text>
+            <Text variant="secondary">An owner or admin must approve your access.</Text>
           )}
-          {token && !preview && <Text variant="secondary" role="status">Checking your invitation</Text>}
+          {token && !preview && <Text variant="secondary" role="status">Checking your invitation…</Text>}
+        </div>
         </div>
         <form className="grid gap-4 text-base" onSubmit={e => { e.preventDefault(); submit(); }}>
           {me ? <Text>Signed in as {me.name} ({me.username})</Text> : mode === "create" || mode === "create-password" ? <>
             <Input label={req("Name")} autoComplete="name" maxLength={80} value={name} onChange={e => setName(e.currentTarget.value)} required />
-            <Input label={req("Username")} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={32} value={username}
-              description="3 to 32 letters, digits, dots, hyphens or underscores."
-              onChange={e => setUsername(e.currentTarget.value.toLowerCase())} required />
+            <NewUsername value={username} onChange={value => setUsername(value.toLowerCase())} />
             {mode === "create-password" && <>
               <Input label={req("Password")} type="password" autoComplete="new-password" placeholder="At least 12 characters" minLength={12} value={password} onChange={e => setPassword(e.currentTarget.value)} required />
-              <Input label={req("Confirm password")} type="password" autoComplete="new-password" placeholder="Repeat the password" minLength={12} value={again} onChange={e => setAgain(e.currentTarget.value)} required />
+              <Input label={req("Confirm password")} type="password" autoComplete="new-password" minLength={12} value={again} onChange={e => setAgain(e.currentTarget.value)} required />
             </>}
           </> : mode === "password" ? <>
             <Input label={req("Username")} autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={e => setUsername(e.currentTarget.value)} required />
@@ -175,9 +177,9 @@ export function InvitationPage() {
             <Input label={req("Six-digit code")} autoComplete="one-time-code" inputMode="numeric" pattern="[0-9 ]{6,7}" maxLength={7} value={code} onChange={e => setCode(e.currentTarget.value)} required autoFocus />
           )}
           {pinField}
-          {error && <p role="alert" className="text-kumo-danger">{error}</p>}
+          {error && <p role="alert" className="text-base text-kumo-danger">{error}</p>}
           {exhausted && <>
-            <Text variant="secondary">Ask the person who invited you for a new link and PIN.</Text>
+            {!error && <Text variant="secondary">Too many wrong PINs. Ask for a new invitation.</Text>}
             <Button type="button" onClick={() => location.assign(me ? "/devices" : "/sign-in")}>{me ? "Open devices" : "I already have an account"}</Button>
           </>}
           <div className="grid gap-2" hidden={exhausted}>
@@ -187,7 +189,7 @@ export function InvitationPage() {
             </>}
             {!me && mode === "create" && <>
               <Button type="submit" variant="primary" icon={<FingerprintIcon />} loading={busy === "passkey"} disabled={!preview} className="w-full justify-center">Continue with passkey</Button>
-              <Button type="button" icon={<PasswordIcon />} disabled={!preview} className="w-full justify-center" onClick={() => switchMode("create-password")}>Use a password instead</Button>
+              <Button type="button" disabled={!preview} className="w-full justify-center" onClick={() => switchMode("create-password")}>Use a password instead</Button>
               <Button type="button" variant="ghost" className="w-full justify-center" onClick={() => switchMode("password")}>I already have an account</Button>
             </>}
             {!me && mode === "create-password" && <>

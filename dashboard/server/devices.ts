@@ -3,6 +3,8 @@ import type { IncomingMessage, Server } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import { allowedInput, ENGINE_STATS_MAX, type EngineMode, readDecoders, readEngineStats, streamConfig, STREAM_RESTART_CLOSE } from "@remote/engine-client";
 import { config } from "./config.ts";
+import { localhostOrigin } from "./server-config.ts";
+import { unusedAddress } from "./unused-address.ts";
 import { checkSameOrigin, closeReason, cookies, HttpError, jsonBody, send, text, type Routes } from "./http.ts";
 import { BRIDGE_PROTOCOL } from "@remote/shared/releases";
 import { administrator, active, approved, authStamp, hashToken, identity, isAdministrator, load, memberAccount, memberLabel, ownerUserId, pendingApproval, requireStepUp, reverifyMinutes, roleOf, accessEnd, update, type Access, type AuthData, type PairedDevice, type Grant } from "./store.ts";
@@ -698,7 +700,8 @@ function register(socket: WebSocket, deviceId: string, owner: string, name: stri
     },
   });
   // The protocol lets the host app offer only updates this dashboard can serve.
-  socket.send(JSON.stringify({ op: "paired", protocol: BRIDGE_PROTOCOL }));
+  // localHttps: a computer paired at localhost shows the address as Remote Server does, over https when that works there.
+  socket.send(JSON.stringify({ op: "paired", protocol: BRIDGE_PROTOCOL, localHttps: config.origin !== localhostOrigin("http", config.port) }));
   probeHost(socket);
 }
 
@@ -1133,6 +1136,9 @@ export function mountEngine(server: Server) {
     };
     try {
       const url = req.url ?? "";
+      // Computers paired at an earlier address stay connected through it while another domain is in use. With none in
+      // use only this computer and, in lan mode, the home network get in, as the app says before it stops using one.
+      if (config.mode !== "proxy" && unusedAddress(req)) return reject();
       // Host apps are not browsers: refuse anything a web page could open.
       if (url === "/api/enroll" || url === "/api/host" || url === "/api/host/revoke" || url === emergencyLockPath) {
         if (req.headers.origin || req.headers.cookie) return reject();

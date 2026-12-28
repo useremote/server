@@ -151,7 +151,7 @@ export function PermissionPromptCode({ device }: { device: Device }) {
       <DismissibleBanner show={device.permissionPrompts === "code"} icon={<ShieldCheckIcon />} title="Finish turning on Windows permission prompts"
         description={`Enter the code shown on ${device.name}.`} action={<Button size="sm" onClick={() => change(true)}>Enter code</Button>} />
       <Dialog.Root open={open} onOpenChange={change}>
-        <Dialog size="base" className="p-6">
+        <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 sm:p-8">
           <form className="grid gap-5" onSubmit={submit}>
             <div className="grid gap-1.5">
               <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Answer Windows permission prompts remotely</Dialog.Title>

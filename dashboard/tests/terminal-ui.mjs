@@ -119,13 +119,13 @@ async function dashboard() {
   await page.keyboard.press("Tab");
   await expectInputs("dir\r\u001b[A\u0003\t");
   assert.equal(await terminalFocused(), true, "Tab stays in the terminal");
-  // Each shortcut is on its own line, one non-interactive chip per key.
+  // Each shortcut is its own item, one non-interactive chip per key.
   const help = page.locator("#terminal-help li");
   assert.equal(await help.count(), 3);
   assert.deepEqual(await help.first().locator("kbd").allTextContents(), ["Ctrl", "C"]);
   assert.deepEqual(await help.nth(2).locator("kbd").allTextContents(), ["Ctrl", "Shift", "F6"]);
   assert.equal(await help.first().locator("button, a, [tabindex]").count(), 0, "chips are not interactive");
-  await help.nth(2).getByText("Moves focus out of the terminal").waitFor();
+  await help.nth(2).getByText("Leave the terminal").waitFor();
   await page.keyboard.press("Control+Shift+F6");
   assert.equal(await terminalFocused(), false, "Ctrl+Shift+F6 leaves the terminal");
   await log.click();

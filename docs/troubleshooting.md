@@ -44,7 +44,7 @@ Only one copy of the app runs for each Windows user, and opening it again shows 
 
 ## Other devices at home can't connect
 
-1. Turn on **Let devices on my home network connect directly** under **Address**, and choose **Apply now** if the app asks.
+1. Turn on **Let devices on my home network connect directly** under **Address**, and choose **Restart** if the app asks.
 2. Run the tests. If Windows Firewall is the problem, choose **Allow**, then **Yes** when Windows asks.
 3. If Windows treats your network as public, set it to private in Windows network settings.
 4. If the server's computer got another address from the router, pair the other computers again. Reserve the address in your router so that it doesn't happen again.
@@ -52,8 +52,9 @@ Only one copy of the app runs for each Windows user, and opening it again shows 
 
 ## Your domain doesn't work
 
-- The app says what is wrong under **Address**, and **What to do** has the steps. **Check again** looks once more and changes nothing.
-- An address that starts with `http://` can't be used. Your tunnel or proxy has to serve https.
+- The app says what is wrong under **Address**, and **How to fix** has the steps. **Check again** looks once more and changes nothing.
+- Your tunnel or proxy has to serve https, with a certificate that browsers accept.
+- "This address isn't in use" means the tunnel works, but Remote Server doesn't use the address. Choose it under **Address**.
 - The tunnel or proxy has to send every path to `http://localhost:<port>` and pass WebSocket upgrades.
 - A computer stays offline behind a sign-in page such as Cloudflare Access, because Remote Connect can't sign in there.
 - `https://localhost:<port>` on the server's computer works even when the tunnel is down.

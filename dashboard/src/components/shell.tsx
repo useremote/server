@@ -82,6 +82,17 @@ export function BrandMark() {
   );
 }
 
+/** The product's name above a page that has no sidebar, such as sign in. */
+export function BrandHeader() {
+  return (
+    <header className="flex items-center gap-2 text-sm font-medium">
+      <BrandMark />
+      {BRAND}
+      <BuildChannelBadge />
+    </header>
+  );
+}
+
 /**
  * One button in both states: its width is the sidebar's, so it narrows from a row to a square with the sidebar, and its
  * height eases from 34px to 40px. The icon keeps its 12px inset, which centres it in the 40px square.
@@ -285,7 +296,7 @@ function StaleBanner() {
     <Banner
       variant="alert"
       title="Can't reach Remote right now"
-      description={`Showing what was last loaded at ${formatTime(since)}. This page catches up on its own once the connection is back.`}
+      description={`Last loaded at ${formatTime(since)}. It updates once the connection is back.`}
       action={<Button size="sm" onClick={() => location.reload()}>Reload</Button>}
     />
   );
@@ -297,7 +308,8 @@ export function AppShell({ crumbs, children }: { crumbs: Crumb[]; children: Reac
   const title = crumbs[crumbs.length - 1]?.label;
   const { path } = useLocation();
   // Settings pages read as one centred column. 864px is the 800px column plus the page padding.
-  const narrow = /^\/settings(\/(account|server|diagnostics))?$|^\/devices\/[^/]+\/settings$/.test(path);
+  // A device's settings are one of its tabs, so they keep the width of the others and the header stays where it is.
+  const narrow = /^\/settings(\/(account|server|diagnostics))?$/.test(path);
   // Read once per page, so a page that opens in the remembered state doesn't animate into it.
   const [startOpen] = useState(() => !storedCollapsed());
   useEffect(() => {

@@ -270,8 +270,15 @@ export const actions = {
       ? run(() => backend.addPasskey(name, kind), "Couldn't add the security key", "Security key added")
       : run(() => backend.addPasskey(name, kind), "Couldn't add the passkey", "Passkey added"),
 
-  changePassword: (current: string, next: string) =>
-    run(() => backend.changePassword(current, next), "Couldn't save the password", current ? "Password updated" : "Password set"),
+  /** Resolves to what went wrong, for the open dialog to show, or to undefined. */
+  async changePassword(current: string, next: string): Promise<string | undefined> {
+    try {
+      await backend.changePassword(current, next);
+      toasts.add({ title: current ? "Password updated" : "Password set", timeout: 5000 });
+    } catch (e) {
+      return e instanceof ConfirmationCancelled ? "" : reason(e);
+    }
+  },
 
   async startAuthenticator() {
     try {
@@ -298,10 +305,10 @@ export const actions = {
     updateDevice(id, { pinned: !d.pinned });
   },
 
-  async editDevice(id: string, name: string, type: DeviceType, organization: Device["organization"]) {
+  async editDevice(id: string, name: string, type: DeviceType, organization: Device["organization"], quiet = false) {
     const d = deviceById(id);
     if (!d?.manages) return false;
-    const ok = await run(() => backend.editDevice(id, name.trim() || d.name, type, organization), "Couldn't update the device", "Device updated");
+    const ok = await run(() => backend.editDevice(id, name.trim() || d.name, type, organization), "Couldn't update the device", quiet ? undefined : "Device updated");
     if (ok) updateDevice(id, { name: name.trim() || d.name, type, organization });
     return ok;
   },

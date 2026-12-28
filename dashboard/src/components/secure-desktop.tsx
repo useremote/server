@@ -11,15 +11,15 @@ import type { LockNeeds, SecureDesktop, UacPrompt } from "../lib/types";
 const promptText = {
   consent: "The device's owner can approve or deny it from their notifications.",
   other: "It needs a password or can't be read. Someone in an Administrative session or at the computer has to answer it.",
-  none: "Someone at the computer needs to answer the Windows permission prompt.",
-  off: "Someone at the computer needs to answer the Windows permission prompt. To answer prompts from elsewhere, turn on \"Answer Windows permission prompts remotely\" in Remote Connect settings on that computer.",
+  none: "Someone at the computer has to answer the Windows permission prompt.",
+  off: "Someone at the computer has to answer the Windows permission prompt. To answer it from here next time, turn on \"Answer Windows permission prompts remotely\" in Remote Connect there.",
 };
 /** What to turn on, and where, before the lock screen can be used from here. */
 const lockText: Record<LockNeeds, string> = {
-  update: "Someone at the computer has to unlock it. To unlock it from here next time, update Remote Connect on that computer first.",
-  helper: "Someone at the computer has to unlock it. To unlock it from here next time, turn on \"Answer Windows permission prompts remotely\" and then \"Use the lock screen remotely\" in Remote Connect settings on that computer.",
-  setting: "Someone at the computer has to unlock it. To unlock it from here next time, turn on \"Use the lock screen remotely\" in Remote Connect settings on that computer.",
-  access: "This session can't use the lock screen. If your account has Administrative access to this computer, connect again with it to unlock it. Otherwise ask the device's owner for it.",
+  update: "Someone at the computer has to unlock it. To do it from here next time, update Remote Connect there.",
+  helper: "Someone at the computer has to unlock it. To do it from here next time, turn on \"Answer Windows permission prompts remotely\" and then \"Use the lock screen remotely\" in Remote Connect there.",
+  setting: "Someone at the computer has to unlock it. To do it from here next time, turn on \"Use the lock screen remotely\" in Remote Connect there.",
+  access: "Unlocking it from here needs an Administrative session. Connect again as Administrative, or ask the device's owner for that access.",
   control: "Only the person in control can use the lock screen, with Administrative access.",
 };
 const text: Record<SecureDesktop, [title: string, body: string]> = {

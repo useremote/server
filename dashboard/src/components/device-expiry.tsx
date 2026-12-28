@@ -17,13 +17,13 @@ export function DeviceExpiry({ device }: { device: Device }) {
   const allowed = !!me && (isOwnerAccount(me) || !!device.owns);
   if (!allowed && !device.expiresAt) return null;
   const help = device.expiresAt
-    ? `Paired until ${formatDateTime(device.expiresAt)}, then removed. Remote Connect asks before each connection.`
-    : "Stays paired until someone removes it.";
+    ? `Paired until ${formatDateTime(device.expiresAt)}`
+    : undefined;
   return (
-    <SettingRow label="Remove automatically" help={help}>
+    <SettingRow label="Remove automatically" help={help} tip={help && "Until then, Remote Connect asks before each connection."}>
       {allowed && (
-        <Select aria-label="Remove automatically" className="w-48" disabled={saving} placeholder={device.expiresAt ? "Change" : "Never"}
-          items={device.expiresAt ? CHOICES : REMOVE_AFTER} value={null}
+        <Select aria-label="Remove automatically" className="w-56 max-sm:w-40" disabled={saving} placeholder="Change"
+          items={device.expiresAt ? CHOICES : REMOVE_AFTER} value={device.expiresAt ? null : "never"}
           onValueChange={async value => {
             if (typeof value !== "string" || !(value in REMOVE_AFTER)) return;
             if (value === "never" && !device.expiresAt) return;

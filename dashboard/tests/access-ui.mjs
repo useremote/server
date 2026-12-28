@@ -74,7 +74,7 @@ try {
   assert.match(code, /^RMT1-/);
   const enrolled = await redeem(origin.replace("http:", "ws:"), code, { name: "Studio laptop", type: "laptop" });
   assert.equal(enrolled.expiresAt, undefined);
-  await pairing.getByText(/^(Device added|Online)$/).waitFor();
+  await pairing.getByText(/^(Device added|Ready)$/).waitFor();
   await pairing.getByText("Studio laptop").waitFor();
   await shot("add-device-added");
   const added = load().devices.find(d => d.name === "Studio laptop");
@@ -93,10 +93,12 @@ try {
   await page.keyboard.press("Escape");
   await page.getByRole("dialog", { name: "Edit device" }).waitFor({ state: "hidden" });
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.getByRole("tab", { name: "Overview" }).click();
+  // Alerts wait for Save like every other setting on this page.
   await page.getByRole("switch", { name: /online and offline/i }).click();
   await shot("device-alerts");
-  await page.waitForTimeout(500);
+  assert.notEqual(load().devices[0].organization?.notify, true, "nothing changes before Save");
+  await button("Save changes").click();
+  await page.getByText("Settings saved").waitFor();
   assert.equal(load().devices[0].organization.notify, true);
   await page.goto(origin + "/settings/account");
   await page.getByText(/this browser/i).first().waitFor();
@@ -162,12 +164,12 @@ try {
   await page.getByText("Invitation ready", { exact: true }).waitFor();
   await dialog.getByText("10 minutes", { exact: false }).waitFor();
   await shot("invite-mobile-link-ready");
-  const link = await dialog.getByLabel("Invite link").inputValue();
+  const link = await dialog.getByRole("group", { name: "Link" }).locator("code").innerText();
   assert.equal(invitationBody.access, "user");
   assert.equal(invitationBody.hours, 2);
   assert.equal("email" in invitationBody, false);
   assert.equal(invitationBody.pin, undefined);
-  const pin = await dialog.locator("code").innerText();
+  const pin = await dialog.getByRole("group", { name: "PIN" }).locator("code").innerText();
   assert.match(pin, /^[0-9A-F]{6}$/);
   assert.equal(new URL(link).search, "");
   assert.deepEqual([...invitationBody.deviceIds].sort(), load().devices.filter(d => ["Test desktop", "Studio laptop"].includes(d.name)).map(d => d.id).sort());
@@ -405,12 +407,13 @@ try {
   await page.getByRole("tab", { name: "Settings" }).waitFor();
   await page.waitForTimeout(800);
   assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Files", "Terminal", "Settings"]);
-  await page.getByRole("heading", { name: "Details", exact: true }).waitFor();
   assert.equal(await page.getByRole("heading", { name: "Health", exact: true }).count(), 0, "Health is part of Details");
+  // This computer never reported anything, so there is no empty Details section.
+  assert.equal(await page.getByRole("heading", { name: "Details", exact: true }).count(), 0);
   await page.getByRole("tab", { name: "Files" }).click();
   await page.getByText("Files aren't available", { exact: true }).waitFor();
   await page.goto(origin + "/devices/" + id + "/terminal");
-  await page.getByRole("heading", { name: "Terminal", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "PowerShell", exact: true }).waitFor();
   assert.equal(await page.getByRole("tab", { name: "Terminal" }).getAttribute("aria-selected"), "true", "the page you are on keeps its tab");
   // The account tab shows every option, with no Advanced section and no single sign-on.
   await page.goto(origin + "/account");
@@ -449,8 +452,8 @@ try {
   assert.equal(await member.evaluate(id => fetch("/api/devices/" + id + "/files/list").then(r => r.status).catch(() => 0), id) >= 400, true);
   // Device settings belong to the people who manage it: the address shows the overview.
   await member.goto(origin + "/devices/" + id + "/settings");
-  await member.getByRole("heading", { name: "Details", exact: true }).waitFor();
-  assert.equal(await member.getByRole("switch", { name: "Require session approval" }).count(), 0);
+  await member.getByRole("heading", { name: "Test desktop" }).waitFor();
+  assert.equal(await member.getByRole("switch").count(), 0, "no settings, only the overview");
   assert.equal(await member.getByRole("heading", { name: "People with access" }).count(), 0);
   assert.equal(await member.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await member.goto(origin + "/settings");

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Badge } from "@cloudflare/kumo/components/badge";
 import { Button } from "@cloudflare/kumo/components/button";
+import { Tooltip } from "@cloudflare/kumo/components/tooltip";
 import { Empty } from "@cloudflare/kumo/components/empty";
 import { Popover } from "@cloudflare/kumo/components/popover";
 import { BellIcon, CursorClickIcon, DesktopIcon, LifebuoyIcon, PlugsConnectedIcon, PlugsIcon, ShieldWarningIcon, UserPlusIcon, XIcon, type Icon } from "@phosphor-icons/react";
@@ -148,7 +149,7 @@ export function NotificationBell() {
             <Button data-close size="sm" variant="ghost" shape="square" aria-label="Close notifications" title="Close" icon={<XIcon />} onClick={() => openChange(false)} />
           </div>
           {items.length === 0 ? (
-            <Empty size="sm" icon={<BellIcon size={32} className="text-kumo-inactive" />} title="No notifications" description="People asking for access, devices that go offline and security messages show up here." className="py-10" />
+            <Empty size="sm" icon={<BellIcon size={32} className="text-kumo-inactive" />} title="No notifications" className="py-10" />
           ) : (
             <ul className="min-h-0 flex-1 divide-y divide-kumo-hairline overflow-y-auto overscroll-contain" aria-label="Notifications">
               {items.map(note => {
@@ -181,7 +182,7 @@ export function NotificationBell() {
                       )}
                     </div>
                     {needsAnswer(note) ? <span /> : (
-                      <Button data-delete size="sm" variant="ghost" shape="square" aria-label={`Delete notification: ${note.title}`} title="Delete" icon={<XIcon />} onClick={() => remove(note)} />
+                      <Tooltip content="Delete notification" render={<Button data-delete size="sm" variant="ghost" shape="square" aria-label={`Delete notification: ${note.title}`} icon={<XIcon />} onClick={() => remove(note)} />} />
                     )}
                   </li>
                 );

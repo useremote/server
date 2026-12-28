@@ -22,9 +22,9 @@ fn home_says_whether_the_server_runs() {
         tree.nodes.iter().any(|(_, node)| node.value() == Some(state))
     };
     let mut h = Harness::new("overview", "stopped");
-    assert!(says(&mut h, "Stopped. Nobody can open the dashboard.") && !says(&mut h, "Running."));
+    assert!(says(&mut h, "Stopped") && !says(&mut h, "Running"));
     let mut h = Harness::new("overview", "");
-    assert!(says(&mut h, "Running."));
+    assert!(says(&mut h, "Running") && !says(&mut h, "Stopped"));
 }
 
 /// Every test is listed, with what needs attention first.
@@ -45,7 +45,7 @@ fn controls(tree: &TreeUpdate) -> impl Iterator<Item = &(NodeId, Node)> {
 
 #[test]
 fn every_control_on_every_screen_has_a_name() {
-    let screens: [(&str, &str, Vec<Msg>); 22] = [
+    let screens: [(&str, &str, Vec<Msg>); 23] = [
         ("overview", "", vec![]),
         ("overview", "stopped+crash+gaveup", vec![]),
         ("overview", "settingserror+crash", vec![]),
@@ -53,16 +53,17 @@ fn every_control_on_every_screen_has_a_name() {
         ("overview", "local+found+untrusted", vec![]),
         ("overview", "proxy+broken", vec![]),
         ("overview", "proxy+broken", vec![Msg::Address(Do::Fix("https://remote.example.com".into()))]),
-        ("overview", "proxy+guarded+tail+gone", vec![]),
-        ("overview", "proxy+tail+stopped", vec![]),
+        ("overview", "proxy+guarded+second+gone", vec![]),
+        ("overview", "proxy+second+stopped", vec![]),
         ("overview", "found", vec![Msg::Address(Do::SwitchAsk("https://remote.example.com".into()))]),
-        ("overview", "local+plain", vec![Msg::Address(Do::Fix(fixtures::PLAIN.into()))]),
+        ("overview", "local+owner+update", vec![]),
         ("overview", "local", vec![Msg::Address(Do::Away)]),
         ("overview", "local+untrusted", vec![Msg::OpenDashboard("https://localhost:5173".into())]),
         ("help", "", vec![]),
         ("backups", "", vec![]),
+        ("backups", "custom+nobackups", vec![Msg::BackupScheduleEdit(true)]),
         ("settings", "", vec![]),
-        ("settings", "custom", vec![]),
+        ("settings", "nodb", vec![Msg::Advanced]),
         ("settings", "proxy", vec![]),
         ("settings", "custom+two", vec![Msg::Advanced]),
         ("settings", "update", vec![Msg::Info(Some("startup"))]),

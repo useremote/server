@@ -1,6 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
+import { MenuAction } from "./menu-action";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Select } from "@cloudflare/kumo/components/select";
 import { Tooltip } from "@cloudflare/kumo/components/tooltip";
@@ -68,7 +69,7 @@ function EditDisplayForm({ screen, label, onCancel, onApply }: {
       </div>
       <div className="grid gap-3">
         <div role="group" aria-label="Resolution" className="grid gap-1.5">
-          <span aria-hidden className="text-sm text-kumo-default">Resolution</span>
+          <span aria-hidden className="text-base font-medium text-kumo-default">Resolution</span>
           <SelectWithCustom label="Resolution" className="w-full" container={portal} value={size} items={sizes}
             onValueChange={setSize}
             custom={{ type: "text", label: "Resolution, custom size", value: draft, maxLength: 11, placeholder: "2560 x 1440", validate: v => {
@@ -77,21 +78,20 @@ function EditDisplayForm({ screen, label, onCancel, onApply }: {
             }, onChange: setDraft }} />
         </div>
         <div role="group" aria-label="Refresh rate" className="grid gap-1.5">
-          <span aria-hidden className="text-sm text-kumo-default">Refresh rate</span>
+          <span aria-hidden className="text-base font-medium text-kumo-default">Refresh rate</span>
           <SelectWithCustom label="Refresh rate" className="w-full" container={portal} value={rate} items={rates}
             onValueChange={setRate}
             custom={{ type: "number", label: "Refresh rate, custom", value: hzDraft, min: HZ_MIN, max: HZ_MAX, unit: "Hz",
               placeholder: "100", onChange: setHzDraft }} />
         </div>
         <div role="group" aria-label="Orientation" className="grid gap-1.5">
-          <span aria-hidden className="text-sm text-kumo-default">Orientation</span>
+          <span aria-hidden className="text-base font-medium text-kumo-default">Orientation</span>
           <Select aria-label="Orientation" className="w-full" container={portal} value={String(orientation)}
             items={Object.fromEntries(orientations.map(o => [String(o.value), o.label]))}
             onValueChange={v => { if (typeof v === "string") setOrientation(Number(v) as Orientation); }} />
         </div>
       </div>
-      <div className="flex items-center gap-2">
-        <span className="flex-1" />
+      <div className="flex justify-end gap-2">
         <Button onClick={onCancel}>Cancel</Button>
         <Button variant="primary" disabled={!changed || !!problem || !!hzProblem} onClick={apply}>Apply</Button>
       </div>
@@ -107,7 +107,6 @@ export function MonitorPicker({ id, selected, reason, offer }: {
   const displays = useMemo(() => toViewDisplays(list), [list]);
   const [armed, setArmed] = useState<string>();
   const [changing, setChanging] = useState(false);
-  const reasonId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
   // The display being edited stays set while the dialog closes, so its fields don't empty during the animation.
   const [editing, setEditing] = useState<{ stream: number; label: string }>();
@@ -144,15 +143,15 @@ export function MonitorPicker({ id, selected, reason, offer }: {
     };
     const showTools = d.virtual && mayManage && !!screen;
     const item = (
-      <DropdownMenu.Item key={d.id} className="min-w-0 flex-1" icon={Number(d.id) === selected ? <CheckIcon /> : undefined}
-        aria-current={Number(d.id) === selected ? "true" : undefined} disabled={!!disabled}
+      <MenuAction key={d.id} className="min-w-0 flex-1" icon={Number(d.id) === selected ? <CheckIcon /> : undefined}
+        aria-current={Number(d.id) === selected ? "true" : undefined} reason={disabled}
         aria-keyshortcuts={showTools && !removeReason ? "Delete" : undefined}
         onClick={() => selectDisplay(id, d.id)}
         onKeyDown={e => {
           if (showTools && e.key === "Delete" && !e.repeat) { e.preventDefault(); remove(); }
         }}>
         <span className="min-w-0 flex-1 truncate">{d.label}</span>
-      </DropdownMenu.Item>
+      </MenuAction>
     );
     if (!showTools) return item;
     // The tools are buttons of their own beside the row, not inside it.
@@ -181,7 +180,7 @@ export function MonitorPicker({ id, selected, reason, offer }: {
     return () => window.clearTimeout(timeout);
   }, [armed]);
   const addReason = disabled || (offer?.driver === "failed" ?
-    "The driver stopped. Restart it in Remote Connect on this computer." : manageReason) || (full ? "Host display limit reached." : "");
+    "The driver stopped. Restart it in Remote Connect on the computer." : manageReason) || (full ? "Host display limit reached." : "");
   return (
     <>
       <DropdownMenu open={menuOpen} onOpenChange={open => { setMenuOpen(open); if (!open) setArmed(undefined); }}>
@@ -190,8 +189,8 @@ export function MonitorPicker({ id, selected, reason, offer }: {
           <DropdownMenu.Group>
             <DropdownMenu.Label>Monitors</DropdownMenu.Label>
             {displays.length > 1 && physical.length > 0 &&
-              <DropdownMenu.Item icon={selected === -1 ? <CheckIcon /> : undefined} aria-current={selected === -1 ? "true" : undefined}
-                disabled={!!disabled} onClick={() => selectDisplay(id, "-1")}>Primary monitor</DropdownMenu.Item>}
+              <MenuAction icon={selected === -1 ? <CheckIcon /> : undefined} aria-current={selected === -1 ? "true" : undefined}
+                reason={disabled} onClick={() => selectDisplay(id, "-1")}>Primary monitor</MenuAction>}
             {physical.map(rowFor)}
           </DropdownMenu.Group>
           {virtual.length > 0 && <>
@@ -202,16 +201,12 @@ export function MonitorPicker({ id, selected, reason, offer }: {
             </DropdownMenu.Group>
           </>}
           {mayManage && <DropdownMenu.Separator />}
-          {mayManage && <DropdownMenu.Item icon={<PlusIcon />} disabled={!!addReason} aria-describedby={addReason ? reasonId : undefined}
-            onClick={() => apply("add")}>Add virtual display</DropdownMenu.Item>}
-          {/* Why Add is off, in words, not only in a tooltip. */}
-          {mayManage && addReason && <p id={reasonId} data-add-reason className="m-0 pb-1.5 pl-8 pr-3 text-sm text-kumo-subtle">
-            {addReason}</p>}
+          {mayManage && <MenuAction icon={<PlusIcon />} reason={addReason} onClick={() => apply("add")}>Add virtual display</MenuAction>}
           {offer?.error && <div role="alert" className="px-3 py-1 text-sm text-kumo-danger">{offer.error}</div>}
         </DropdownMenu.Content>
       </DropdownMenu>
       <Dialog.Root open={editOpen} onOpenChange={setEditOpen}>
-        <Dialog size="sm" className="p-6">
+        <Dialog size="sm" className="p-5 sm:p-8">
           {editing && editScreen && <EditDisplayForm key={editing.stream} screen={editScreen} label={editing.label}
             onCancel={() => setEditOpen(false)}
             onApply={next => {

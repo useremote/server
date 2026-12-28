@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@cloudflare/kumo/components/button";
+import { Label } from "@cloudflare/kumo/components/label";
 import { Loader } from "@cloudflare/kumo/components/loader";
 import { Popover } from "@cloudflare/kumo/components/popover";
 import { Select } from "@cloudflare/kumo/components/select";
@@ -17,10 +18,11 @@ import { accessAtMost, accessLabel } from "../lib/access";
 import { hostLevelLimit } from "../pages/connect";
 import { cx } from "./common";
 import { CustomSelect } from "./custom-select";
-import { PRESET_HELP, PRESET_OPTIONS, sessionFields } from "../lib/settings";
+import { PRESET_OPTIONS, presetTip, sessionFields } from "../lib/settings";
 import { AUTOMATIC, automatic, isManual, OVERRIDE_KEYS, overrideNote, presetOf, type LiveStream } from "../lib/stream-policy";
 import { OrientationControl, ResolutionControl, useStreamedDisplay } from "./stream-display-controls";
 import type { Access, SessionSettings } from "../lib/types";
+import { InfoTip } from "./tip";
 
 type Row = [label: string, value: string | undefined];
 
@@ -90,10 +92,10 @@ export function StreamStatsPanel({ stats, onClose }: { stats: ViewerStats | unde
             Advanced
             <Switch aria-label="Advanced" checked={advanced} onCheckedChange={toggle} />
           </label>
-          <Button variant="ghost" size="sm" shape="square" aria-label="Close statistics" icon={<XIcon />} onClick={onClose} />
+          <Tooltip content="Close" side="left" render={<Button variant="ghost" size="sm" shape="square" aria-label="Close statistics" icon={<XIcon />} onClick={onClose} />} />
         </div>
       </div>
-      {!live && <p className="px-4 py-3 text-sm text-kumo-subtle">No live measurements available.</p>}
+      {!live && <p className="px-4 py-3 text-sm text-kumo-subtle">No measurements yet</p>}
       {live && <div className="px-4 py-3" data-testid="stats-simple">{rows(simple)}</div>}
       {live && advanced && <div className="border-t border-kumo-line px-4 py-3" data-testid="stats-advanced">{rows(details)}</div>}
     </section>
@@ -141,7 +143,7 @@ export function StreamStatus({ stats, deviceId, ready = true, onReconnect }: { s
         <div className="grid max-w-sm justify-items-center gap-3 text-center text-base text-white">
           <p className="m-0 text-lg font-semibold">The stream ended</p>
           <p className="m-0" data-testid="stream-ended-reason">{stats?.message ?? "The session ended."}</p>
-          {!ready && <p className="m-0 text-sm text-white/70" data-testid="stream-ended-host">This computer isn't sharing right now.</p>}
+          {!ready && <p className="m-0 text-base text-white/70" data-testid="stream-ended-host">The computer isn't ready yet.</p>}
           <Button variant={ready ? "primary" : "secondary"} onClick={onReconnect}>Reconnect</Button>
         </div>
       </div>
@@ -156,22 +158,24 @@ export function StreamStatus({ stats, deviceId, ready = true, onReconnect }: { s
   );
 }
 
-/** One setting of the stream panel: its name above, its control below at the full width of the panel. */
-function Field({ label, children }: { label: string; children: ReactNode }) {
+/** One setting of the stream panel: its name above, its control below at the full width of the panel. Its help opens beside it, clear of the buttons around. */
+function Field({ label, tip, children }: { label: string; tip?: string; children: ReactNode }) {
   return (
     <div role="group" aria-label={label} className="grid gap-1.5">
-      <span aria-hidden className="text-sm text-kumo-default">{label}</span>
+      {tip ? <Label className="font-normal text-kumo-default">{label}<InfoTip about={`About ${label}`} tip={tip} side="left" /></Label>
+        : <span aria-hidden className="text-base text-kumo-default">{label}</span>}
       {children}
     </div>
   );
 }
 
-/** A setting Automatic picks: its name with a reset while it is Manual, its control, and what Automatic picked. */
-function OverrideField({ label, manual, note, onReset, children }: { label: string; manual: boolean; note: string; onReset: () => void; children: ReactNode }) {
+/** A setting Automatic picks: its name with what the running stream uses, or a reset while the person set it by hand. */
+function OverrideField({ label, manual, detail, onReset, children }: { label: string; manual: boolean; detail: string; onReset: () => void; children: ReactNode }) {
   return (
     <div role="group" aria-label={label} className="grid gap-1.5">
-      <div className="flex min-h-7 items-center justify-between gap-2">
-        <span aria-hidden className="text-sm text-kumo-default">{label}</span>
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <span aria-hidden className="mr-auto text-base text-kumo-default">{label}</span>
+        {detail && <span className="text-base text-kumo-subtle tabular-nums">{detail}</span>}
         {manual && (
           <Tooltip content="Back to Automatic" side="left" render={
             <Button variant="ghost" size="sm" shape="square" aria-label={`Set ${label} to Automatic`} icon={<ArrowCounterClockwiseIcon />} onClick={onReset} />
@@ -179,7 +183,6 @@ function OverrideField({ label, manual, note, onReset, children }: { label: stri
         )}
       </div>
       {children}
-      <span className="text-xs text-kumo-subtle">{note}</span>
     </div>
   );
 }
@@ -205,10 +208,11 @@ function WatchOnly({ deviceId, stats }: { deviceId: string; stats: ViewerStats |
   if (stats?.access && stats.access !== "view") before.current = stats.access;
   const target: Access = watching ? before.current : "view";
   const reason = reasonFor(target);
+  // The words switch it too, unless they carry the info button.
+  const Line = reason ? "div" : "label";
   return (
-    <div className="grid gap-1">
-      <label className="flex items-center justify-between gap-3 text-sm text-kumo-default">
-        Watch only
+      <Line className="flex min-h-7 items-center justify-between gap-3 text-base text-kumo-default">
+        {reason ? <Label className="font-normal text-kumo-default">Watch only<InfoTip about="Why Watch only is off" tip={reason} /></Label> : <span>Watch only</span>}
         <Switch aria-label="Watch only" checked={watching} disabled={busy || !!reason} onCheckedChange={async () => {
           if (!stats?.sessionId) return;
           setBusy(true);
@@ -219,9 +223,7 @@ function WatchOnly({ deviceId, stats }: { deviceId: string; stats: ViewerStats |
           }
           setBusy(false);
         }} />
-      </label>
-      {reason && <span className="text-xs text-kumo-subtle">{reason}</span>}
-    </div>
+      </Line>
   );
 }
 
@@ -235,12 +237,14 @@ export function StreamControls({ deviceId, stats }: { deviceId: string; stats: V
   const set = <K extends keyof SessionSettings>(key: K, value: SessionSettings[K]) => actions.setSessionSetting(deviceId, key, value);
   const setMany = (entries: Record<string, unknown>) => { for (const [k, v] of Object.entries(entries)) set(k as keyof SessionSettings, v as never); };
   const preset = presetOf(s);
-  // What the running stream uses, for the notes under each setting.
+  // What the running stream uses, for the values beside each setting.
   const live: LiveStream | undefined = stats?.phase === "Connected" ? {
     resolution: stats.resolution, fps: stats.adapt?.peakFps || undefined,
     ceilingKbps: stats.adapt?.ceilingKbps || undefined, adaptedKbps: stats.adapt?.kbps,
   } : undefined;
-  const override = (key: string) => ({ manual: isManual(key, s), note: overrideNote(key, s, live), onReset: () => setMany(AUTOMATIC[key]) });
+  // The control already says Automatic, so only what it picked goes beside the name, once there is a stream to measure.
+  const picked = (key: string) => live && !isManual(key, s) && key !== "stream_latency" ? overrideNote(key, s, live).replace(/^Automatic, (.)/, (_, first: string) => first.toUpperCase()) : "";
+  const override = (key: string, known: unknown) => ({ manual: isManual(key, s), detail: known ? picked(key) : "", onReset: () => setMany(AUTOMATIC[key]) });
   const anyManual = OVERRIDE_KEYS.some(k => isManual(k, s));
   const bitrate = sessionFields.find(f => f.key === "stream_bitrate")!;
   return (
@@ -256,26 +260,25 @@ export function StreamControls({ deviceId, stats }: { deviceId: string; stats: V
               <Popover.Title className="text-base font-semibold">Stream</Popover.Title>
               <Button variant="ghost" size="sm" disabled={!anyManual} onClick={() => setMany(automatic())}>Reset to automatic</Button>
             </div>
-            <Field label="Optimize for">
+            <Field label="Optimize for" tip={presetTip}>
               <div role="group" aria-label="Preset" className={cx(segmentTrack, "grid-cols-3")}>
                 {PRESET_OPTIONS.map(([value, label]) => (
                   <Button key={String(value)} variant="ghost" size="sm" className={segmentButton} aria-pressed={preset === value}
                     onClick={() => set("stream_preset", String(value))}>{label}</Button>
                 ))}
               </div>
-              <span className="text-xs text-kumo-subtle">{PRESET_HELP[preset]}</span>
             </Field>
-            <OverrideField label="Resolution" {...override("stream_resolution")}>
+            <OverrideField label="Resolution" {...override("stream_resolution", live?.resolution)}>
               <ResolutionControl deviceId={deviceId} stats={stats} s={s} container={selectPortal} />
             </OverrideField>
             {/* Only a virtual display can be turned. */}
             {display?.virtual && <Field label="Orientation">
               <OrientationControl deviceId={deviceId} stats={stats} container={selectPortal} />
             </Field>}
-            <OverrideField label="Frame rate" {...override("stream_fps")}>
+            <OverrideField label="Frame rate" {...override("stream_fps", live?.fps)}>
               <CustomSelect field={sessionFields.find(f => f.key === "stream_fps")!} container={selectPortal} className="w-full" value={s.stream_fps} onChange={v => set("stream_fps", Number(v))} />
             </OverrideField>
-            <OverrideField label="Bitrate" {...override("stream_bitrate")}>
+            <OverrideField label="Bitrate" {...override("stream_bitrate", live?.ceilingKbps)}>
               <SelectWithCustom label="Bitrate" className="w-full" container={selectPortal} value={s.stream_bitrate_auto ? "auto" : "custom"} items={{ auto: "Automatic" }}
                 onValueChange={next => set("stream_bitrate_auto", next !== "custom")}
                 custom={{
@@ -286,7 +289,7 @@ export function StreamControls({ deviceId, stats }: { deviceId: string; stats: V
                   },
                 }} />
             </OverrideField>
-            <OverrideField label="Latency" {...override("stream_latency")}>
+            <OverrideField label="Latency" {...override("stream_latency", false)}>
               <Select aria-label="Latency" className="w-full" container={selectPortal} value={s.stream_latency} items={{ auto: "Automatic", lowest: "Lowest" }}
                 onValueChange={v => set("stream_latency", String(v))} />
             </OverrideField>
@@ -306,7 +309,7 @@ export function StreamControls({ deviceId, stats }: { deviceId: string; stats: V
                   icon={s.playback_muted ? <SpeakerSlashIcon /> : <SpeakerHighIcon />} onClick={() => set("playback_muted", !s.playback_muted)} />
               </div>
             </Field>
-            <label className="flex items-center justify-between gap-3 text-sm text-kumo-default">
+            <label className="flex min-h-7 items-center justify-between gap-3 text-base text-kumo-default">
               Reverse scrolling
               <Switch aria-label="Reverse scrolling" checked={s.invert_wheel} onCheckedChange={on => set("invert_wheel", on)} />
             </label>

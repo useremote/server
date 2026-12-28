@@ -591,9 +591,9 @@ async function main(argv: string[]) {
         const { settings } = settingsOrDefaults(paths);
         const links = await listAddresses(paths, { refresh: flags.refresh });
         const away = awayHelp(resolveNetwork(settings, process.env).port);
-        const about = (l: (typeof links)[number]) => settings.mode === "proxy" && settings.publicUrl === l.origin ? "in use" : l.detail ? `can't be used yet: ${l.detail}`
+        const about = (l: (typeof links)[number]) => settings.mode === "proxy" && settings.publicUrl === l.origin ? "in use"
           : !l.detected ? "not found any more" : l.by ? `found in ${l.by}` : "someone opened this server with it, so use it only if it's yours";
-        return done({ links, away }, links.length ? links.map((l) => `${l.insecure ?? l.origin}  ${about(l)}`)
+        return done({ links, away }, links.length ? links.map((l) => `${l.origin}  ${about(l)}`)
           : ["No addresses for your other devices were found. You can set one up:", ...away.flatMap(helpLines)]);
       }
       if (sub === "forget" && arg) {

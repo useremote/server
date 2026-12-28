@@ -1,7 +1,7 @@
 // Connecting the user's own domain (docs/configuration.md#your-own-domain). Proxies always reach the server at http://localhost:<port>;
 // a domain is an address in front of it, saved only after a request through it reached this very server.
 import { readFileSync } from "node:fs";
-import { arrived, ask, asking, checkDomain, currentQuestion, CHECK_PATH, forget, insecure, noteVerified, probe, verified, type Outcome, type Problem, type Question } from "../dashboard/server/domain-check.ts";
+import { arrived, ask, asking, checkDomain, currentQuestion, CHECK_PATH, forget, noteVerified, probe, verified, type Outcome, type Problem, type Question } from "../dashboard/server/domain-check.ts";
 import { helpFor, type Help } from "../dashboard/server/domain-help.ts";
 import { findLinks, forgetLink, rememberLink, type Found, type Link } from "../dashboard/server/links.ts";
 import { checkPublicUrl, defaultSettings, readSettings, resolveNetwork, SettingsError, writeSettings, type ServerSettings } from "../dashboard/server/server-config.ts";
@@ -45,30 +45,23 @@ export async function checkAddress(paths: Paths, typed: string, deps: Pick<Deps,
   const port = localPort(settings);
   const link = (await findLinks(paths.dataDir, port, { look: deps.look })).find((l) => l.origin === origin);
   const about = { origin, used: inUse(paths, origin), notes: notes(paths, origin) };
-  if (link?.insecure) return { ...about, ...insecureHere(link, port) };
   const r = await deps.check(origin, probe(paths.dataDir));
   if (r.state === "connected") return { ...about, state: "ready" };
   if (r.state === "sign-in") return { ...about, state: "sign-in", by: r.by, passed: verified(paths.dataDir) === origin };
   return { ...about, ...r, help: helpFor(r.problem, { origin, by: link?.by ?? "", port }) };
 }
-const insecureHere = (l: Link, port: number) => ({ state: "failed" as const, problem: "http" as const, detail: insecure(new URL(l.insecure!).host), help: helpFor("http", { ...l, port }) });
 
 /** A damaged settings file doesn't hide the addresses. The app says elsewhere what is wrong with it. */
 function saved(paths: Paths): ServerSettings {
   try { return readSettings(paths.dataDir).settings; } catch { return defaultSettings(); }
 }
 
-/** The addresses that lead here or did, with what is wrong where that is known without asking. */
-export async function listAddresses(paths: Paths, { refresh = false, look }: { refresh?: boolean } & Look = {}): Promise<(Link & { problem?: Problem; detail?: string; help?: Help })[]> {
+/** The addresses that lead here or did. */
+export async function listAddresses(paths: Paths, { refresh = false, look }: { refresh?: boolean } & Look = {}): Promise<Link[]> {
   const settings = saved(paths);
   // Also one that was connected before addresses were remembered.
   if (settings.mode === "proxy") try { rememberLink(paths.dataDir, settings.publicUrl); } catch {}
-  const port = localPort(settings);
-  return (await findLinks(paths.dataDir, port, { refresh, look })).map((l) => {
-    if (!l.insecure) return l;
-    const { problem, detail, help } = insecureHere(l, port);
-    return { ...l, problem, detail, help };
-  });
+  return findLinks(paths.dataDir, localPort(settings), { refresh, look });
 }
 
 /**

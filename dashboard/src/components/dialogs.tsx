@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
+import { MenuAction } from "./menu-action";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Input } from "@cloudflare/kumo/components/input";
 import {
@@ -13,7 +14,7 @@ import type { Device, DeviceType } from "../lib/types";
 import { navigate } from "../lib/router";
 import { actions, closeDialog, deviceById, isMine, useStore } from "../lib/store";
 import { deviceIcons } from "../lib/icons";
-import { ConfirmDialog, DialogClose, cx, req } from "./common";
+import { ConfirmDialog, DialogClose, DialogHeader, cx, req } from "./common";
 import { DevicePowerDialog, DevicePowerItems } from "./device-power";
 import { DeviceWakeDialog } from "./device-wake";
 import { StepUpDialog } from "./confirm-identity";
@@ -28,14 +29,14 @@ export function DeviceMenu({ device, trigger = "ghost" }: { device: Device; trig
   return (
     <DropdownMenu>
       <DropdownMenu.Trigger render={<Button variant={trigger} shape="square" aria-label={`More actions for ${device.name}`} icon={<DotsThreeIcon />} />} />
-      <DropdownMenu.Content align="end" className="max-h-[75dvh] w-64 overflow-y-auto">
+      <DropdownMenu.Content align="end" className="max-h-[75dvh] w-52 overflow-y-auto">
         {/* The terminal page says whether this device allows it now (server/terminal.ts). */}
         {device.terminal && <DropdownMenu.Item icon={<TerminalWindowIcon />} onClick={() => navigate(`/devices/${device.id}/terminal`)}>
           Terminal
         </DropdownMenu.Item>}
-        {(device.fileTransfer || device.manages) && <DropdownMenu.Item icon={<FolderIcon />} disabled={device.policy?.privacy.files === false} onClick={() => navigate(`/devices/${device.id}/files`)}>
-          {device.policy?.privacy.files === false ? "Files (turned off for this device)" : "Files"}
-        </DropdownMenu.Item>}
+        {(device.fileTransfer || device.manages) && <MenuAction icon={<FolderIcon />} reason={device.policy?.privacy.files === false ? "File transfers are off in device settings." : undefined} onClick={() => navigate(`/devices/${device.id}/files`)}>
+          Files
+        </MenuAction>}
         {device.manages && <>
           <DropdownMenu.Separator />
           <DevicePowerItems device={device} />
@@ -55,15 +56,6 @@ function useDialog(kind: string) {
   const dialog = useStore((s) => s.dialog);
   const open = dialog.kind === kind;
   return { open, payload: dialog.payload, onOpenChange: (o: boolean) => !o && closeDialog() };
-}
-
-function DialogHeader({ title, description }: { title: string; description?: string }) {
-  return (
-    <div className="grid gap-1.5">
-      <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">{title}</Dialog.Title>
-      {description && <Dialog.Description className="text-base text-kumo-subtle">{description}</Dialog.Description>}
-    </div>
-  );
 }
 
 function Actions({ children }: { children: React.ReactNode }) {
@@ -121,7 +113,7 @@ function EditDeviceDialog() {
 
   return (
     <Dialog.Root open={d.open} onOpenChange={d.onOpenChange}>
-      <Dialog size="lg" className="grid max-h-[calc(100dvh-2rem)] gap-6 overflow-y-auto p-6 sm:p-8">
+      <Dialog size="lg" className="grid max-h-[calc(100dvh-2rem)] gap-6 overflow-y-auto p-5 sm:p-8">
         <DialogHeader title="Edit device" />
         <form
           id="edit-device"
@@ -183,9 +175,8 @@ function AddDeviceDialog() {
   return (
     <Dialog.Root open={d.open} onOpenChange={d.onOpenChange}>
       <Dialog size="lg" className="grid max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] gap-5 overflow-y-auto p-5 sm:p-8">
-        <DialogHeader title="Add device" description="The device you add needs Remote Connect, a small app that lets it accept connections." />
+        <DialogHeader title="Add device" />
         <PairingSetupProgress open={d.open} where={d.payload.where === "another" ? "another" : "this"} onClose={closeDialog} />
-        <Actions><Button onClick={closeDialog}>Close</Button></Actions>
         <DialogClose />
       </Dialog>
     </Dialog.Root>

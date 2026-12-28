@@ -325,7 +325,7 @@ test("the computer going away ends the file manager, and a computer that never a
   host.close();
   await wait(50);
   const state = await (await api(`/api/devices/${id}/files`)).json() as { available: boolean; reason: string };
-  assert.match(state.reason, /offline/);
+  assert.match(state.reason, /isn.t reachable/);
   assert.equal(openFileManagers().length, 0);
 });
 

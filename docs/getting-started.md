@@ -20,8 +20,8 @@ The dashboard may ask for a setup code, so that nobody else can create the owner
 
 At first only this computer can open the dashboard. In the app, look under **Address**:
 
-- **At home:** turn on **Let devices on my home network connect directly**, then choose **Apply now**. Browsers warn once about the server's own certificate.
-- **From anywhere:** point a Cloudflare Tunnel, Tailscale or your own proxy at `http://localhost:<port>`, as the app shows there. The link shows up in the list. Choose **Use**.
+- **At home:** turn on **Let devices on my home network connect directly**, then choose **Restart**. Browsers warn once about the server's own certificate.
+- **From anywhere:** point a Cloudflare Tunnel or your own proxy at `http://localhost:<port>`, as the app shows there. The link shows up in the list. Choose **Use**.
 
 More about both is in [configuration](configuration.md#who-can-reach-the-dashboard).
 

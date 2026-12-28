@@ -158,7 +158,7 @@ function SizeLimitControl({ field, value, disabled, onChange }: { field: Field; 
   const items = { "0x0": "Unlimited", ...Object.fromEntries(LIMIT_SIZES.map(s => [s, s.replace("x", " × ")])), custom: "Custom" };
   return (
     <div className="flex flex-wrap items-start justify-end gap-2">
-      <Select aria-label={field.label} className="w-56" disabled={disabled} value={mode} items={items}
+      <Select aria-label={field.label} className="w-56 max-sm:w-40" disabled={disabled} value={mode} items={items}
         onValueChange={next => {
           setCustom(next === "custom");
           if (next === "custom") { if (unlimited) onChange("1920x1080"); }
@@ -185,7 +185,7 @@ function Control({ field, value, values, defaults, disabled, set, gpus }: {
     for (const g of gpus ?? []) items[`${g.number}:${g.name}`] = `${label(g)}, ${g.codecs.map(c => c.toUpperCase()).join(", ")}`;
     const current = String(value);
     if (!(current in items)) items[current] = `${current.replace(/^\d+:/, "")} (not found, Automatic is used)`;
-    return <Select aria-label={field.label} className="w-56" disabled={disabled} value={current} items={items} onValueChange={v => onChange(String(v))} />;
+    return <Select aria-label={field.label} className="w-56 max-sm:w-40" disabled={disabled} value={current} items={items} onValueChange={v => onChange(String(v))} />;
   }
   if (field.ui === "duration")
     return <DurationControl field={field} value={value as number} fallback={Number(defaults?.[field.key]) || (field.min ?? 1)} disabled={disabled} onChange={onChange} />;
@@ -196,7 +196,7 @@ function Control({ field, value, values, defaults, disabled, set, gpus }: {
     const current = String(value);
     return (
       <div className="flex flex-wrap items-start justify-end gap-2">
-        <Select aria-label={field.label} className="w-56" disabled={disabled} value={current} items={Object.fromEntries(options.map(([o, l]) => [String(o), l]))}
+        <Select aria-label={field.label} className="w-56 max-sm:w-40" disabled={disabled} value={current} items={Object.fromEntries(options.map(([o, l]) => [String(o), l]))}
           onValueChange={v => onChange(String(v))} />
         {value === "custom" && (
           <SizeInputs label={field.label} width={Number(values.stream_custom_width)} height={Number(values.stream_custom_height)} min={SIZE_MIN} max={SIZE_MAX} disabled={disabled}
@@ -209,7 +209,7 @@ function Control({ field, value, values, defaults, disabled, set, gpus }: {
     const auto = values.stream_bitrate_auto !== false;
     const mbps = String(Math.round(Number(value) / 1000));
     return (
-      <SelectWithCustom label={field.label} className="w-56" value={auto ? "auto" : "custom"} disabled={disabled} items={{ auto: "Automatic" }}
+      <SelectWithCustom label={field.label} className="w-56 max-sm:w-40" value={auto ? "auto" : "custom"} disabled={disabled} items={{ auto: "Automatic" }}
         onValueChange={next => set({ stream_bitrate_auto: next !== "custom" })}
         custom={{
           type: "number", label: `${field.label}, custom`, value: mbps, min: field.min ?? 1, max: field.max ?? 150, unit: field.unit ?? "Mbps",
@@ -224,7 +224,7 @@ function Control({ field, value, values, defaults, disabled, set, gpus }: {
     const source = String(value);
     const app = source.startsWith("app:");
     return (
-      <SelectWithCustom label="Stream sound from" className="w-56" value={app ? "custom" : source} disabled={disabled}
+      <SelectWithCustom label="Stream sound from" className="w-56 max-sm:w-40" value={app ? "custom" : source} disabled={disabled}
         items={{ all: "Everything", focused: "The app in focus" }} customLabel="One app"
         onValueChange={next => onChange(next === "custom" ? "app:" : next)}
         custom={{
@@ -242,7 +242,7 @@ function Control({ field, value, values, defaults, disabled, set, gpus }: {
     return (
       <Select
         aria-label={field.label}
-        className="w-56"
+        className="w-56 max-sm:w-40"
         disabled={disabled}
         value={String(value)}
         onValueChange={(v) => onChange(options.find(([o]) => String(o) === v)?.[0] ?? (v as string))}
@@ -251,11 +251,11 @@ function Control({ field, value, values, defaults, disabled, set, gpus }: {
     );
   }
   if (field.control === "number") return <NumberControl field={field} value={value as number} disabled={disabled} onChange={onChange} />;
-  return <Input aria-label={field.label} className="w-56" placeholder={field.placeholder} maxLength={field.maxLength} disabled={disabled} value={value as string} onChange={(e) => onChange(e.currentTarget.value)} />;
+  return <Input aria-label={field.label} className="w-56 max-sm:w-40" placeholder={field.placeholder} maxLength={field.maxLength} disabled={disabled} value={value as string} onChange={(e) => onChange(e.currentTarget.value)} />;
 }
 
-/** Shown only while the field differs from its default; keeps its space when hidden so controls don't shift. */
-function FieldReset({ label, differs, disabled, onReset }: { label: string; differs: boolean; disabled: boolean; onReset: () => void }) {
+/** Shown only while the field differs from its default. Controls are right aligned, so they don't move when it appears. */
+function FieldReset({ label, disabled, onReset }: { label: string; disabled: boolean; onReset: () => void }) {
   return (
     <Tooltip
       content="Reset to default"
@@ -266,9 +266,7 @@ function FieldReset({ label, differs, disabled, onReset }: { label: string; diff
           shape="square"
           aria-label={`Reset ${label} to default`}
           icon={<ArrowCounterClockwiseIcon />}
-          className={differs ? undefined : "invisible"}
-          tabIndex={differs ? undefined : -1}
-          disabled={disabled || !differs}
+          disabled={disabled}
           onClick={onReset}
         />
       }
@@ -289,13 +287,14 @@ export interface SectionReset {
  * one key at a time; a control that sets several keys calls it once per key, so callers update their state with a
  * function of the previous state.
  */
-export function ScopeSettings({ fields, values, onChange, defaults, onResetMany, gpus, disabledReasons, descriptions, notes, sectionResets }: {
-  /** A line under a setting's label in place of its help, such as whether Automatic or the person picked it. */ notes?: Record<string, string>;
+export function ScopeSettings({ fields, values, onChange, defaults, onResetMany, gpus, disabledReasons, tips, sectionResets, extraRows }: {
+  /** Additional controls in the same section, outside the editable draft. */
+  extraRows?: Record<string, ReactNode>;
   /** Sections whose reset button does something else than return to the defaults. */ sectionResets?: Record<string, SectionReset>;
   disabledReasons?: Record<string, string | undefined>;
   gpus?: EncoderGpu[]; fields: Field[]; values: Record<string, SettingValue>; onChange: (key: string, value: SettingValue) => void;
   defaults?: Record<string, SettingValue>; onResetMany?: (entries: Record<string, SettingValue>) => void;
-  /** A line under a section's title. */ descriptions?: Record<string, string>;
+  /** What waits behind the info button of a section's title. */ tips?: Record<string, string>;
 }) {
   const [resetting, setResetting] = useState<{ title: string; entries: Record<string, SettingValue>; custom?: SectionReset }>();
   const sections = sectionsOf(shown(fields));
@@ -311,12 +310,12 @@ export function ScopeSettings({ fields, values, onChange, defaults, onResetMany,
           const custom = sectionResets?.[s.title];
           const customOff = !custom || Object.entries(custom.entries).every(([k, v]) => values[k] === v);
           return (
-            <SettingsSection key={s.title} title={s.title} description={descriptions?.[s.title]}
+            <SettingsSection key={s.title} title={s.title} tip={tips?.[s.title]}
               action={custom && onResetMany ? (
                 <Button variant="ghost" size="sm" disabled={customOff} onClick={() => setResetting({ title: s.title, entries: custom.entries, custom })}>
                   {custom.label}
                 </Button>
-              ) : defaults && onResetMany ? (
+              ) : defaults && onResetMany && live.length > 1 ? (
                 <Button variant="ghost" size="sm" disabled={keys.length === 0} aria-label={`Reset ${s.title} section to defaults`}
                   onClick={() => setResetting({ title: s.title, entries: Object.fromEntries(keys.map(k => [k, defaults[k]])) })}>
                   Reset section
@@ -327,17 +326,21 @@ export function ScopeSettings({ fields, values, onChange, defaults, onResetMany,
                 const own = defaults ? fieldKeys(f).filter(k => Object.hasOwn(defaults, k)) : [];
                 const differs = own.some(k => values[k] !== defaults![k]);
                 return (
-                  <SettingRow key={f.key} label={f.label} help={reason ?? notes?.[f.key] ?? f.help} tip={f.tip}>
-                    {defaults && <FieldReset label={f.label} differs={differs} disabled={!!reason}
-                      onReset={() => {
-                        const entries = Object.fromEntries(own.map(k => [k, defaults[k]]));
-                        if (onResetMany) onResetMany(entries);
-                        else set(entries);
-                      }} />}
-                    <Control field={f} value={values[f.key]} values={values} defaults={defaults} gpus={gpus} disabled={!!reason} set={set} />
+                  <SettingRow key={f.key} label={f.label} help={f.help} tip={reason ?? f.tip}>
+                    {/* The reset stays beside the control's first line, also when a custom value goes below it. */}
+                    <div className="flex max-w-full items-start justify-end gap-2">
+                      {defaults && differs && <span className="flex min-h-9 shrink-0 items-center"><FieldReset label={f.label} disabled={!!reason}
+                        onReset={() => {
+                          const entries = Object.fromEntries(own.map(k => [k, defaults[k]]));
+                          if (onResetMany) onResetMany(entries);
+                          else set(entries);
+                        }} /></span>}
+                      <Control field={f} value={values[f.key]} values={values} defaults={defaults} gpus={gpus} disabled={!!reason} set={set} />
+                    </div>
                   </SettingRow>
                 );
               })}
+              {extraRows?.[s.title]}
             </SettingsSection>
           );
         })}

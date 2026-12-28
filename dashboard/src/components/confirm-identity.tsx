@@ -53,7 +53,7 @@ export function ConfirmIdentity({ methods, description, proof, cancel, retry }: 
   const showPassword = !!methods?.password && (proof !== "strong" || !!methods.totp);
   return (
     <Dialog.Root open={!!methods} onOpenChange={open => { if (!open && !busy) close(); }}>
-      <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-5 p-6">
+      <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-5 p-5 sm:p-8">
         <div className="grid gap-1.5">
           <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Confirm it's you</Dialog.Title>
           <Dialog.Description className="text-base text-kumo-subtle">{description}</Dialog.Description>
@@ -65,7 +65,7 @@ export function ConfirmIdentity({ methods, description, proof, cancel, retry }: 
             <Button className="w-full justify-center" variant="primary" type="submit" disabled={!!busy} loading={busy === "password"}>Confirm</Button>
           </form>
         )}
-        {error && <p role="alert" className="text-sm text-kumo-danger">{error}</p>}
+        {error && <p role="alert" className="text-base text-kumo-danger">{error}</p>}
         <div className="grid gap-2">
           {!!methods?.passkeys.length && passkeysUsable(signInMethods) && (
             <Button className="w-full justify-center" variant={showPassword ? "secondary" : "primary"} icon={<FingerprintIcon />} disabled={!!busy} loading={busy === "passkey"} onClick={() => void confirm("passkey")}>
@@ -97,7 +97,7 @@ export function StepUpDialog() {
   return (
     <ConfirmIdentity
       methods={pending?.methods}
-      description={`${pending?.reason ?? ""} You won't be asked again for a few minutes.`.trim()}
+      description={pending?.reason ?? ""}
       proof={pending?.proof}
       cancel={() => finish(false)}
       retry={() => finish(true)}

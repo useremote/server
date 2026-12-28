@@ -1,13 +1,14 @@
 //! The Address section on Home: where the dashboard opens on this computer and on the other devices, whether that works,
-//! and what else leads here. Rows are named after the question they answer. An address counts only once it reached this
-//! server (cli/domain.ts), and looking at one never changes anything.
+//! and what else leads here. An address counts only once it reached this server (cli/domain.ts), and looking at one
+//! never changes anything.
 
-use crate::view::{action_button, address_text, confirm_dialog, copy_button, segmented, setting_row, text, DIALOG};
+use crate::view::{address_text, confirm_dialog, copy_button, copy_named, setting_row, text, DIALOG};
 use crate::*;
 use remote_ui::kumo::components::Button;
 use remote_ui::kumo::node::{div, el, icon, span};
 use remote_ui::{
-    banner, banner_action, banner_btn, btn, button, closable_banner, dialog, dialog_actions, dialog_heading, ghost_icon, primary, section, with_reason, DialogSize, Tone,
+    banner, banner_action, banner_btn, btn, button, closable_banner, control_row, dialog, dialog_actions, dialog_heading, fact, ghost_icon, group, primary, row_actions, row_icon,
+    section, with_reason, DialogSize, Mark, Tone,
 };
 use std::collections::HashMap;
 
@@ -40,8 +41,6 @@ pub enum Do {
     Fix(String),
     /// How to get an address for away from home.
     Away,
-    /// Picks one of the ways to get one.
-    Way(usize),
     HelpClose,
     OpenPage(String),
     ForgetAsk(String),
@@ -86,9 +85,8 @@ pub struct AddressState {
     /// A switch that didn't happen: to where, and why.
     pub attempt: Option<(String, String)>,
     pub guide: Option<Guide>,
-    /// The ways to get an address, as `domain find` gives them.
-    pub ways: Vec<Help>,
-    way: usize,
+    /// How to get an address for away from home, as `domain find` says.
+    pub away: Option<Help>,
     /// The browser opens for signing in, as the person was told.
     browser: bool,
     /// The address the dialog asks about.
@@ -132,11 +130,8 @@ impl ServerView {
     }
 
     /// Why an address can't be used, and what to do about it.
-    fn problem(&self, origin: &str) -> Option<(&str, &Help)> {
-        match self.link(origin) {
-            Some(Link { problem: Some(_), detail, help, .. }) => Some((detail, help)),
-            _ => self.seen(origin).filter(|s| s.state == "failed").map(|s| (s.detail.as_str(), &s.help)),
-        }
+    pub(crate) fn problem(&self, origin: &str) -> Option<(&str, &Help)> {
+        self.seen(origin).filter(|s| s.state == "failed").map(|s| (s.detail.as_str(), &s.help))
     }
 
     fn usable(&self, origin: &str) -> bool {
@@ -144,7 +139,7 @@ impl ServerView {
     }
 
     /// Why nothing can be done with the addresses now.
-    fn held(&self) -> Option<&'static str> {
+    pub(crate) fn held(&self) -> Option<&'static str> {
         if self.domain.busy {
             Some("Wait until the change is done")
         } else if self.busy() {
@@ -157,16 +152,8 @@ impl ServerView {
     }
 
     /// The address in use, when it doesn't lead here.
-    fn down(&self) -> Option<&str> {
+    pub(crate) fn down(&self) -> Option<&str> {
         self.used().filter(|u| self.running() && self.problem(u).is_some())
-    }
-
-    /// An address a tunnel's own settings name, that works and waits to be used.
-    pub(crate) fn ready_link(&self) -> Option<&Link> {
-        if self.used().is_some() || !self.running() {
-            return None;
-        }
-        self.other_links().into_iter().find(|l| l.sure && l.detected && self.usable(&l.origin))
     }
 
     /// The banners about addresses that may be closed and have something to say now.
@@ -175,7 +162,6 @@ impl ServerView {
             ("address-down", self.down().is_some()),
             ("switch-failed", self.address.attempt.is_some()),
             ("passkeys", !self.domain.notes.is_empty()),
-            ("address-ready", self.ready_link().is_some()),
         ]
         .into_iter()
         .filter(|(_, on)| *on)
@@ -186,18 +172,13 @@ impl ServerView {
     /// Whether an address is looked at without being asked: a tunnel's own settings name it, or it is in use. Anyone can
     /// make up the others.
     fn looks_itself(&self, origin: &str) -> bool {
-        self.in_use(origin) || self.link(origin).is_some_and(|l| l.sure && l.detected && l.problem.is_none())
+        self.in_use(origin) || self.link(origin).is_some_and(|l| l.sure && l.detected)
     }
 
     fn look(&mut self, origin: &str, asked: bool) {
         self.address.looked.insert(origin.into(), self.now());
         self.address.looks.push(Look { origin: origin.into(), asked, void: false });
-        // Without https there is nothing to ask. The tunnel's own settings say when that changed.
-        if self.link(origin).is_some_and(|l| l.problem.is_some()) {
-            self.cli(Op::LinksAgain(origin.into()), &["domain", "find"]);
-        } else {
-            self.cli(Op::Look(origin.into()), &["domain", "check", origin]);
-        }
+        self.cli(Op::Look(origin.into()), &["domain", "check", origin]);
     }
 
     /// Looks at the next address that is due, one at a time and only while Home shows the list.
@@ -235,33 +216,7 @@ impl ServerView {
         let Some(asked) = self.looked(&origin) else { return };
         match r.and_then(|v| parse::<Seen>(v).map_err(|e| e.to_string())) {
             Ok(seen) => {
-                if asked {
-                    let name = host(&origin);
-                    match seen.state.as_str() {
-                        "failed" => self.fail(format!("{name} doesn't work yet"), seen.detail.clone()),
-                        "sign-in" => self.tell(format!("{name} answered"), Some(format!("{} asks people to sign in first.", seen.by))),
-                        _ => self.tell(format!("{name} works"), None),
-                    }
-                }
                 self.address.seen.insert(origin, (seen, self.now()));
-            }
-            Err(e) if asked => self.fail("The address wasn't checked", e),
-            Err(_) => {}
-        }
-    }
-
-    /// Looked again at an address that opened without https.
-    pub(crate) fn links_again_reply(&mut self, origin: String, r: Result<Value, String>) {
-        let asked = self.looked(&origin).unwrap_or_default();
-        match r {
-            Ok(v) => {
-                self.set_links(v);
-                let still = self.link(&origin).filter(|l| l.problem.is_some()).map(|l| (host(&l.shown()).to_string(), l.detail.clone()));
-                match still {
-                    Some((name, why)) if asked => self.fail(format!("{name} doesn't work yet"), why),
-                    None if asked => self.tell("The address changed", Some("The list shows what leads here now.".into())),
-                    _ => {}
-                }
             }
             Err(e) if asked => self.fail("The address wasn't checked", e),
             Err(_) => {}
@@ -289,6 +244,7 @@ impl ServerView {
     fn connect(&mut self, origin: String, wait: bool) {
         self.domain.notes.clear();
         self.domain.busy = true;
+        self.domain.until = None;
         self.address.attempt = None;
         let mut args = vec!["domain".to_string(), "connect".into(), origin.clone()];
         if wait {
@@ -312,9 +268,8 @@ impl ServerView {
             }
             return;
         }
-        self.domain.busy = false;
         let sign_in = self.domain.sign_in.take();
-        let used = self.in_use(&origin);
+        let failed = r.is_err();
         match r {
             Ok(v) => {
                 self.domain.notes = parse(v["notes"].clone()).unwrap_or_default();
@@ -325,7 +280,6 @@ impl ServerView {
                 let now = self.now();
                 self.address.seen.insert(origin.clone(), (Seen { state: state.into(), by, passed: true, ..Default::default() }, now));
                 self.address.looked.insert(origin.clone(), now);
-                self.tell(format!("{} {}", host(&origin), if used { "works" } else { "is in use now" }), None);
             }
             // Someone who chose Cancel knows.
             Err(e) if e.contains("Cancelled") => {}
@@ -337,32 +291,44 @@ impl ServerView {
                 self.hidden.retain(|h| h != "switch-failed");
             }
         }
-        self.after_change();
+        self.after_change(failed);
     }
 
     pub(crate) fn stop_reply(&mut self, r: Result<Value, String>) {
-        self.domain.busy = false;
-        self.address.stopping = false;
+        let failed = r.is_err();
         match r {
             Ok(_) => {
                 self.domain.notes.clear();
                 self.address.attempt = None;
                 self.restart_needed = false;
-                self.tell("The address isn't used any more", Some("Only this computer opens the dashboard now.".into()));
             }
             Err(e) => self.fail("The address is still in use", e),
         }
-        self.after_change();
+        self.after_change(failed);
     }
 
-    fn after_change(&mut self) {
+    /// The change stays under way until the settings show it, so the old address doesn't come back for a moment.
+    fn after_change(&mut self, failed: bool) {
         self.st.reset_on_config = true;
-        self.refresh_config();
         self.refresh_status();
+        let n = self.refresh_config();
+        self.domain.until = Some(n);
+        if failed {
+            self.address_landed(n);
+        }
         self.run_checks();
     }
 
-    pub(crate) fn address(&mut self, what: Do, ctl: &mut Ctl<Msg>) {
+    /// The settings from read `n` are shown.
+    pub(crate) fn address_landed(&mut self, n: u64) {
+        if self.domain.until.is_some_and(|until| n >= until) {
+            self.domain.until = None;
+            self.domain.busy = false;
+            self.address.stopping = false;
+        }
+    }
+
+    pub(crate) fn address(&mut self, what: Do) {
         match what {
             Do::Refresh => {
                 self.address.guide = None;
@@ -404,6 +370,7 @@ impl ServerView {
             Do::StopConfirm => {
                 if std::mem::take(&mut self.address.stop) && self.held().is_none() {
                     self.domain.busy = true;
+                    self.domain.until = None;
                     self.address.stopping = true;
                     self.cli(Op::DomainOff, &["domain", "disconnect"]);
                 }
@@ -412,10 +379,6 @@ impl ServerView {
                 self.address.guide = self.problem(&origin).map(|(detail, help)| Guide::Fix { origin: origin.clone(), detail: detail.into(), help: help.clone() });
             }
             Do::Away => self.address.guide = Some(Guide::Away),
-            Do::Way(i) => {
-                self.address.way = i;
-                ctl.focus(Some(&format!("way-{i}")));
-            }
             Do::HelpClose => self.address.guide = None,
             Do::OpenPage(url) => self.open_page(url),
             Do::ForgetAsk(origin) => {
@@ -457,7 +420,7 @@ impl ServerView {
     fn set_links(&mut self, v: Value) {
         self.links = parse(v["links"].clone()).unwrap_or_default();
         if let Ok(ways) = parse::<Vec<Help>>(v["away"].clone()) {
-            self.address.ways = ways;
+            self.address.away = ways.into_iter().next();
         }
     }
 
@@ -498,11 +461,10 @@ impl ServerView {
                 if self.address.attempt.as_ref().map(|(o, _)| o) == gone.as_ref() {
                     self.address.attempt = None;
                 }
-                self.tell("Address deleted", None);
                 ctl.focus(Some("links-refresh"));
                 // Someone began to use it in a terminal meanwhile.
                 if v["disconnected"] == true {
-                    self.after_change();
+                    self.after_change(false);
                 }
             }
             Err(e) => self.fail("The address wasn't deleted", e),
@@ -513,6 +475,7 @@ impl ServerView {
         self.address.trusting = false;
         match r {
             Ok(_) => {
+                self.status_reads.void();
                 if let Some(s) = &mut self.status {
                     s.local.trusted = true;
                 }
@@ -528,39 +491,18 @@ impl ServerView {
     }
 }
 
-/// How an address is doing, in front of the words that say it.
-#[derive(Clone, Copy, PartialEq)]
-enum Mark {
-    Plain,
-    Good,
-    Bad,
-}
-
-/// An address with the question it answers above it, how it is doing below, and its buttons, which go under it where both
-/// don't fit.
-fn entry(cx: &mut Cx<Msg>, title: Option<&str>, address: Option<&str>, key: &str, (mark, about): (Mark, String), actions: Vec<Node>) -> Node {
-    let key = format!("about-{key}");
-    let sign = match mark {
-        Mark::Plain => None,
-        Mark::Good => Some(icon("check-circle").class("size-4 text-kumo-success")),
-        Mark::Bad => Some(icon("warning-circle").class("size-4 text-kumo-warning")),
-    };
-    cx.tooltip(&key, &about);
-    let state = div()
-        .class("flex min-w-0 items-start gap-1.5 text-kumo-subtle")
-        .child_opt(sign.map(|i| span().class("flex h-lh shrink-0 items-center").child(i)))
-        .child(span().attr("role", "status").attr("data-key", key).class("min-w-0 flex-1").text(about));
-    div()
-        .class("flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2 border-t border-kumo-hairline px-4 py-2.5 first:border-t-0")
-        .child(
-            div()
-                .class("grid min-w-64 flex-1 gap-0.5 text-sm")
-                .child_opt(title.map(|t| span().class("font-medium").text(t)))
-                .child_opt(address.map(address_text))
-                .child(state),
-        )
-        .child(div().class("ml-auto flex items-center gap-2").children(actions))
-        .into()
+/// An address, with how it is doing in the column of the labels, as everywhere on the page. What can be done about it goes
+/// under the address where both don't fit.
+fn entry(cx: &mut Cx<Msg>, key: &str, address: &str, (mark, words, more): (Mark, &str, Option<String>), buttons: Vec<Node>, icons: Vec<Node>) -> Node {
+    let state = remote_ui::state(cx, &format!("about-{key}"), mark, words, more.as_deref());
+    control_row(vec![
+        div().class("flex w-32 shrink-0 py-1").child(state).into(),
+        div()
+            .class("flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1")
+            .child(div().class("flex min-w-36 flex-1 py-1").child(address_text(address)))
+            .child(row_actions(buttons, icons))
+            .into(),
+    ])
 }
 
 /// A button that says why it is off.
@@ -574,20 +516,35 @@ fn held_btn(v: &ServerView, cx: &mut Cx<Msg>, key: &str, label: &str, b: Button,
     }
 }
 
-fn plain_btn(cx: &mut Cx<Msg>, key: &str, label: &str, msg: Do) -> Node {
-    cx.on_click(key, Msg::Address(msg));
-    btn(key, button(label))
+/// An icon button that says what it does, or why it is off.
+fn icon_btn(cx: &mut Cx<Msg>, key: &str, glyph: &str, does: &str, label: &str, why: Option<&str>, busy: bool, msg: Msg) -> Node {
+    let b = row_icon(icon(glyph), label).loading(busy);
+    if let Some(why) = why {
+        return with_reason(cx, key, label, why, btn(key, b.disabled(true)));
+    }
+    if !busy {
+        cx.on_click(key, msg);
+    }
+    cx.tooltip(key, does);
+    btn(key, b.disabled(busy))
+}
+
+/// Opens the dashboard at one address. Until there is an owner, it takes the setup code along.
+fn open_btn(v: &ServerView, cx: &mut Cx<Msg>, key: &str, s: &Status, origin: &str) -> Node {
+    let url = s.setup_code.as_ref().map_or_else(|| origin.to_string(), |code| format!("{origin}/#setup={code}"));
+    let why = (!v.running()).then_some("Start the server first");
+    icon_btn(cx, key, "arrow-square-out", "Open", &format!("Open {}", host(origin)), why, false, Msg::OpenDashboard(url))
+}
+
+fn fix_btn(cx: &mut Cx<Msg>, key: &str, origin: &str) -> Node {
+    cx.on_click(key, Msg::Address(Do::Fix(origin.into())));
+    btn(key, button("How to fix").aria_label(&format!("How to fix {}", host(origin))))
 }
 
 fn trash(v: &ServerView, cx: &mut Cx<Msg>, l: &Link) -> Node {
-    let key = format!("forget-{}", l.origin);
     let busy = v.address.forgetting.as_deref() == Some(l.origin.as_str());
-    let off = v.domain.busy || v.address.forgetting.is_some();
-    if !off {
-        cx.on_click(&key, Msg::Address(Do::ForgetAsk(l.origin.clone())));
-    }
-    cx.tooltip(&key, "Delete");
-    btn(&key, ghost_icon(icon("trash"), &format!("Delete {}", host(&l.shown()))).loading(busy).disabled(off))
+    let why = (!busy && (v.domain.busy || v.address.forgetting.is_some())).then_some("Wait until the change is done");
+    icon_btn(cx, &format!("forget-{}", l.origin), "trash", "Delete", &format!("Delete {}", host(&l.origin)), why, busy, Msg::Address(Do::ForgetAsk(l.origin.clone())))
 }
 
 pub(crate) fn host(origin: &str) -> &str {
@@ -595,18 +552,14 @@ pub(crate) fn host(origin: &str) -> &str {
 }
 
 /// What is wrong, beside the address it is about, so that isn't said twice.
-fn reason(why: &str, origin: &str) -> String {
+pub(crate) fn reason(why: &str, origin: &str) -> String {
     let why = why.trim_end_matches('.');
     why.strip_prefix(host(origin)).filter(|rest| rest.starts_with(' ')).map_or_else(|| why.into(), |rest| format!("It{rest}"))
 }
 
 /// Who can open an address, where its tunnel says so.
-fn reach(v: &ServerView, origin: &str) -> &'static str {
-    match v.link(origin).map(|l| l.by.as_str()) {
-        Some("Tailscale") => ". It opens on devices signed in to your Tailscale",
-        Some("Tailscale Funnel" | "Cloudflare Tunnel") => ". It opens from anywhere",
-        _ => "",
-    }
+fn reach(v: &ServerView, origin: &str) -> Option<String> {
+    v.link(origin).is_some_and(|l| l.by == "Cloudflare Tunnel").then(|| "It opens from anywhere.".into())
 }
 
 /// Being looked at, as far as someone should see: a look nobody asked for doesn't hide what is known.
@@ -619,77 +572,105 @@ fn checking(v: &ServerView, origin: &str) -> bool {
     v.problem(origin).is_none() && v.seen(origin).is_none() && (look.is_some() || soon)
 }
 
-/// The address the other devices use.
-fn used_row(v: &ServerView, cx: &mut Cx<Msg>, url: &str) -> Node {
-    let mut actions = vec![];
-    let state = if v.address.stopping {
-        (Mark::Plain, "Stopping".into())
-    } else if v.busy() || (v.domain.busy && !v.running()) {
-        (Mark::Plain, "Waiting for the server".into())
+/// How an address is doing while the server doesn't run.
+fn offline(v: &ServerView) -> Option<(Mark, &'static str, Option<String>)> {
+    if v.busy() || (v.domain.busy && !v.running()) {
+        Some((Mark::Idle, v.power.unwrap_or(Power::Starting).label(), None))
     } else if !v.running() {
-        (Mark::Plain, "Offline until you start the server".into())
-    } else if checking(v, url) || (v.domain.busy && v.domain.value == url) {
-        (Mark::Plain, "Checking".into())
-    } else if let Some((why, _)) = v.problem(url) {
-        // While the banner above says it, once is enough.
-        let said = v.shows("address-down");
-        if !said {
-            actions.push(plain_btn(cx, "fix-used", "What to do", Do::Fix(url.into())));
-        }
-        actions.push(held_btn(v, cx, "check-used", "Check again", button("Check again"), Do::Check(url.into())));
-        (Mark::Bad, if said { "Not working now".into() } else { format!("Not working now. {}", reason(why, url)) })
+        Some((Mark::Bad, "Offline", None))
     } else {
-        match v.seen(url) {
-            Some(s) if s.state == "sign-in" && s.passed => (Mark::Good, format!("In use. {} asks people to sign in first", s.by)),
-            Some(s) if s.state == "sign-in" => {
-                actions.push(held_btn(v, cx, "sign-in-used", "Sign in to check", button("Sign in to check"), Do::SignIn));
-                (Mark::Plain, format!("In use. Not checked yet, because {} asks for a sign-in first", s.by))
-            }
-            Some(_) => (Mark::Good, format!("Working{}", reach(v, url))),
-            None => (Mark::Plain, "In use".into()),
-        }
-    };
-    actions.push(held_btn(v, cx, "stop-using", "Stop using", button("Stop using").loading(v.address.stopping), Do::StopAsk));
-    actions.push(copy_button(v, cx, "origin", url));
-    entry(cx, Some("On your other devices"), Some(url), "used", state, actions)
+        None
+    }
 }
 
-/// An address that isn't in use.
+/// The address the other devices use.
+fn used_row(v: &ServerView, cx: &mut Cx<Msg>, s: &Status, url: &str) -> Node {
+    let mut buttons = vec![];
+    let state = if v.address.stopping {
+        (Mark::Idle, "Stopping", None)
+    } else if let Some(off) = offline(v) {
+        off
+    } else if v.domain.sign_in.is_some() && v.domain.value == url {
+        (Mark::Idle, "Signing in", None)
+    } else if checking(v, url) || (v.domain.busy && v.domain.value == url) {
+        (Mark::Idle, "Checking", None)
+    } else if let Some((why, _)) = v.problem(url) {
+        // While the banner says it, once is enough.
+        if v.shows("address-down") {
+            (Mark::Bad, "Not working", None)
+        } else {
+            buttons.push(fix_btn(cx, "fix-used", url));
+            (Mark::Bad, "Not working", Some(format!("{}.", reason(why, url))))
+        }
+    } else {
+        match v.seen(url) {
+            Some(s) if s.state == "sign-in" && s.passed => (Mark::Good, "Working", Some(format!("{} asks people to sign in first.", s.by))),
+            Some(s) if s.state == "sign-in" => {
+                buttons.push(held_btn(v, cx, "sign-in-used", "Sign in", button("Sign in"), Do::SignIn));
+                (Mark::Idle, "Not checked", Some(format!("{} asks people to sign in first. Sign in once to check that this address works.", s.by)))
+            }
+            Some(_) => (Mark::Good, "Working", reach(v, url)),
+            None => (Mark::Idle, "Not checked", None),
+        }
+    };
+    let stop = icon_btn(cx, "stop-using", "link-break", "Stop using", &format!("Stop using {}", host(url)), v.held().filter(|_| !v.address.stopping), v.address.stopping, Msg::Address(Do::StopAsk));
+    let icons = vec![stop, open_btn(v, cx, "open-origin", s, url), copy_button(v, cx, "origin", url)];
+    entry(cx, "used", url, state, buttons, icons)
+}
+
+/// An address that isn't in use. The server turns people away there (dashboard/server/unused-address.ts), so there is
+/// nothing to open or copy yet.
 fn other_row(v: &ServerView, cx: &mut Cx<Msg>, l: &Link) -> Node {
     let origin = l.origin.as_str();
-    let mut actions = vec![];
-    let check = |cx: &mut Cx<Msg>, label: &str| held_btn(v, cx, &format!("check-{origin}"), label, button(label), Do::Check(origin.into()));
-    let state = if v.domain.busy && v.domain.value == origin {
-        (Mark::Plain, if v.domain.sign_in.is_some() { "Waiting for you to sign in" } else { "Switching to this address" }.into())
+    let name = host(origin);
+    let mut buttons = vec![];
+    let state = if v.domain.busy && v.domain.value == origin && !v.address.stopping {
+        (Mark::Idle, if v.domain.sign_in.is_some() { "Signing in" } else { "Switching" }, None)
     } else if checking(v, origin) {
-        (Mark::Plain, "Checking".into())
+        (Mark::Idle, "Checking", None)
     } else if let Some((why, _)) = v.problem(origin) {
-        actions.push(plain_btn(cx, &format!("fix-{origin}"), "What to do", Do::Fix(origin.into())));
-        actions.push(check(cx, "Check again"));
         // While the banner above says it, once is enough.
-        let said = v.shows("switch-failed") && v.address.attempt.as_ref().is_some_and(|(o, _)| o == origin);
-        (Mark::Bad, if said { "Can't be used yet".into() } else { format!("Can't be used yet. {}", reason(why, origin)) })
-    } else if let Some(s) = v.seen(origin).filter(|_| v.running()) {
-        actions.push(held_btn(v, cx, &format!("use-{origin}"), "Use this address", button("Use this address"), Do::SwitchAsk(origin.into())));
-        let more = if s.state == "sign-in" {
-            format!(". {} asks people to sign in first", s.by)
-        } else if l.by.is_empty() {
-            ". Use it only if it's yours".into()
+        if v.shows("switch-failed") && v.address.attempt.as_ref().is_some_and(|(o, _)| o == origin) {
+            (Mark::Warn, "Not ready", None)
         } else {
-            reach(v, origin).into()
+            buttons.push(fix_btn(cx, &format!("fix-{origin}"), origin));
+            (Mark::Warn, "Not ready", Some(format!("{}.", reason(why, origin))))
+        }
+    } else if let Some(s) = v.seen(origin).filter(|_| v.running()) {
+        buttons.push(held_btn(v, cx, &format!("use-{origin}"), &format!("Use {name}"), button("Use"), Do::SwitchAsk(origin.into())));
+        let more = if s.state == "sign-in" {
+            Some(format!("{} asks people to sign in first.", s.by))
+        } else if l.by.is_empty() {
+            Some("Use it only if it's yours.".into())
+        } else {
+            reach(v, origin)
         };
-        (Mark::Good, format!("Ready to use{more}"))
+        (Mark::Good, "Ready", more)
     } else {
-        actions.push(check(cx, "Check"));
-        let about = match l {
-            Link { sure: true, by, .. } => format!("Found in {by}. Not checked yet"),
-            Link { detected: true, .. } => "Someone opened this server with it. Use it only if it's yours".into(),
-            _ => "Found or used before, but not now".into(),
-        };
-        (Mark::Plain, about)
+        buttons.push(held_btn(v, cx, &format!("check-{origin}"), &format!("Check {name}"), button("Check"), Do::Check(origin.into())));
+        match l {
+            Link { sure: true, by, .. } => (Mark::Idle, "Not checked", Some(format!("Found in {by}."))),
+            Link { detected: true, .. } => (Mark::Idle, "Not checked", Some("Someone opened this server with it. Use it only if it's yours.".into())),
+            _ => (Mark::Idle, "Not found", Some("Found or used before, but not now.".into())),
+        }
     };
-    actions.push(trash(v, cx, l));
-    entry(cx, None, Some(&l.shown()), origin, state, actions)
+    let icons = vec![trash(v, cx, l)];
+    entry(cx, origin, origin, state, buttons, icons)
+}
+
+fn fix_action(cx: &mut Cx<Msg>, key: &str, tone: Tone, origin: &str) -> Node {
+    cx.on_click(key, Msg::Address(Do::Fix(origin.into())));
+    banner_btn(key, tone, banner_action(tone, false, "How to fix", None, false, false))
+}
+
+/// The address in use doesn't lead here any more. It belongs to the banners at the top, as devices are cut off.
+pub fn down_banner(v: &ServerView, cx: &mut Cx<Msg>) -> Option<Node> {
+    let url = v.down().filter(|_| v.shows("address-down"))?;
+    let (why, _) = v.problem(url)?;
+    let fix = vec![fix_action(cx, "fix-down", Tone::Error, url)];
+    let title = format!("{} doesn't work now", host(url));
+    let why = Some(text(format!("{}.", reason(why, url))));
+    Some(closable_banner(cx, "close-address-down", Msg::Hide("address-down".into()), Tone::Error, "warning-circle", &title, why, fix))
 }
 
 /// What the section is waiting for or found wrong, above it.
@@ -711,23 +692,13 @@ fn notices(v: &ServerView, cx: &mut Cx<Msg>) -> Vec<Node> {
             ],
         ));
     }
-    let fix = |cx: &mut Cx<Msg>, key: &str, tone: Tone, origin: &str| {
-        cx.on_click(key, Msg::Address(Do::Fix(origin.into())));
-        vec![banner_btn(key, tone, banner_action(tone, false, "What to do", None, false, false))]
-    };
-    let down = v.down().filter(|_| v.shows("address-down")).and_then(|u| v.problem(u).map(|(why, _)| (u, why)));
-    if let Some((url, why)) = down {
-        let actions = fix(cx, "fix-down", Tone::Error, url);
-        let title = format!("{} doesn't work now", host(url));
-        out.push(closable_banner(cx, "close-address-down", Msg::Hide("address-down".into()), Tone::Error, "warning-circle", &title, Some(text(format!("{}.", reason(why, url)))), actions));
-    }
     if let Some((origin, why)) = v.address.attempt.as_ref().filter(|_| v.shows("switch-failed")) {
         let (title, still) = match v.used() {
             Some(used) if used == origin => (format!("{} wasn't checked", host(origin)), String::new()),
             Some(used) => (format!("Didn't switch to {}", host(origin)), format!(" {} is still in use.", host(used))),
             None => (format!("Didn't switch to {}", host(origin)), " Nothing changed.".into()),
         };
-        let actions = if v.problem(origin).is_some() && v.used() != Some(origin.as_str()) { fix(cx, "fix-switch", Tone::Alert, origin) } else { vec![] };
+        let actions = if v.problem(origin).is_some() && v.used() != Some(origin.as_str()) { vec![fix_action(cx, "fix-switch", Tone::Alert, origin)] } else { vec![] };
         let why = Some(text(format!("{}.{still}", reason(why, origin))));
         out.push(closable_banner(cx, "close-switch-failed", Msg::Hide("switch-failed".into()), Tone::Alert, "warning-circle", &title, why, actions));
     }
@@ -742,56 +713,48 @@ pub fn view(v: &ServerView, cx: &mut Cx<Msg>, s: &Status, c: &ConfigInfo) -> Vec
     let mut out = notices(v, cx);
     let own = if s.local.url.is_empty() { target(c) } else { s.local.url.clone() };
     let warned = s.local.can_trust && !s.local.trusted;
-    let mut actions = vec![];
+    let mut buttons = vec![];
     if warned {
         cx.on_click("trust", Msg::Address(Do::Trust(None)));
-        actions.push(btn("trust", button("Trust").loading(v.address.trusting)));
+        buttons.push(btn("trust", button("Trust").loading(v.address.trusting)));
     }
-    if own != s.origin {
-        let key = "open-local";
-        if v.running() {
-            cx.on_click(key, Msg::OpenDashboard(own.clone()));
-        }
-        cx.tooltip(key, if v.running() { "Open" } else { "Start the server first" });
-        actions.push(btn(key, action_button("arrow-square-out", "Open on this computer").disabled(!v.running())));
-    }
-    actions.push(copy_button(v, cx, "local-address", &own));
-    let about = if warned { "Only opens here. Browsers warn until Windows trusts it" } else { "Only opens here" };
-    let mut rows = vec![entry(cx, Some("On this computer"), Some(&own), "local", (Mark::Plain, about.into()), actions)];
+    let state = offline(v).unwrap_or_else(|| {
+        if warned { (Mark::Warn, "Not trusted", Some("Browsers warn about this address until Windows trusts it.".into())) } else { (Mark::Good, "Working", None) }
+    });
+    let icons = vec![open_btn(v, cx, "open-local", s, &own), copy_button(v, cx, "local-address", &own)];
+    let mut rows = vec![group("On this computer"), entry(cx, "local", &own, state, buttons, icons), group("On your other devices")];
 
     let used = v.used();
     if let Some(url) = used {
-        rows.push(used_row(v, cx, url));
-    } else {
-        if !s.origin.is_empty() && s.origin != own && s.origin != s.local.plain {
-            let copy = copy_button(v, cx, "origin", &s.origin);
-            let home = s.mode == "lan";
-            let about = match (v.running(), home) {
-                (false, _) => "Offline until you start the server",
-                (_, true) => "Opens on devices in your home network",
-                _ => "In use",
-            };
-            rows.push(entry(cx, Some(if home { "At home" } else { "On your other devices" }), Some(&s.origin), "origin", (Mark::Plain, about.into()), vec![copy]));
-        }
-        // An address already decides who reaches the server.
-        rows.push(setting_row(cx, "lan-mode", "Let devices on my home network connect directly", v.st.draft.mode == "lan", Msg::Address(Do::Lan)));
+        rows.push(used_row(v, cx, s, url));
+    } else if s.mode != "proxy" && !s.origin.is_empty() && s.origin != own && s.origin != s.local.plain {
+        let blocked = v.checks.iter().flatten().any(|c| c.id == "firewall" && crate::view::fixable(c));
+        let state = offline(v).unwrap_or_else(|| match (blocked, s.mode == "lan") {
+            (true, _) => (Mark::Warn, "Blocked", Some("Windows Firewall is blocking your other devices.".into())),
+            (_, true) => (Mark::Good, "Working", Some("It opens on your home network.".into())),
+            _ => (Mark::Good, "Working", None),
+        });
+        let icons = vec![open_btn(v, cx, "open-origin", s, &s.origin), copy_button(v, cx, "origin", &s.origin)];
+        rows.push(entry(cx, "origin", &s.origin, state, vec![], icons));
     }
     let others = v.other_links();
-    if used.is_none() && !v.address.ways.is_empty() && !others.iter().any(|l| v.usable(&l.origin)) {
-        let how = plain_btn(cx, "away", "Show me how", Do::Away);
-        rows.push(entry(cx, Some("Away from home"), None, "away", (Mark::Plain, "Not set up yet".into()), vec![how]));
+    let ready = others.iter().any(|l| v.usable(&l.origin));
+    rows.extend(others.into_iter().map(|l| other_row(v, cx, l)));
+    if used.is_none() {
+        // An address already decides who reaches the server.
+        rows.push(setting_row(cx, "lan-mode", "Let devices on my home network connect directly", v.st.draft.mode == "lan", Msg::Address(Do::Lan)));
+        if v.address.away.is_some() && !ready {
+            cx.on_click("away", Msg::Address(Do::Away));
+            rows.push(fact("Away from home", vec![text("Not set up")], Some(row_actions(vec![btn("away", button("Show me how"))], vec![]))));
+        }
     }
 
     if !v.address.refreshing {
         cx.on_click("links-refresh", Msg::Address(Do::Refresh));
     }
     cx.tooltip("links-refresh", "Look for addresses again");
-    let refresh = btn("links-refresh", action_button("arrow-clockwise", "Look for addresses again").loading(v.address.refreshing));
+    let refresh = btn("links-refresh", ghost_icon(icon("arrow-clockwise"), "Look for addresses again").loading(v.address.refreshing));
     out.push(section("Address", Some(refresh), rows));
-    if !others.is_empty() {
-        let rows = others.into_iter().map(|l| other_row(v, cx, l)).collect();
-        out.push(section("Other addresses", None, rows));
-    }
     out
 }
 
@@ -801,16 +764,11 @@ fn steps(v: &ServerView, cx: &mut Cx<Msg>, help: &Help) -> Node {
     for (i, s) in help.steps.iter().enumerate() {
         let mut step = div().class("grid min-w-0 flex-1 gap-2").child(span().text(s.text.clone()));
         if let Some(copy) = &s.copy {
-            let key = format!("step-{i}");
-            let k = format!("copy-{key}");
-            let copied = v.copied.as_deref() == Some(key.as_str());
-            cx.on_click(&k, Msg::Copy(key, copy.clone()));
-            let b = button(if copied { "Copied" } else { "Copy" }).icon(if copied { "check" } else { "copy" });
             step = step.child(
                 div()
-                    .class("flex min-w-0 items-center gap-2 rounded-lg bg-kumo-recessed py-1.5 pr-1.5 pl-3")
+                    .class("flex min-w-0 items-center gap-2 rounded-lg bg-kumo-recessed py-1 pr-1 pl-3")
                     .child(span().class("min-w-0 flex-1 font-mono text-[0.9em]").text(copy.clone()))
-                    .child(btn(&k, b)),
+                    .child(copy_named(v, cx, &format!("step-{i}"), "Copy", copy)),
             );
         }
         if let Some(url) = &s.open {
@@ -836,15 +794,8 @@ fn guide(v: &ServerView, cx: &mut Cx<Msg>, g: &Guide) -> Node {
             held_btn(v, cx, "help-again", "Check again", primary("Check again"), Do::Check(origin.clone()))
         }
         Guide::Away => {
-            let ways = &v.address.ways;
-            let at = v.address.way.min(ways.len().saturating_sub(1));
-            let why = "Pick a service that leads to this computer. The new address then shows up under Other addresses.";
-            kids.push(dialog_heading("Open the dashboard away from home", Some(text(why))));
-            if ways.len() > 1 {
-                let tabs: Vec<(String, String)> = ways.iter().enumerate().map(|(i, w)| (i.to_string(), w.name.clone())).collect();
-                kids.push(segmented(cx, "way", None, &tabs, &at.to_string(), |i| Msg::Address(Do::Way(i.parse().unwrap_or_default()))));
-            }
-            if let Some(way) = ways.get(at) {
+            kids.push(dialog_heading("Open the dashboard away from home", Some(text("The new address then shows up in the list, where you can use it."))));
+            if let Some(way) = &v.address.away {
                 kids.push(div().class("grid gap-3").child(el("h3").class("m-0 text-sm font-medium").text(way.title.clone())).child(steps(v, cx, way)).into());
             }
             cx.on_click("help-again", Msg::Address(Do::Refresh));
@@ -902,8 +853,7 @@ pub fn dialogs(v: &ServerView, cx: &mut Cx<Msg>) -> Vec<Node> {
         out.push(guide(v, cx, g));
     }
     if let Some(origin) = &v.address.forget {
-        let name = v.link(origin).map_or_else(|| origin.clone(), Link::shown);
-        let what = format!("{} is removed from the list. It comes back when you look for addresses again, if a tunnel or proxy still leads here.", host(&name));
+        let what = format!("{} is removed from the list. It comes back when you look for addresses again, if a tunnel or proxy still leads here.", host(origin));
         out.push(confirm_dialog(cx, "forget-dialog", "Delete this address?", Some(what), "Delete", true, Msg::Address(Do::ForgetConfirm), Msg::Address(Do::ForgetCancel), None));
     }
     if let Some(url) = &v.address.waiting {

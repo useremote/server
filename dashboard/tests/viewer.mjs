@@ -353,11 +353,13 @@ viewerChecks: try {
     await picker.click();
     const add = menu.getByRole("menuitem", { name: "Add virtual display" });
     await add.waitFor();
-    const reason = menu.getByText("The driver stopped. Restart it in Remote Connect on this computer.", { exact: true });
-    await reason.waitFor();
     assert.equal(await add.getAttribute("aria-disabled"), "true");
-    assert.equal(await add.getAttribute("aria-describedby"), await reason.getAttribute("id"));
-    assert.ok((await reason.boundingBox()).y > (await add.boundingBox()).y, "the reason sits below Add");
+    assert.equal(await add.innerText(), "Add virtual display");
+    const reason = "The driver stopped. Restart it in Remote Connect on the computer.";
+    await page.waitForFunction(text => [...document.querySelectorAll("[role=menuitem]")].some(el => el.getAttribute("aria-description") === text), reason);
+    await add.hover();
+    await page.getByText(reason, { exact: true }).waitFor();
+    assert.equal(await add.getAttribute("aria-description"), reason);
     assert.equal(await menu.getByRole("menuitem", { name: "Restart driver" }).count(), 0);
     if (process.env.VIEWER_CAPTURE) await page.screenshot({path: resolve(process.env.VIEWER_CAPTURE, "monitor-driver-failed.png")});
     await page.keyboard.press("Escape");
@@ -379,11 +381,10 @@ viewerChecks: try {
   await page.getByRole("menu").waitFor();
   assert.equal(await page.getByText("Add virtual display", { exact:true }).getAttribute("aria-disabled"), "true");
   {
-    // Why Add is off is a line of the menu, and the item names it.
     const add = page.getByRole("menuitem", { name: "Add virtual display" });
-    const reason = page.locator("[data-add-reason]");
-    assert.equal(await reason.textContent(), "Display changes are not allowed.");
-    assert.equal(await add.getAttribute("aria-describedby"), await reason.getAttribute("id"));
+    await add.hover();
+    await page.getByText("Display changes are not allowed.", { exact: true }).filter({ visible: true }).waitFor();
+    assert.equal(await add.getAttribute("aria-description"), "Display changes are not allowed.");
   }
   assert.equal(await page.getByRole("button", { name: "Delete Virtual display 1" }).isDisabled(), true);
   assert.equal(await page.getByRole("button", { name: "Edit Virtual display 1" }).isDisabled(), true);
@@ -548,24 +549,30 @@ viewerChecks: try {
     await page.getByRole("spinbutton", { name: "Frame rate, custom" }).fill("85");
     assert.equal(await page.evaluate(() => settings().stream_fps), 85);
     // A manual frame rate says so and resets to Automatic on its own.
-    await page.getByRole("group", { name: "Frame rate" }).getByText("Manual", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Set Frame rate to Automatic" }).waitFor();
     await page.getByRole("button", { name: "Set Frame rate to Automatic" }).click();
     assert.equal(await page.evaluate(() => settings().stream_fps), 0);
-    await page.getByRole("group", { name: "Frame rate" }).getByText(/^Automatic/).waitFor();
+    await page.getByRole("combobox", { name: "Frame rate" }).getByText("Automatic", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("spinbutton", { name: "Frame rate, custom" }).count(), 0);
     await page.getByRole("combobox", { name: "Frame rate" }).click();
     await page.getByRole("option", { name: "60 fps" }).click();
     await page.getByRole("combobox", { name: "Frame rate" }).click();
     await page.getByRole("option", { name: "Automatic" }).click();
     assert.equal(await page.evaluate(() => settings().stream_fps), 0);
     // Automatic says what the running stream uses.
-    await page.getByRole("group", { name: "Resolution" }).getByText("Automatic, streaming 640 × 360", { exact: true }).waitFor();
+    await page.getByRole("combobox", { name: "Resolution", exact: true }).getByText("Automatic", { exact: true }).waitFor();
+    await page.getByRole("group", { name: "Resolution" }).getByText("Streaming 640 × 360", { exact: true }).waitFor();
     // Optimize for steers Automatic and leaves manual values alone. Reset to automatic leaves the preset.
     const presets = page.getByRole("group", { name: "Preset", exact: true });
     assert.equal(await presets.getByRole("button", { name: "Balanced" }).getAttribute("aria-pressed"), "true");
     await page.evaluate(() => setState({ sessionSettings: { test: { ...settings(), stream_latency: "lowest" } } }));
     await presets.getByRole("button", { name: "Quality" }).click();
     assert.deepEqual(await page.evaluate(() => [settings().stream_preset, settings().stream_latency]), ["quality", "lowest"]);
-    await page.getByText("Keeps the picture sharp. Lowers frame rate first.").waitFor();
+    // What the presets do waits behind the info button, for the pointer and the keyboard.
+    await page.getByRole("button", { name: "About Optimize for" }).focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await page.getByText(/Quality keeps at least 1080p and gives up frame rate first/).waitFor();
     await page.getByRole("button", { name: "Reset to automatic" }).click();
     assert.deepEqual(await page.evaluate(() => [settings().stream_preset, settings().stream_latency]), ["quality", "auto"]);
     assert.equal(await page.getByRole("button", { name: "Reset to automatic" }).isDisabled(), true);
@@ -592,8 +599,8 @@ viewerChecks: try {
     await page.getByRole("switch", { name: "Reverse scrolling" }).click();
     assert.equal(await page.evaluate(() => settings().invert_wheel), true);
     await page.getByRole("switch", { name: "Reverse scrolling" }).click();
-    // Bitrate set by hand above shows as Manual.
-    await page.getByRole("group", { name: "Bitrate" }).getByText("Manual", { exact: true }).waitFor();
+    // Bitrate set by hand above can go back to Automatic.
+    await page.getByRole("button", { name: "Set Bitrate to Automatic" }).waitFor();
     if (process.env.VIEWER_CAPTURE) {
       await page.screenshot({path: resolve(process.env.VIEWER_CAPTURE, "stream-panel.png")});
       const viewport = page.viewportSize();
@@ -855,10 +862,10 @@ viewerChecks: try {
   assert.equal(await page.locator("canvas").count(), 0);
   // The computer is stopped: say so, and still offer the button.
   await page.evaluate(() => setState({ devices: [{ ...getDevice(), status: "offline" }] }));
-  await page.getByText(/isn't sharing right now/).waitFor();
+  await page.getByText("The computer isn't ready yet.").waitFor();
   // The computer starts again.
   await page.evaluate(() => setState({ devices: [{ ...getDevice(), status: "online", health: { enabled: true } }] }));
-  await page.getByText(/isn't sharing right now/).waitFor({ state: "detached" });
+  await page.getByText("The computer isn't ready yet.").waitFor({ state: "detached" });
   assert.equal(await sockets(), base + 1, "nothing reconnects by itself");
   await page.getByRole("button", { name: "Reconnect" }).click();
   await page.waitForFunction(n => sockets.length === n + 2, base);

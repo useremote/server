@@ -6,21 +6,21 @@ import { Checkbox } from "@cloudflare/kumo/components/checkbox";
 import { Collapsible } from "@cloudflare/kumo/components/collapsible";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
-import { Input } from "@cloudflare/kumo/components/input";
 import { InputGroup } from "@cloudflare/kumo/components/input-group";
 import { Select } from "@cloudflare/kumo/components/select";
-import { CaretDownIcon, CheckIcon, LinkIcon } from "@phosphor-icons/react";
+import { CaretDownIcon } from "@phosphor-icons/react";
 import { isAdmin, isOwner, userAccessLabel } from "../lib/access";
 import type { Device } from "../lib/types";
-import { actions, closeDialog, toasts, useStore } from "../lib/store";
-import { CopyableValue, copyText, DialogClose } from "./common";
+import { actions, closeDialog, useStore } from "../lib/store";
+import { CopyableValue, DialogClose } from "./common";
+import { tipLabel } from "./tip";
 
 const MAX_HOURS = 8760;
 
 /** What a new User can be given besides viewing or controlling. All off until chosen. */
 const inviteSwitches = [
   { key: "clipboard", label: "Clipboard sync" },
-  { key: "files", label: "File transfers" },
+  { key: "files", label: "File transfers", needsControl: true },
   { key: "terminal", label: "Terminal", needsControl: true },
 ] as const;
 type InviteSwitch = (typeof inviteSwitches)[number]["key"];
@@ -81,7 +81,6 @@ export function InviteDialog() {
   const [advanced, setAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
   const [invite, setInvite] = useState<{ url: string; pin: string } | null>(null);
-  const [copied, setCopied] = useState(false);
   useLayoutEffect(() => {
     if (!open) return;
     setRole("User");
@@ -93,7 +92,6 @@ export function InviteDialog() {
     setHours("");
     setAdvanced(false);
     setInvite(null);
-    setCopied(false);
   }, [open]);
 
   const trimmed = hours.trim();
@@ -103,43 +101,35 @@ export function InviteDialog() {
   const ready = !missing && !hoursBad;
   // Said beside the button, so nobody has to guess why it is off.
   const why = missing ? "A chosen device is no longer available."
-    : hoursBad ? "Fix the access duration under Advanced." : "";
+    : hoursBad && !advanced ? "Fix the access duration under Advanced." : "";
 
   const create = async () => {
     if (!ready || busy) return;
     setBusy(true);
     const result = await actions.inviteUser({ role, deviceIds, access,
-      permissions: access === "view" ? { ...switches, elevated: false, terminal: false } : switches, hours: hoursValue, delivery: "copy" });
+      permissions: access === "view" ? { ...switches, elevated: false, files: false, terminal: false } : switches, hours: hoursValue, delivery: "copy" });
     setBusy(false);
     if (result?.url && "pin" in result && typeof result.pin === "string") setInvite({ url: result.url, pin: result.pin });
   };
 
   return (
     <Dialog.Root open={open && admin} onOpenChange={(o) => { if (!o) closeDialog(); }}>
-      <Dialog size="lg" className="grid max-h-[calc(100dvh-2rem)] gap-6 overflow-y-auto p-6 sm:p-8">
+      <Dialog size="lg" className="grid max-h-[calc(100dvh-2rem)] gap-6 overflow-y-auto p-5 sm:p-8">
         {invite ? (
           <>
             <div className="grid gap-1.5">
               <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Invitation ready</Dialog.Title>
               <Dialog.Description className="text-base text-kumo-subtle">
-                Send the link and the PIN separately. The link works once and expires in 10 minutes. You approve them after they sign up.
+                Send the PIN separately from the link. The link works once and expires in 10 minutes.
               </Dialog.Description>
             </div>
-            <div className="grid gap-1.5">
-              <span className="text-base font-medium text-kumo-default">PIN</span>
-              <CopyableValue value={invite.pin} label="Copy PIN" />
-            </div>
-            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-              <Input aria-label="Invite link" value={invite.url} readOnly className="min-w-0 flex-1 basis-full sm:basis-auto" onFocus={(e) => e.currentTarget.select()} />
-              <Button
-                icon={copied ? <CheckIcon /> : <LinkIcon />}
-                onClick={() => {
-                  void copyText(invite.url).then(ok => ok ? setCopied(true)
-                    : toasts.add({ title: "Select the link and copy it yourself", timeout: 8000 }));
-                }}
-              >
-                {copied ? "Copied" : "Copy link"}
-              </Button>
+            <div className="grid gap-4">
+              {([["Link", invite.url], ["PIN", invite.pin]] as const).map(([name, value]) => (
+                <div key={name} role="group" aria-labelledby={`invite-${name}`} className="grid gap-1.5">
+                  <span id={`invite-${name}`} className="text-base font-medium text-kumo-default">{name}</span>
+                  <CopyableValue value={value} label={`Copy ${name === "PIN" ? name : "link"}`} />
+                </div>
+              ))}
             </div>
             <div className="flex justify-end">
               <Button variant="primary" onClick={closeDialog}>Done</Button>
@@ -149,18 +139,17 @@ export function InviteDialog() {
           <>
             <div className="grid gap-1.5">
               <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Invite someone</Dialog.Title>
-              <Dialog.Description className="text-base text-kumo-subtle">They get a link to create an account. You approve them before they can connect.</Dialog.Description>
+              <Dialog.Description className="text-base text-kumo-subtle">You approve access after they sign up.</Dialog.Description>
             </div>
             <form id="invite" className="grid gap-4" onSubmit={(e) => { e.preventDefault(); void create(); }}>
               <DevicePicker devices={devices} value={deviceIds} onChange={setDeviceIds} />
-              {missing && <p role="alert" className="text-sm text-kumo-danger">
+              {missing && <p role="alert" className="text-base text-kumo-danger">
                 A chosen device is no longer available.{" "}
                 <button type="button" className="underline" onClick={() => setDeviceIds(deviceIds.filter((id) => devices.some((d) => d.id === id)))}>Remove it</button>
               </p>}
               <Select
                 className="w-full min-w-0"
                 label="Access"
-                description={access === "view" ? "They see the screen but can't use the mouse or keyboard." : "They can use the mouse and keyboard."}
                 value={access}
                 onValueChange={(v) => setAccess(v === "view" ? "view" : "user")}
                 items={userAccessLabel}
@@ -175,7 +164,7 @@ export function InviteDialog() {
                   <fieldset className="grid gap-2 border-0 p-0">
                     <legend className="mb-1 text-base font-medium text-kumo-default">Extra permissions</legend>
                     {inviteSwitches.map(({ key, label, ...rest }) => (
-                      <Checkbox key={key} label={label} checked={switches[key] && !(access === "view" && "needsControl" in rest)}
+                      <Checkbox key={key} label={tipLabel(label, access === "view" && "needsControl" in rest && "Needs Control.")} checked={switches[key] && !(access === "view" && "needsControl" in rest)}
                         disabled={access === "view" && "needsControl" in rest}
                         onCheckedChange={(checked) => setSwitches((s) => ({ ...s, [key]: checked === true }))} />
                     ))}
@@ -185,13 +174,12 @@ export function InviteDialog() {
                       onChange={(e) => setHours(e.currentTarget.value)} />
                     <InputGroup.Addon align="end">hours</InputGroup.Addon>
                   </InputGroup>
-                  <p className="text-sm text-kumo-subtle">Each invitation gets its own PIN, shown after you create it.</p>
                 </Collapsible.Panel>
               </Collapsible.Root>
             </form>
             <div className="grid gap-3 sm:flex sm:items-center sm:justify-end">
-              {why && <p id="invite-why" className="text-sm text-kumo-subtle sm:mr-auto">{why}</p>}
-              <div className="flex flex-wrap justify-end gap-2">
+              {why && <p id="invite-why" className="text-base text-kumo-subtle sm:mr-auto">{why}</p>}
+              <div className="flex shrink-0 justify-end gap-2">
                 <Button onClick={closeDialog}>Cancel</Button>
                 <Button variant="primary" type="submit" form="invite" disabled={!ready} loading={busy} aria-describedby={why ? "invite-why" : undefined}>
                   Create invitation

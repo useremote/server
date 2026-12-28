@@ -2,6 +2,7 @@ import { Keys } from "@remote/ui/keys";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Badge } from "@cloudflare/kumo/components/badge";
 import { Button } from "@cloudflare/kumo/components/button";
+import { MenuAction } from "../components/menu-action";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Text } from "@cloudflare/kumo/components/text";
 import { Tooltip } from "@cloudflare/kumo/components/tooltip";
@@ -34,6 +35,7 @@ import { Redirect, navigate } from "../lib/router";
 import { actions, deviceById, getState, setState, toasts, useStore } from "../lib/store";
 import { deviceIcon } from "../lib/icons";
 import { Meta, cx } from "../components/common";
+import { Tip } from "../components/tip";
 import { AccessPill } from "../components/access-countdown";
 import { ShortcutReferenceDialog } from "../components/shortcut-reference";
 import { TransferMenu, TransferOverlay } from "../components/transfer";
@@ -45,13 +47,12 @@ const keys: [string, string][] = combos.map(c => [c.label, c.id]);
 
 function ToolButton({ label, icon, onClick, pressed, disabled, reason }: { disabled?: boolean; label: string; icon: ReactNode; onClick?: () => void; pressed?: boolean; reason?: string }) {
   const button = <Button variant="ghost" shape="square" aria-label={label} aria-description={disabled ? reason : undefined} disabled={disabled} aria-pressed={pressed} icon={icon} onClick={onClick} className={cx(pressed && "bg-kumo-tint")} />;
-  return (
-    <Tooltip
-      content={disabled && reason ? `${label}. ${reason}` : label}
-      side="bottom"
-      render={disabled && reason ? <span className="inline-flex" tabIndex={0} aria-label={label + ". " + reason} title={reason}>{button}</span> : button}
-    />
+  if (disabled && reason) return (
+    <Tip content={`${label}. ${reason}`} side="bottom">
+      <span className="inline-flex" tabIndex={0} role="group" aria-label={label + ". " + reason}>{button}</span>
+    </Tip>
   );
+  return <Tooltip content={label} side="bottom" render={button} />;
 }
 
 function SendKeysMenu({ deviceId }: { deviceId: string }) {
@@ -108,7 +109,7 @@ function DeviceName({ id, name }: { id: string; name: string }) {
 
 // ---------- page ----------
 
-const phaseVariant = (phase: ViewerPhase) => (phase === "Connected" ? "success" : phase === "Disconnected" ? "neutral" : "warning");
+const phaseVariant = (phase: ViewerPhase) => (phase === "Connected" ? "success" : phase === "Disconnected" ? "error" : phase === "Approval" ? "warning" : "neutral");
 const phaseLabel: Partial<Record<ViewerPhase, string>> = { Approval: "Waiting for approval", Adapting: "Restarting" };
 
 export function SessionPage({ id, requestedAccess = defaultConnectAccess }: { id: string; requestedAccess?: Access }) {
@@ -152,7 +153,7 @@ export function SessionPage({ id, requestedAccess = defaultConnectAccess }: { id
   });
   useEffect(() => {
     if (!cold) return;
-    toasts.add({ title: `${deviceById(id)?.name} is offline`, description: "You can connect once it is on and Remote Connect is running.", timeout: 8000 });
+    toasts.add({ title: `${deviceById(id)?.name} is offline`, description: "Turn it on and start Remote Connect on it.", timeout: 8000 });
     navigate(`/devices/${id}`, { replace: true });
   }, []);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -359,18 +360,18 @@ export function SessionPage({ id, requestedAccess = defaultConnectAccess }: { id
                   ))}
                 </DropdownMenu.SubContent>
               </DropdownMenu.Sub>}
-              <DropdownMenu.Item disabled={!locked && !!lockUnavailable} icon={<MouseSimpleIcon />} selected={locked} onClick={toggleLock}>
-                {locked ? "Unlock mouse" : lockUnavailable ? `Lock mouse. ${lockUnavailable}` : "Lock mouse"}
-              </DropdownMenu.Item>
-              <DropdownMenu.Item disabled={!stats?.audioAvailable} icon={playAudio ? <SpeakerSlashIcon /> : <SpeakerHighIcon />} onClick={() => setPlayAudio(!playAudio)}>
-                {!stats?.audioAvailable ? "Audio is unavailable for this session" : playAudio ? "Mute audio" : "Play audio"}
-              </DropdownMenu.Item>
+              <MenuAction reason={locked ? undefined : lockUnavailable} icon={<MouseSimpleIcon />} selected={locked} onClick={toggleLock}>
+                {locked ? "Unlock mouse" : "Lock mouse"}
+              </MenuAction>
+              <MenuAction reason={!stats?.audioAvailable ? "Audio is unavailable for this session." : undefined} icon={playAudio ? <SpeakerSlashIcon /> : <SpeakerHighIcon />} onClick={() => setPlayAudio(!playAudio)}>
+                {playAudio ? "Mute audio" : "Play audio"}
+              </MenuAction>
               <DropdownMenu.Item icon={<ChartLineIcon />} selected={statsOpen} onClick={() => actions.setSessionSetting(device.id, "show_performance_stats", !statsOpen)}>
                 Statistics
               </DropdownMenu.Item>
-              <DropdownMenu.Item disabled={!fullscreen && !document.fullscreenEnabled} icon={fullscreen ? <ArrowsInIcon /> : <ArrowsOutIcon />} onClick={fullscreen ? exitFullscreen : enterFullscreen}>
-                {fullscreen ? "Exit full screen" : document.fullscreenEnabled ? "Full screen" : "Full screen is unavailable in this browser"}
-              </DropdownMenu.Item>
+              <MenuAction reason={!fullscreen && !document.fullscreenEnabled ? "Full screen is unavailable in this browser." : undefined} icon={fullscreen ? <ArrowsInIcon /> : <ArrowsOutIcon />} onClick={fullscreen ? exitFullscreen : enterFullscreen}>
+                {fullscreen ? "Exit full screen" : "Full screen"}
+              </MenuAction>
               <DropdownMenu.Separator />
               <DropdownMenu.Item icon={<CommandIcon />} onClick={() => setReferenceOpen(true)}>
                 Keyboard shortcuts
@@ -402,7 +403,7 @@ export function SessionPage({ id, requestedAccess = defaultConnectAccess }: { id
           <Button variant="destructive" icon={<PowerIcon />} onClick={() => void end()} className="hidden lg:inline-flex">
             Disconnect
           </Button>
-          <Button variant="destructive" shape="square" aria-label="Disconnect" icon={<PowerIcon />} onClick={() => void end()} className="lg:hidden" />
+          <Tooltip content="Disconnect" side="bottom" render={<Button variant="destructive" shape="square" aria-label="Disconnect" icon={<PowerIcon />} onClick={() => void end()} className="lg:hidden" />} />
           </div>
         </header>
       )}

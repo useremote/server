@@ -77,11 +77,13 @@ Browsers on the server's computer use `https://localhost:<port>`. Tunnels, proxi
 
 ## Finding and checking a domain
 
-`links.ts` finds [links to the server](configuration.md#your-own-domain). Every `cloudflared` on the computer reports its hostnames on its local metrics address, also when the tunnel is managed on Cloudflare's site, and Tailscale through `tailscale serve status`. For any other proxy, the name of a request it passed on is kept in `links-seen.json`. Tailscale lists plain http sites beside https ones, and only the `TCP` part of its status tells them apart. Those are shown with what to do, and never remembered. A name from a request can be made up, so there are at most five, apart from `links.json`, which remembers what a tunnel named or someone connected, and what was deleted.
+`links.ts` finds [links to the server](configuration.md#your-own-domain). Every `cloudflared` on the computer reports its hostnames on its local metrics address, also when the tunnel is managed on Cloudflare's site. For any other proxy, the name of a request it passed on is kept in `links-seen.json`. A name from a request can be made up, so there are at most five, apart from `links.json`, which remembers what a tunnel named or someone connected, and what was deleted.
 
 `domain connect` asks for a one-time path under `/.well-known/remote-server/` through the domain. Only the server with this data folder can answer it. With a sign-in page in front, the check finishes when the person's own browser request arrives.
 
 `domain check` only looks. It asks with a question of its own (`domain-probe.json`), and so do the diagnostics, so a look at one address never finishes a waiting switch to another. `domain-help.ts` has the steps for each problem, for the command and the app.
+
+A tunnel keeps leading here after its address is no longer used. `unused-address.ts` answers those requests with a page that says so, and refuses connections from computers added there unless another domain is in use. Only the question of a check still gets its answer.
 
 ## Certificate in lan mode
 

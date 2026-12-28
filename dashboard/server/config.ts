@@ -64,6 +64,8 @@ export const config = {
   authFile,
   /** local, lan or proxy (server-config.ts). */
   mode: network.mode,
+  /** The address was set with REMOTE_ORIGIN, whatever the saved mode says. */
+  ownOrigin: network.overridden.includes("REMOTE_ORIGIN"),
   /** Serve HTTPS with the data folder's self-signed certificate (lan mode, tls.ts). */
   tls: network.tls,
   /** Take client addresses from X-Forwarded-For (activity.ts clientAddress). */

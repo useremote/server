@@ -8,7 +8,6 @@ import { Empty } from "@cloudflare/kumo/components/empty";
 import { Loader } from "@cloudflare/kumo/components/loader";
 import { Meter } from "@cloudflare/kumo/components/meter";
 import { Text } from "@cloudflare/kumo/components/text";
-import { ArrowClockwiseIcon, CopyIcon, ShieldCheckIcon, WrenchIcon } from "@phosphor-icons/react";
 import { call, withStepUp } from "../lib/remote-backend";
 import { navigate } from "../lib/router";
 import { failed, toasts, useStore } from "../lib/store";
@@ -80,10 +79,10 @@ function CheckRow({ check, busy, onFix }: { check: Check; busy: string; onFix: (
           <Badge variant={badge.variant} appearance="dot">{badge.label}</Badge>
         </span>
         {check.detail && <span className="text-base text-kumo-subtle">{sentence(check.detail)}</span>}
-        {needsHelp && !fixable(check) && <span className="text-sm text-kumo-default">{guidance[check.id] ?? fallbackGuidance}</span>}
+        {needsHelp && !fixable(check) && <span className="text-base text-kumo-default">{guidance[check.id] ?? fallbackGuidance}</span>}
       </div>
       {fixable(check) && (
-        <Button size="sm" icon={<WrenchIcon />} loading={busy === check.fix!.id} disabled={!!busy} onClick={() => onFix([check.fix!.id])}>
+        <Button size="sm" loading={busy === check.fix!.id} disabled={!!busy} onClick={() => onFix([check.fix!.id])}>
           {safeFixes[check.fix!.id]!.label}
         </Button>
       )}
@@ -97,8 +96,8 @@ function Results({ report, busy, onFix }: { report: Report; busy: string; onFix:
   const problems = report.checks.filter((c) => c.status === "fail").length;
   const warnings = report.checks.filter((c) => c.status === "warn").length;
   const fixes = [...new Set(report.checks.filter(fixable).map((c) => c.fix!.id))];
-  const summary = problems + warnings === 0 ? "Everything checked is working."
-    : [problems && `${problems} ${problems === 1 ? "problem" : "problems"}`, warnings && `${warnings} ${warnings === 1 ? "warning" : "warnings"}`].filter(Boolean).join(" and ") + " found.";
+  const summary = problems + warnings === 0 ? (report.checks.some(c => c.status === "pass") ? "No problems found" : "No checks run")
+    : [problems && `${problems} ${problems === 1 ? "problem" : "problems"}`, warnings && `${warnings} ${warnings === 1 ? "warning" : "warnings"}`].filter(Boolean).join(" and ");
   return (
     <>
       <Card className="grid gap-4 px-5 py-4">
@@ -108,7 +107,7 @@ function Results({ report, busy, onFix }: { report: Report; busy: string; onFix:
             <Text variant="secondary">Tested <LocalTimestamp timestamp={report.generatedAt} inline /></Text>
           </div>
           {fixes.length > 0 && (
-            <Button icon={<WrenchIcon />} disabled={!!busy} loading={busy === "all"} onClick={() => onFix(fixes)}>
+            <Button variant="primary" disabled={!!busy} loading={busy === "all"} onClick={() => onFix(fixes)}>
               Fix issues
             </Button>
           )}
@@ -158,7 +157,7 @@ export function DiagnosticsPage() {
   const copyReport = async () => {
     const text = dashboardReport(report!.checks, report!.generatedAt);
     if (await copyText(text)) {
-      toasts.add({ title: "Report copied", description: "Paste it to whoever is helping you. Names and addresses are left out.", timeout: 6000 });
+      toasts.add({ title: "Report copied", description: "The report excludes names and addresses.", timeout: 6000 });
     } else {
       // No clipboard here: the same text as a file.
       const link = document.createElement("a");
@@ -189,7 +188,7 @@ export function DiagnosticsPage() {
   if (!owner) {
     return (
       <AppShell crumbs={crumbs}>
-        <Empty title="Only the owner can run diagnostics" description="Ask the owner of this server to run them."
+        <Empty title="Only the owner can run diagnostics"
           contents={<Button onClick={() => navigate("/settings/server")}>Back to settings</Button>} />
       </AppShell>
     );
@@ -198,23 +197,22 @@ export function DiagnosticsPage() {
     <AppShell crumbs={crumbs}>
       <PageHeader
         title="Diagnostics"
-        description="Checks that Remote Server is set up correctly and can be reached."
         actions={report && <>
-          <Button icon={<ArrowClockwiseIcon />} loading={loading} disabled={!!busy} onClick={() => void runTests()}>Run tests</Button>
-          <Button variant="primary" icon={<CopyIcon />} onClick={() => void copyReport()}>Copy report</Button>
+          <Button loading={loading} disabled={!!busy} onClick={() => void runTests()}>Run tests</Button>
+          <Button onClick={() => void copyReport()}>Copy report</Button>
         </>}
       />
       <DismissibleBanner show={!!error} variant="error" title="Couldn't run the tests" description={sentence(error)}
         action={<Button size="sm" onClick={() => void runTests()}>Try again</Button>} />
       {!report && loading && (
-        <Card className="flex items-center justify-center gap-3 px-5 py-12">
+        <div className="flex items-center justify-center gap-3 px-5 py-12">
           <Loader size="sm" aria-hidden />
-          <span role="status" className="text-base text-kumo-subtle">Running tests. This takes a few seconds.</span>
-        </Card>
+          <span role="status" className="text-base text-kumo-subtle">Running tests…</span>
+        </div>
       )}
       {!report && !loading && !error && (
         <Card>
-          <Empty size="sm" icon={<ShieldCheckIcon size={32} className="text-kumo-inactive" />} title="No results yet" className="py-12"
+          <Empty size="sm" title="No results yet" className="py-12"
             contents={<Button variant="primary" onClick={() => void runTests()}>Run tests</Button>} />
         </Card>
       )}

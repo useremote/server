@@ -17,6 +17,27 @@ body {
   overflow: hidden;
 }
 
+:is([role="dialog"], [role="alertdialog"]) {
+  overscroll-behavior: contain;
+}
+
+/* Compact rows on desktop, room for a fingertip on a touch screen. */
+@media (pointer: coarse) {
+  [role="menuitem"] {
+    min-height: 40px;
+  }
+  :is(main, [role="dialog"], [role="alertdialog"], [role="menu"]) [data-kumo-component="Button"]:not([data-sidebar]) {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  /* A tab keeps its height. Only the area that takes the tap grows. */
+  main [role="tab"]::after {
+    content: "";
+    position: absolute;
+    inset: -8px -4px;
+  }
+}
+
 /* Kumo places toasts in a corner. Reversible confirms show an Undo toast at the bottom centre. */
 [role="region"][aria-label="Notifications"] {
   inset-inline: 0;

@@ -3,11 +3,22 @@ import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
 import { Input } from "@cloudflare/kumo/components/input";
 import { Text } from "@cloudflare/kumo/components/text";
-import { CopyableValue, DialogClose } from "./common";
+import { CopyableValue, DialogClose, req } from "./common";
 
 /** What a username can be. The server checks again, and also that nobody else has it or reserved it. */
 export const USERNAME_HELP = "Use 3 to 32 letters, digits, dots, hyphens or underscores, starting with a letter or digit.";
 export const validUsername = (value: string) => /^[a-z0-9][a-z0-9._-]{2,31}$/.test(value.trim().toLowerCase());
+
+/** The username of a new account. The rule shows once what was typed breaks it. */
+export function NewUsername({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const [left, setLeft] = useState(false);
+  return (
+    <Input label={req("Username")} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={32} value={value} required
+      pattern={"\\s*[A-Za-z0-9][A-Za-z0-9._\\-]{2,31}\\s*"} title={USERNAME_HELP}
+      error={left && value.trim() && !validUsername(value) ? USERNAME_HELP : undefined}
+      onBlur={() => setLeft(true)} onChange={e => onChange(e.currentTarget.value)} />
+  );
+}
 
 /** Gives an account a new username. `onSave` resolves true when it worked. The old name stays on the account and is held back for 30 days. */
 export function UsernameDialog({ open, onOpenChange, current, who, onSave }: {
@@ -41,7 +52,7 @@ export function UsernameDialog({ open, onOpenChange, current, who, onSave }: {
           <div className="grid gap-1.5">
             <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Change {who ? `${who}'s` : "your"} username</Dialog.Title>
             <Dialog.Description className="text-base text-kumo-subtle">
-              {who ? "They" : "You"} sign in with the new username from now on. The old one is kept on the account and nobody else can take it for 30 days. Everything {who ? "they have" : "you have"} stays as it is.
+              {who ? "They" : "You"} sign in with the new username. The old one stays reserved for 30 days.
             </Dialog.Description>
           </div>
           <Input label="New username" autoComplete="off" autoCapitalize="none" spellCheck={false} value={value} maxLength={32}
@@ -89,7 +100,7 @@ export function DeleteAccountDialog({ open, onOpenChange, username, name, own, d
   }
   return (
     <Dialog.Root open={open} onOpenChange={show}>
-      <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-5 p-6">
+      <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-5 p-5 sm:p-8">
         <div className="grid gap-1.5">
           <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">{own ? "Delete your account?" : `Delete ${name}'s account?`}</Dialog.Title>
           <Dialog.Description className="text-base text-kumo-subtle">

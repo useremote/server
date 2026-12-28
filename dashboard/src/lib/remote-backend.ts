@@ -29,9 +29,9 @@ export function setStepUpHandler(handler: StepUpHandler) {
   };
 }
 
-const LASTING = "This gives someone lasting access, so confirm your identity first.";
-const ADMINISTRATOR = "This decides what can change on the device, so confirm your identity first.";
-const DELETING = "Deleting an account can't be undone, so confirm your identity first.";
+const LASTING = "This gives someone lasting access.";
+const ADMINISTRATOR = "This decides what can change on the device.";
+const DELETING = "Deleting an account can't be undone.";
 
 /** Runs an action that may need a recent sign-in. If the server asks for one, the owner confirms and it runs once more. */
 export async function withStepUp<T>(action: () => Promise<T>, reason = LASTING): Promise<T> {
@@ -233,7 +233,7 @@ export async function setSessionAccess(sessionId: string, level: Access): Promis
   if (deviceId && level !== "view" && !(await checkAllowed(deviceId, level === "full" ? "elevated" : "input")))
     throw new Error("Your account can't use " + (level === "full" ? "Administrative mode" : "Control") + " on this device any more.");
   return withStepUp(() => change("POST", "/api/sessions/" + encodeURIComponent(sessionId) + "/access", { level }),
-    "Confirm your identity to raise session access.");
+    "This gives the session more access.");
 }
 
 const devices = {
@@ -243,14 +243,14 @@ const devices = {
   declineInvite: (id, userId) => change("POST", "/api/grants/" + encodeURIComponent(id) + "/decline", { userId }),
   async changeUsername(username) {
     const result = await withStepUp(() => call<{ username: string }>("PUT", "/api/account/username", { username }),
-      "Changing your username changes how you sign in, so confirm your identity first.");
+      "This changes how you sign in.");
     await snapshot.keep(call<{ me: Me | null }>("GET", "/api/auth/session"), ({ me }) => (me ? { me } : {}));
     await snapshot.refresh();
     return result.username;
   },
   async renameUser(accountId, username) {
     const result = await withStepUp(() => call<{ username: string }>("PUT", "/api/users/" + encodeURIComponent(accountId) + "/username", { username }),
-      "Changing someone's username changes how they sign in, so confirm your identity first.");
+      "This changes how they sign in.");
     await snapshot.refresh();
     return result.username;
   },
@@ -266,11 +266,11 @@ const devices = {
   async transferOwnership(userId, confirm) {
     // The typed username is the confirmation: the page asks for it before this is called.
     await snapshot.keep(withStepUp(() => call<{ me: Me | null }>("POST", "/api/owner/transfer", { userId, confirm }),
-      "Handing over ownership is lasting, so confirm your identity first."), ({ me }) => (me ? { me } : {}));
+      "You can't take ownership back yourself."), ({ me }) => (me ? { me } : {}));
     await snapshot.refresh();
   },
   createPairingCode: () => withStepUp(() => call("POST", "/api/devices/codes", {}),
-    "Whoever uses this code pairs a device with your dashboard, so confirm your identity first."),
+    "Whoever has the code can pair a device with your dashboard."),
   cancelPairingCode: id => call("DELETE", "/api/devices/codes/" + encodeURIComponent(id)).then(() => {}, () => {}),
   setDeviceExpiry: (id, removeAfter) => withStepUp(() => change("PATCH", "/api/devices/" + encodeURIComponent(id) + "/expiry", { removeAfter })),
   answerPrompt: (deviceId, id, approve) => withStepUp(() => call("POST", "/api/devices/" + encodeURIComponent(deviceId) + "/prompt", { id, approve }), ADMINISTRATOR),
@@ -296,7 +296,7 @@ const devices = {
   listInvitations: async () => (await call<{ invitations: OutgoingInvitation[] }>("GET", "/api/invitations")).invitations,
   copyInvitation: async (id, what) => {
     const result = await withStepUp(() => call<{ url?: string; pin?: string }>("POST", "/api/invitations/" + encodeURIComponent(id) + "/copy", { what }),
-      "Copying an invitation hands out access, so confirm your identity first.");
+      "Whoever gets the invitation can ask for access.");
     return (what === "link" ? result.url : result.pin) ?? "";
   },
   deleteInvitation: id => change("DELETE", "/api/invitations/" + encodeURIComponent(id)),

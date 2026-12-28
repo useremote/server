@@ -119,14 +119,14 @@ function unavailable(d: AuthData, token: string | undefined, deviceId: string): 
   if (!device) return { status: 404, reason: "Device not found.", code: DENIED };
   const link = connectedHost(device);
   if (!link)
-    return { status: 409, reason: "The computer is offline. It may be turned off, locked or disconnected in Remote Connect on the computer.", code: OFFLINE };
+    return { status: 409, reason: "The computer isn't reachable.", code: OFFLINE };
   // The computer's own input switch limits every session to viewing, and that never includes files, whatever the account allows.
   if (!fullAccess(d, token, deviceId) && !link.health?.restrictedFiles)
     return { status: 403, reason: "Update Remote Connect on this computer to allow User file access.", code: DENIED };
   if (link.health?.localAllow?.input === false)
     return { status: 403, reason: "The computer only allows viewing, which doesn't include files.", code: DENIED };
   if (!link.files.read && !link.files.write)
-    return { status: 409, reason: "File access is turned off on the computer. Someone there can turn it on in Remote Connect, under Clipboard and files.", code: DENIED };
+    return { status: 409, reason: "File access is turned off on the computer. Turn on Send and receive files in Remote Connect there.", code: DENIED };
 }
 
 export function endFiles(files: FileState) {

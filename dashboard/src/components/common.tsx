@@ -10,16 +10,17 @@ import { Text } from "@cloudflare/kumo/components/text";
 import { Tooltip } from "@cloudflare/kumo/components/tooltip";
 import { Collapsible } from "@cloudflare/kumo/components/collapsible";
 import { CaretRightIcon, CheckIcon, CopyIcon, MagnifyingGlassIcon, StarIcon, XIcon } from "@phosphor-icons/react";
-import type { DeviceStatus } from "../lib/types";
+import type { Device, DeviceStatus } from "../lib/types";
 import { actions, failed, toasts } from "../lib/store";
 import { formatDateTime, formatWhen } from "../lib/clock";
 import { guardPage, navigate } from "../lib/router";
+import { InfoTip } from "./tip";
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
 }
 
-export const statusLabel: Record<DeviceStatus, string> = { online: "Online", connected: "In use", offline: "Offline" };
+const statusLabel: Record<DeviceStatus, string> = { online: "Ready", connected: "In use", offline: "Not reachable" };
 
 /** A field label with a red asterisk. Pair it with `required` on the input, which tells screen readers. */
 export function req(label: string) {
@@ -34,13 +35,23 @@ export function req(label: string) {
   );
 }
 
-export function StatusBadge({ status }: { status: DeviceStatus }) {
-  const variant = status === "online" ? "success" : status === "connected" ? "warning" : "neutral";
+export function deviceStatus(device: Pick<Device, "status" | "health">) {
+  return device.status !== "offline" && device.health?.enabled === false ? "Stopped" : statusLabel[device.status];
+}
+
+export function StatusBadge({ device }: { device: Pick<Device, "status" | "health"> }) {
+  const label = deviceStatus(device);
   return (
-    <Badge appearance="dot" variant={variant}>
-      {statusLabel[status]}
+    <Badge appearance="dot" variant={device.health?.enabled === false || device.status === "offline" ? "error" : "success"} className="px-0 text-base font-normal ring-0">
+      {label}
     </Badge>
   );
+}
+
+type RowActionProps = Pick<ComponentProps<typeof Button>, "disabled" | "onClick" | "icon"> & { label: string; tip?: string };
+
+export function RowAction({ label, tip, ...props }: RowActionProps) {
+  return <Tooltip content={tip ?? label} render={<Button variant="ghost" size="sm" shape="square" aria-label={label} {...props} />} />;
 }
 
 // One timer for every time on the page, so "5 minutes ago" stays true while a page is open.
@@ -68,11 +79,12 @@ export function LocalTimestamp({ timestamp, inline }: { timestamp: string | numb
 
 /**
  * The x every dialog has. It does what Escape and Cancel do and never confirms. Put it last in the dialog: it sits in
- * the top corner, and the first field or button still gets the focus. Give the title room with `pr-8`.
+ * the top corner, and the first field or button still gets the focus. Give the title room with `pr-8`. It has no
+ * tooltip: in a dialog without fields it gets the focus, and the first Escape would only close the tooltip.
  */
 export function DialogClose({ disabled }: { disabled?: boolean }) {
   return (
-    <Dialog.Close render={<Button type="button" variant="ghost" size="sm" shape="square" aria-label="Close dialog" title="Close" disabled={disabled} icon={<XIcon />} className="absolute top-3 right-3" />} />
+    <Dialog.Close render={<Button type="button" variant="ghost" size="sm" shape="square" aria-label="Close dialog" disabled={disabled} icon={<XIcon />} className="absolute top-3 right-3" />} />
   );
 }
 
@@ -136,7 +148,7 @@ export function DashboardRefreshButton() {
 export function Meta({ children, className }: { children: ReactNode; className?: string }) {
   const items = Children.toArray(children).filter(Boolean);
   return (
-    <div className={cx("flex flex-wrap items-center gap-2 text-base text-kumo-subtle", className)}>
+    <div className={cx("flex flex-wrap items-center gap-2 text-base text-kumo-subtle empty:hidden", className)}>
       {items.map((c, i) => (
         <Fragment key={i}>
           {i > 0 && <span aria-hidden className="h-3 w-px bg-kumo-line" />}
@@ -150,7 +162,7 @@ export function Meta({ children, className }: { children: ReactNode; className?:
 export function PageHeader({ title, description, actions, children }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-4">
-      <div className="grid min-w-0 flex-1 basis-48 gap-1.5">
+      <div className="grid min-w-0 flex-1 basis-28 gap-1.5">
         <Text as="h1" variant="heading" size="lg" DANGEROUS_className="text-2xl leading-8">
           {title}
         </Text>
@@ -162,15 +174,20 @@ export function PageHeader({ title, description, actions, children }: { title: R
   );
 }
 
-export function SectionHeading({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
+/** A section's heading. `tip` waits behind Kumo's info button, for the few things a heading can't say. */
+export function SectionTitle({ title, tip, id }: { title: string; tip?: string; id?: string }) {
   return (
-    <div className="flex items-end justify-between gap-4">
-      <div className="grid gap-0.5">
-        <Text as="h2" variant="heading">
-          {title}
-        </Text>
-        {description && <Text variant="secondary">{description}</Text>}
-      </div>
+    <div className="flex items-center gap-1">
+      <Text as="h2" variant="heading"><span id={id}>{title}</span></Text>
+      {tip && <InfoTip about={`About ${title}`} tip={tip} />}
+    </div>
+  );
+}
+
+export function SectionHeading({ title, actions }: { title: string; actions?: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <SectionTitle title={title} />
       {actions}
     </div>
   );
@@ -218,22 +235,25 @@ export function CopyButton({ text, label = "Copy address" }: { text: string; lab
     return () => clearTimeout(t);
   }, [done]);
   return (
-    <Tooltip
-      content={done ? "Copied" : label}
-      render={
-        <Button
-          variant="ghost"
-          size="sm"
-          shape="square"
-          aria-label={label}
-          icon={done ? <CheckIcon className="text-kumo-success" /> : <CopyIcon />}
-          onClick={async () => {
-            if (await copyText(text)) setDone(true);
-            else toasts.add({ title: "Couldn't copy", description: "Select the text and press Ctrl+C.", variant: "error", timeout: 6000 });
-          }}
-        />
-      }
-    />
+    <>
+      <span role="status" className="sr-only">{done && "Copied"}</span>
+      <Tooltip
+        content={done ? "Copied" : label}
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            shape="square"
+            aria-label={label}
+            icon={done ? <CheckIcon className="text-kumo-success" /> : <CopyIcon />}
+            onClick={async () => {
+              if (await copyText(text)) setDone(true);
+              else toasts.add({ title: "Couldn't copy", description: "Select the text and copy it manually.", variant: "error", timeout: 6000 });
+            }}
+          />
+        }
+      />
+    </>
   );
 }
 
@@ -292,7 +312,7 @@ export function Card({ children, className }: { children: ReactNode; className?:
 
 /** Row inside a card list with hairline dividers. */
 export function Row({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cx("flex min-h-12 items-center gap-4 border-t border-kumo-hairline px-4 py-2.5 first:border-t-0", className)}>{children}</div>;
+  return <div data-list-row="" className={cx("flex min-h-12 items-center gap-4 border-t border-kumo-hairline px-4 py-2.5 first:border-t-0", className)}>{children}</div>;
 }
 
 export function Avatar({ initials }: { initials: string }) {
@@ -350,16 +370,11 @@ export function ConfirmDialog({
 
 // ---------- settings ----------
 
-export function SettingsSection({ title, description, children, action }: { title: string; description?: string; children: ReactNode; action?: ReactNode }) {
+export function SettingsSection({ title, tip, children, action }: { title: string; tip?: string; children: ReactNode; action?: ReactNode }) {
   return (
     <section className="grid grid-cols-[minmax(0,1fr)] gap-3">
-      <div className="flex min-h-7 items-start justify-between gap-2">
-        <div className="grid gap-0.5">
-          <Text as="h2" variant="heading">
-            {title}
-          </Text>
-          {description && <Text variant="secondary">{description}</Text>}
-        </div>
+      <div className="flex min-h-7 items-center justify-between gap-2">
+        <SectionTitle title={title} tip={tip} />
         {action}
       </div>
       <Card>{children}</Card>
@@ -369,14 +384,14 @@ export function SettingsSection({ title, description, children, action }: { titl
 
 export function SettingRow({ label, help, tip, children }: { label: string; help?: string; tip?: string; children: ReactNode }) {
   return (
-    <Row className="min-h-12 flex-wrap justify-between gap-x-4 gap-y-2">
-      <div className="grid min-w-0 flex-1 basis-48 gap-0.5">
+    <Row className="min-h-12 flex-wrap justify-between gap-x-3 gap-y-2">
+      <div className="grid min-w-0 flex-1 basis-24 gap-0.5">
         {tip ? (
-          <Label tooltip={tip} tooltipAriaLabel={`About ${label}`} className="font-normal text-kumo-default">{label}</Label>
+          <Label className="font-normal text-kumo-default">{label}<InfoTip about={`About ${label}`} tip={tip} /></Label>
         ) : (
           <span className="text-base text-kumo-default">{label}</span>
         )}
-        {help && <span className="text-sm text-kumo-subtle">{help}</span>}
+        {help && <span className="text-base text-kumo-subtle">{help}</span>}
       </div>
       <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">{children}</div>
     </Row>

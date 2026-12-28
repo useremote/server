@@ -1,9 +1,9 @@
 // Restart, sleep and shut down in the device menu, and the dialog that confirms them (server/power.ts).
-// The server offers only what the computer allows, so most items say why they are unavailable.
-import { useEffect, useId, useState, useSyncExternalStore } from "react";
+// The server offers only what the computer allows, with reasons for disabled actions.
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
-import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
+import { MenuAction } from "./menu-action";
 import { ArrowClockwiseIcon, MoonIcon, PowerIcon } from "@phosphor-icons/react";
 import { call } from "../lib/remote-backend";
 import { toasts } from "../lib/store";
@@ -21,22 +21,22 @@ const ITEMS: { action: Action; label: string; icon: React.ReactElement }[] = [
   { action: "shutdown", label: "Shut down", icon: <PowerIcon /> },
 ];
 
-const COPY: Record<Action, { title: (name: string) => string; body: (name: string) => string; confirm: string; done: (name: string) => string }> = {
+const COPY: Record<Action, { title: (name: string) => string; body: string; confirm: string; done: (name: string) => string }> = {
   restart: {
     title: name => `Restart ${name}?`,
-    body: name => `Restarting ${name} disconnects anyone using it from elsewhere. Apps with unsaved work can delay the restart.`,
+    body: "Everyone connected will lose access until the computer restarts. Unsaved work can delay the restart.",
     confirm: "Restart",
     done: name => `${name} is restarting`,
   },
   sleep: {
     title: name => `Put ${name} to sleep?`,
-    body: name => `Putting ${name} to sleep disconnects anyone using it from elsewhere. Someone at the computer will need to wake it.`,
+    body: "This ends all remote sessions. Someone at the computer may need to wake it.",
     confirm: "Sleep",
     done: name => `${name} is going to sleep`,
   },
   shutdown: {
     title: name => `Shut down ${name}?`,
-    body: name => `Shutting down ${name} disconnects anyone using it from elsewhere. Someone at the computer will need to turn it back on.`,
+    body: "This ends all remote sessions. Someone at the computer may need to turn it back on.",
     confirm: "Shut down",
     done: name => `${name} is shutting down`,
   },
@@ -54,19 +54,6 @@ function setTarget(next: Target) {
 }
 const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
 
-/** A disabled power action with its reason visible in the menu. */
-function Unavailable({ icon, label, reason }: { icon: React.ReactElement; label: string; reason: string }) {
-  const id = useId();
-  return (
-    <DropdownMenu.Item icon={icon} disabled aria-label={label} aria-describedby={id} className="data-disabled:!opacity-100">
-      <span className="grid gap-0.5 whitespace-normal text-kumo-subtle">
-        <span>{label}</span>
-        <span id={id}>{reason}</span>
-      </span>
-    </DropdownMenu.Item>
-  );
-}
-
 /** The power items of the device menu. Mounted each time the menu opens, so availability is always current. */
 export function DevicePowerItems({ device }: { device: Device }) {
   const [state, setState] = useState<PowerState | null>(null);
@@ -83,12 +70,11 @@ export function DevicePowerItems({ device }: { device: Device }) {
     <>
       {ITEMS.map(({ action, label, icon }) => {
         const a = state?.actions[action];
-        if (!a?.available)
-          return <Unavailable key={action} icon={icon} label={label} reason={a?.reason ?? (problem || "Checking this device")} />;
+        const reason = a?.available ? undefined : a?.reason || problem || "Checking availability";
         return (
-          <DropdownMenu.Item key={action} icon={icon} onClick={() => setTarget({ open: true, deviceId: device.id, name: device.name, action })}>
+          <MenuAction key={action} icon={icon} reason={reason} onClick={() => setTarget({ open: true, deviceId: device.id, name: device.name, action })}>
             {label}
-          </DropdownMenu.Item>
+          </MenuAction>
         );
       })}
       <DeviceWakeItem device={device} />
@@ -141,10 +127,10 @@ export function DevicePowerDialog() {
 
   return (
     <Dialog.Root role="alertdialog" open={t.open} onOpenChange={o => !o && !busy && close()}>
-      <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-6 p-8">
+      <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-6 p-5 sm:p-8">
         <div className="grid gap-1.5">
           <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">{copy.title(t.name)}</Dialog.Title>
-          <Dialog.Description className="text-base text-kumo-subtle">{copy.body(t.name)}</Dialog.Description>
+          <Dialog.Description className="text-base text-kumo-subtle">{copy.body}</Dialog.Description>
         </div>
         <DismissibleBanner show={!!error} variant="error" size="sm" title={t.action === "sleep" ? `Couldn't put ${t.name} to sleep` : `Couldn't ${copy.confirm.toLowerCase()} ${t.name}`} description={error} />
         <div className="flex justify-end gap-2">

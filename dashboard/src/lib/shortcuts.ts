@@ -51,9 +51,9 @@ export interface BuiltIn {
 
 /** The shortcuts the session page has of its own. */
 export const builtInShortcuts: readonly BuiltIn[] = [
-  { keys: "?", does: "Open this reference", where: "Outside the picture" },
+  { keys: "?", does: "Show these shortcuts", where: "Outside the picture" },
   { keys: "Ctrl+K", does: "Open the command palette", where: "Anywhere" },
-  { keys: "Ctrl+Shift+Alt+X", does: "Exit full screen. The computer does not receive the X", where: "Full screen" },
-  { keys: "Esc", does: "Hold for 1 second to show the toolbar and free the mouse. A single press goes to the computer and does not leave full screen when the browser allows holding the key", where: "Full screen" },
+  { keys: "Ctrl+Shift+Alt+X", does: "Exit full screen", where: "Full screen" },
+  { keys: "Esc", does: "Hold to show the toolbar and free the mouse", where: "Full screen" },
   { keys: "Click the picture", does: "Hide the toolbar", where: "Full screen" },
 ];

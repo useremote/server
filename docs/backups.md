@@ -4,7 +4,7 @@ What a backup holds, and how to make, restore, move and delete one.
 
 ## Make a backup
 
-Remote Server backs up once a day at 3:00 AM by default. In **Backups**, turn on **Automatic backups** and choose **Edit schedule**. Set an interval in hours, days or weeks. Day and week schedules follow the server's local time. Hourly schedules use elapsed time. After a missed run, Remote Server makes one backup when it next runs and counts the next interval from that backup.
+Remote Server backs up once a day at 3:00 AM by default. In **Backups**, turn on **Automatic backups** and choose **Edit**. Set an interval in hours, days or weeks. Day and week schedules follow the server's local time. Hourly schedules use elapsed time. After a missed run, Remote Server makes one backup when it next runs and counts the next interval from that backup.
 
 This command schedules a backup every two weeks at 4:30 AM.
 
@@ -12,7 +12,7 @@ This command schedules a backup every two weeks at 4:30 AM.
 remote-server config set backups.daily true backups.every 2 backups.unit weeks backups.hour 4 backups.minute 30
 ```
 
-Remote Server removes automatic backups after 30 days in a new setup. Earlier setups may use 14 days. To change this, use **Keep automatic backups for** in the app's settings, or run `remote-server config set backups.keepDays 30` with the number of days you want. The latest automatic backup stays until a newer one exists, even when the retention period is shorter than the interval.
+Remote Server removes automatic backups after 30 days in a new setup. Earlier setups may use 14 days. To change this, use **Keep automatic backups for** on the same page, or run `remote-server config set backups.keepDays 30` with the number of days you want. The latest automatic backup stays until a newer one exists, even when the retention period is shorter than the interval.
 
 To make one now, choose **Back up now** under **Backups** in the app, or run:
 

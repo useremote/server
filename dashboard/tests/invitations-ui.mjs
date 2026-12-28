@@ -144,7 +144,7 @@ try {
   await owner.getByRole("option", { name: "Admin" }).click();
   await dialog.getByRole("button", { name: "Create invitation" }).click();
   const ready = owner.getByRole("dialog", { name: "Invitation ready" });
-  const shownPin = await ready.locator("code").first().innerText();
+  const shownPin = await ready.getByRole("group", { name: "PIN" }).locator("code").innerText();
   assert.match(shownPin, /^[0-9A-F]{6}$/);
   await ready.getByRole("button", { name: "Copy PIN" }).click();
   assert.equal(await owner.evaluate(() => navigator.clipboard.readText()), shownPin);

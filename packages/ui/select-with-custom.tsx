@@ -48,8 +48,8 @@ export function SelectWithCustom({
     : custom.validate?.(custom.value);
 
   return (
-    <div className={className}>
-      <div className={value === CUSTOM ? "grid grid-cols-2 items-start gap-2" : undefined}>
+    <div className={`@container ${className ?? ""}`}>
+      <div className={value === CUSTOM ? "grid items-start gap-2 @min-[14rem]:grid-cols-2" : undefined}>
         <Select aria-label={label} className="min-w-0 w-full" container={container} disabled={disabled}
           items={{ ...items, [CUSTOM]: customLabel }} value={value}
           onValueChange={next => { if (typeof next === "string") onValueChange(next); }} />

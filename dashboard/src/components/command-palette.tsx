@@ -11,6 +11,7 @@ import {
   UserPlusIcon,
   UsersIcon,
 } from "@phosphor-icons/react";
+import { deviceStatus } from "./common";
 import { navigate } from "../lib/router";
 import { accessLabel, isAdmin, mainAccess } from "../lib/access";
 import { getState, openDialog, setState, useStore } from "../lib/store";
@@ -58,7 +59,7 @@ export function AppCommandPalette() {
           return {
             id: d.id,
             title: `Connect to ${d.name}`,
-            hint: accessLabel[access],
+            hint: d.status === "offline" || d.health?.enabled === false ? deviceStatus(d) : accessLabel[connectModeUnavailable(d, access) ? d.access : access],
             unavailable: connectModeUnavailable(d, access),
             // The same icon as the Connect button.
             icon: <PowerIcon size={16} />,
@@ -123,15 +124,12 @@ export function AppCommandPalette() {
                   const label = (
                     <span className="flex w-full items-center gap-3">
                       <span className="text-kumo-subtle">{item.icon}</span>
-                      <span className="grid flex-1 gap-0.5">
-                        <span>{item.title}</span>
-                        {item.unavailable && <span className="text-sm">{item.unavailable}</span>}
-                      </span>
-                      <span className="shrink-0 text-sm text-kumo-subtle">{item.hint}</span>
+                      <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                      {group.id === "devices" && <span className="shrink-0 text-base text-kumo-subtle">{item.hint}</span>}
                     </span>
                   );
                   return (
-                    <CommandPalette.Item key={item.id} value={item} disabled={!!item.unavailable} onClick={() => select(item)}>
+                    <CommandPalette.Item key={item.id} value={item} disabled={!!item.unavailable} aria-description={item.unavailable} onClick={() => select(item)}>
                       {label}
                     </CommandPalette.Item>
                   );

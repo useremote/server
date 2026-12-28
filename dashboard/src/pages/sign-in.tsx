@@ -1,13 +1,13 @@
-import { BuildChannelBadge } from "../components/build-channel-badge";
 import { useState } from "react";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Input } from "@cloudflare/kumo/components/input";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { Text } from "@cloudflare/kumo/components/text";
-import { FingerprintIcon, KeyIcon, PasswordIcon } from "@phosphor-icons/react";
+import { FingerprintIcon } from "@phosphor-icons/react";
 import { actions, useStore } from "../lib/store";
-import { BrandMark } from "../components/shell";
+import { BrandHeader } from "../components/shell";
 import { PageCenter, req } from "../components/common";
+import { NewUsername } from "../components/account-dialogs";
 import { BRAND } from "../lib/brand";
 import { setupCodeFromLink } from "../lib/setup-code";
 import { passkeysUsable } from "../lib/passkeys";
@@ -112,16 +112,12 @@ export function SignInPage() {
     <PageCenter>
       <LayerCard className="grid w-full max-w-sm gap-6 px-6 py-6">
         <div className="grid gap-4">
-          <header className="flex items-center gap-2 text-sm font-medium">
-            <BrandMark />
-            {BRAND}
-            <BuildChannelBadge />
-          </header>
+          <BrandHeader />
           <div className="grid gap-1">
             <Text as="h1" variant="heading" size="lg">
               {heading}
             </Text>
-            <Text variant="secondary">{mode === "code" ? "Enter the six-digit code from your authenticator app." : creating ? "Create the first account. It is the Owner, who runs this server." : window.location.hostname}</Text>
+            <Text variant="secondary">{mode === "code" ? "It's in your authenticator app." : creating ? "Your account will own this server." : window.location.hostname}</Text>
           </div>
         </div>
 
@@ -135,11 +131,10 @@ export function SignInPage() {
           {creating && setupCodeNeeded && !linkCode && (
             <Input
               label={req("Setup code")}
-              description="Shown in the Remote Server app on the computer running Remote, or by remote-server status."
+              description="Find the code in Remote Server or run remote-server status."
               autoComplete="off"
               autoCapitalize="characters"
               spellCheck={false}
-              placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
               value={setupCode}
               onChange={(e) => setSetupCode(e.currentTarget.value)}
               maxLength={60}
@@ -149,16 +144,16 @@ export function SignInPage() {
           )}
           {creating && <Input label={req("Name")} autoComplete="name" value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={80} required autoFocus={!(setupCodeNeeded && !linkCode)} />}
 
-          {mode !== "code" && (
+          {creating && <NewUsername value={username} onChange={setUsername} />}
+          {!creating && mode !== "code" && (
             <Input
               label={req("Username")}
-              autoComplete={creating ? "username" : "username webauthn"}
+              autoComplete="username webauthn"
               autoCapitalize="none"
               spellCheck={false}
               value={username}
               onChange={(e) => setUsername(e.currentTarget.value)}
               maxLength={32}
-              placeholder={creating ? "For example, alex" : undefined}
               required
             />
           )}
@@ -181,7 +176,6 @@ export function SignInPage() {
                 label={req("Confirm password")}
                 type="password"
                 autoComplete="new-password"
-                placeholder="Repeat the password"
                 value={confirm}
                 onChange={(e) => { setConfirm(e.currentTarget.value); setMismatch(false); }}
                 error={mismatch ? "The passwords don't match." : undefined}
@@ -202,11 +196,11 @@ export function SignInPage() {
                   Continue with passkey
                 </Button>
                 {/* The server asks for a security key apart from a passkey, so it is offered once one is added. */}
-                {methods.key && <Button type="button" icon={<KeyIcon />} loading={busy === "key"} className="w-full justify-center"
+                {methods.key && <Button type="button" loading={busy === "key"} className="w-full justify-center"
                   onClick={() => { if (!busy && username.trim()) void signIn("key"); }}>
                   Use a security key
                 </Button>}
-                <Button type="button" icon={<PasswordIcon />} className="w-full justify-center" onClick={() => switchTo("password")}>
+                <Button type="button" className="w-full justify-center" onClick={() => switchTo("password")}>
                   Use a password instead
                 </Button>
               </>
@@ -236,7 +230,7 @@ export function SignInPage() {
                 <Button type="submit" variant="primary" icon={<FingerprintIcon />} loading={busy === "create"} className="w-full justify-center">
                   Create with passkey
                 </Button>
-                <Button type="button" icon={<PasswordIcon />} className="w-full justify-center" onClick={() => switchTo("create-password")}>
+                <Button type="button" className="w-full justify-center" onClick={() => switchTo("create-password")}>
                   Use a password instead
                 </Button>
               </>
@@ -246,7 +240,7 @@ export function SignInPage() {
                 <Button type="submit" variant="primary" loading={busy === "create"} className="w-full justify-center">
                   Create account
                 </Button>
-                {passkeys && <Button type="button" icon={<FingerprintIcon />} className="w-full justify-center" onClick={() => switchTo("create")}>
+                {passkeys && <Button type="button" className="w-full justify-center" onClick={() => switchTo("create")}>
                   Use a passkey instead
                 </Button>}
               </>
@@ -255,7 +249,7 @@ export function SignInPage() {
         </form>
 
         {!creating && mode !== "code" && (
-          <Text variant="secondary" size="sm">New here? Ask the person who runs this Remote for an invitation link.</Text>
+          <Text variant="secondary">Need an account? Ask the server owner for an invitation.</Text>
         )}
       </LayerCard>
     </PageCenter>

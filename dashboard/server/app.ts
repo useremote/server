@@ -9,6 +9,7 @@ import { extname, join, normalize, sep } from "node:path";
 import { config } from "./config.ts";
 import { answerCheck } from "./domain-check.ts";
 import { noteLink } from "./links.ts";
+import { answerUnused, unusedAddress } from "./unused-address.ts";
 import { acceptTls, type Tls } from "./one-port.ts";
 import { dataDirOf, isLoopbackHost } from "./server-config.ts";
 import { HttpError, checkSameOrigin, cookies, direct, send, type Routes } from "./http.ts";
@@ -153,6 +154,7 @@ export function createApp({ dev = false, tls }: { dev?: boolean; tls?: Tls } = {
     noteLink(req, dataDirOf(config.authFile), config.origin);
     try {
       if (answerCheck(req, res, path, dataDirOf(config.authFile), direct(req))) return;
+      if (unusedAddress(req)) return answerUnused(req, res, path);
       if (/^\/(?:api\/)?(?:guest|join|share|player)(?:\/|$)/i.test(path)) throw new HttpError(410, "This link is no longer supported.");
       if (path === "/api" || path.startsWith("/api/")) await api(req, res, path, url);
       else await staticFile(req, res, path, dev);

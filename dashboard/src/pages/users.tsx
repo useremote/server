@@ -5,14 +5,14 @@ import { Empty } from "@cloudflare/kumo/components/empty";
 import { Table } from "@cloudflare/kumo/components/table";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Tooltip } from "@cloudflare/kumo/components/tooltip";
-import { ClockCountdownIcon, CopyIcon, DotsThreeIcon, LinkIcon, PencilSimpleIcon, SlidersHorizontalIcon, TrashIcon, UserMinusIcon, UserPlusIcon, UsersIcon } from "@phosphor-icons/react";
+import { ClockCountdownIcon, DotsThreeIcon, PencilSimpleIcon, SlidersHorizontalIcon, TrashIcon, UserMinusIcon, UserPlusIcon, UsersIcon } from "@phosphor-icons/react";
 import { Text } from "@cloudflare/kumo/components/text";
 import type { OutgoingInvitation, User } from "../lib/types";
 import { accessLabel, isAdmin, isOwner } from "../lib/access";
 import { backend } from "../lib/backend";
 import { formatDateTime, formatExpiry } from "../lib/clock";
 import { actions, failed, openDialog, run, toasts, useStore } from "../lib/store";
-import { Avatar, Card, ConfirmDialog, copyText, DismissibleBanner, LocalTimestamp, PageHeader, SearchInput, cx } from "../components/common";
+import { Avatar, Card, ConfirmDialog, copyText, DismissibleBanner, LocalTimestamp, PageHeader, RowAction, SearchInput, cx } from "../components/common";
 import { AppShell } from "../components/shell";
 import { RoleBadge } from "../components/role-badge";
 import { AppLink } from "../lib/router";
@@ -176,7 +176,6 @@ function OutgoingInvitations() {
                           <div className="grid min-w-0">
                             <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                               <span className="wrap-anywhere text-base text-kumo-default">{name}</span>
-                              {i.role === "Admin" && <Badge variant="info">Admin</Badge>}
                             </span>
                             <span className="truncate text-base text-kumo-subtle">
                               {devices}{i.pinTries > 0 && `, ${i.pinTries} wrong ${i.pinTries === 1 ? "PIN" : "PINs"}`}
@@ -193,15 +192,15 @@ function OutgoingInvitations() {
                           <div className="flex flex-wrap items-center gap-2 @2xl:flex-nowrap @2xl:justify-end">
                             {i.copyable ? (
                               <>
-                                <Button size="sm" icon={<LinkIcon />} loading={copying === i.id + "link"} aria-label={`Copy link for ${name}`} onClick={() => void copy(i, "link")}>Copy link</Button>
-                                <Button size="sm" icon={<CopyIcon />} loading={copying === i.id + "pin"} aria-label={`Copy PIN for ${name}`} onClick={() => void copy(i, "pin")}>Copy PIN</Button>
+                                <Button size="sm" loading={copying === i.id + "link"} aria-label={`Copy link for ${name}`} onClick={() => void copy(i, "link")}>Copy link</Button>
+                                <Button size="sm" loading={copying === i.id + "pin"} aria-label={`Copy PIN for ${name}`} onClick={() => void copy(i, "pin")}>Copy PIN</Button>
                               </>
                             ) : (
                               <Tooltip content="Made before invitations could be copied again. Delete it and create a new one if you need the link."
                                 render={<span tabIndex={0} className="text-base whitespace-nowrap text-kumo-subtle">Can't copy</span>} />
                             )}
-                            <Button size="sm" variant="secondary-destructive" icon={<TrashIcon />} aria-label={`Delete ${name}`}
-                              onClick={() => { setDeleting(i); setDeleteOpen(true); }}>Delete</Button>
+                            <RowAction label={`Delete ${name}`} tip="Delete invitation" icon={<TrashIcon className="text-kumo-danger" />}
+                              onClick={() => { setDeleting(i); setDeleteOpen(true); }} />
                           </div>
                         </Table.Cell>
                       </Table.Row>
@@ -263,7 +262,6 @@ export function UsersPage() {
     <AppShell crumbs={[{ label: "Users" }]}>
       <PageHeader
         title="Users"
-        description="Who has an account here, and which devices they can use."
         actions={
           admin && (
             <Button variant="primary" icon={<UserPlusIcon />} onClick={() => openDialog("invite")}>
@@ -279,7 +277,7 @@ export function UsersPage() {
             size="sm"
             icon={<UsersIcon size={32} className="text-kumo-inactive" />}
             title={users.length ? "Nobody matches" : "Nobody else uses Remote yet"}
-            description={users.length ? undefined : admin ? "Invite someone to share your devices with them. You choose which devices and what they can do." : undefined}
+            description={users.length ? undefined : admin ? "Invite someone and choose which devices they can use." : undefined}
             contents={users.length ? <Button onClick={() => setSearch("")}>Clear search</Button> : admin ? <Button variant="primary" icon={<UserPlusIcon />} onClick={() => openDialog("invite")}>Invite someone</Button> : undefined}
             className="py-12"
           />

@@ -187,7 +187,7 @@ test("network details and Wake are for the device's managers", async () => {
   const again = await connect(id, credential);
   assert.equal(load().devices.find(d => d.id === id)?.wake, undefined);
   await closed(again);
-  assert.match((await state(id)).reason ?? "", /doesn’t know/);
+  assert.match((await state(id)).reason ?? "", /^Turn .* on once/);
 });
 
 test("the relay is an opted-in computer online on the same network, and it reports what it did", async () => {
@@ -213,7 +213,7 @@ test("the relay is an opted-in computer online on the same network, and it repor
   const elsewhere = await connect(far.id, far.credential, { relay: true, adapters: [adapter("02:dd:00:00:00:01", "192.168.51.40")] });
   s = await state(target.id);
   assert.equal(s.available, false);
-  assert.match(s.reason ?? "", /Elsewhere can wake computers, but on a different network/);
+  assert.match(s.reason ?? "", /^Elsewhere can wake computers, but not on /);
 
   // Opted in and on the same network: the relay.
   const neighbor = await connect(near.id, near.credential, { relay: true, adapters: [adapter("02:ee:00:00:00:01", "192.168.50.2")] });
@@ -323,7 +323,7 @@ test("a finished empty report clears a computer's details, one still being read 
   assert.equal(stored(), undefined);
   assert.match((await state(id)).reason ?? "", /already online/);
   await closed(host);
-  assert.match((await state(id)).reason ?? "", /doesn’t know/);
+  assert.match((await state(id)).reason ?? "", /^Turn .* on once/);
 });
 
 test("a relay that disconnects mid-request is reported", async () => {
