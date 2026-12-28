@@ -4,8 +4,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { getCACertificates, setDefaultCACertificates } from "node:tls";
 
 if (process.platform !== "win32" || process.env.CI !== "true") throw new Error("Only a throwaway CI runner runs this: it installs the app.");
 const setup = resolve(process.argv[2] ?? "");
@@ -41,6 +42,10 @@ function cli(...args) {
 async function running(what) {
   const status = cli("status");
   assert.equal(status.state, "running", `${what}: the server is ${status.state}`);
+  // Localhost has a certificate of its own, which Windows trusts only once someone says so. Only this test trusts it here.
+  assert.equal(new URL(status.origin).protocol, "https:", `${what}: localhost uses HTTPS`);
+  const [own] = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/.exec(readFileSync(join(data, "tls", "localhost.pem"), "utf8"));
+  setDefaultCACertificates([...getCACertificates("bundled"), own]);
   const page = await fetch(status.origin);
   assert.equal(page.status, 200, `${what}: ${status.origin} answered ${page.status}`);
   console.log(`Running at ${status.origin}, process ${status.pid}.`);
