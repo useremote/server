@@ -4,13 +4,13 @@ import { activity, clientAddress } from "./activity.ts";
 // Every /api request outside auth.ts's public routes needs a valid Remote session, so passing
 // Cloudflare Access alone unlocks nothing.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { createServer as createTlsServer } from "node:https";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, sep } from "node:path";
 import { config } from "./config.ts";
 import { answerCheck } from "./domain-check.ts";
 import { noteLink } from "./links.ts";
-import { dataDirOf } from "./server-config.ts";
+import { acceptTls, type Tls } from "./one-port.ts";
+import { dataDirOf, isLoopbackHost } from "./server-config.ts";
 import { HttpError, checkSameOrigin, cookies, direct, send, type Routes } from "./http.ts";
 import { protectedRoutes as authRoutes, publicRoutes } from "./auth.ts";
 import { updateRoutes } from "./update.ts";
@@ -128,9 +128,12 @@ async function staticFile(req: IncomingMessage, res: ServerResponse, path: strin
   return file(res, join(config.dist, "index.html"), "no-cache", head);
 }
 
-/** The key and certificate to serve HTTPS with (lan mode, tls.ts). Without them the server speaks plain HTTP. */
-export type Tls = { key: string; cert: string };
+/** Replaces the key and certificate a server uses by default (one-port.ts). */
+type Replace = (next: { key: string; cert: string }) => void;
+const replacers = new WeakMap<Server, Replace[]>();
+export const useCertificate = (server: Server, next: { key: string; cert: string }) => replacers.get(server)?.forEach((replace) => replace(next));
 
+/** With `tls` the server answers https beside http on its port. Without it, plain http. */
 export function createApp({ dev = false, tls }: { dev?: boolean; tls?: Tls } = {}): Server {
   const handler = async (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -160,9 +163,8 @@ export function createApp({ dev = false, tls }: { dev?: boolean; tls?: Tls } = {
       if (req.method !== "GET") revalidate();
     }
   };
-  // An HTTPS server emits the same request, upgrade, listening and close events as an HTTP one, which is all
-  // mountEngine and the WebSocket servers use.
-  const server = tls ? (createTlsServer({ key: tls.key, cert: tls.cert, minVersion: "TLSv1.2" }, handler) as unknown as Server) : createServer(handler);
+  const server = createServer(handler);
+  if (tls) replacers.set(server, [acceptTls(server, tls)]);
   mountEngine(server);
   return server;
 }
@@ -178,17 +180,18 @@ const listen = (server: Server, host: string) =>
 
 /**
  * Listens on config.host, and on each of config.extraHosts with a second listener that hands its requests and
- * upgrades to the first, so routes, WebSockets and counts see one server. Closing the first closes the others;
- * setSecureContext on the first reaches them too.
+ * upgrades to the first, so routes, WebSockets and counts see one server. Closing the first closes the others.
  */
 export async function startServer({ dev = false, tls }: { dev?: boolean; tls?: Tls } = {}): Promise<Server> {
+  // Plain http never leaves this computer (one-port.ts).
+  if (!tls && ![config.host, ...config.extraHosts].every(isLoopbackHost)) throw new Error("other computers need https, and there is no certificate");
   const server = createApp({ dev, tls });
   await listen(server, config.host);
   const extra: Server[] = [];
   try {
     for (const host of config.extraHosts) {
-      const opts = { key: tls?.key, cert: tls?.cert, minVersion: "TLSv1.2" as const };
-      const next = tls ? (createTlsServer(opts) as unknown as Server) : createServer();
+      const next = createServer();
+      if (tls) replacers.get(server)!.push(acceptTls(next, tls));
       next.on("request", (req, res) => server.emit("request", req, res));
       next.on("upgrade", (req, socket, head) => server.emit("upgrade", req, socket, head));
       await listen(next, host);
@@ -200,11 +203,6 @@ export async function startServer({ dev = false, tls }: { dev?: boolean; tls?: T
   }
   if (extra.length) {
     server.once("close", () => extra.forEach((s) => { s.close(); s.closeAllConnections?.(); }));
-    const own = (server as unknown as { setSecureContext?: (o: object) => void }).setSecureContext?.bind(server);
-    if (own) (server as unknown as { setSecureContext: (o: object) => void }).setSecureContext = (o: object) => {
-      own(o);
-      for (const s of extra) (s as unknown as { setSecureContext: (o: object) => void }).setSecureContext(o);
-    };
   }
   return server;
 }

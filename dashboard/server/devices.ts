@@ -246,11 +246,16 @@ function setSecure(host: Host, deviceId: string, name: string, reason: SecureDes
   const was = host.health?.secureDesktop ?? null;
   if (!host.health || reason === was) return;
   host.health.secureDesktop = reason;
-  for (const v of participantsOf(host)) if (!v.pending && v.socket.readyState === WebSocket.OPEN) v.socket.send(JSON.stringify({ secureDesktop: reason, permissionPrompts: promptsWork(deviceId) }));
+  showSecure(host, deviceId);
   const viewer = host.viewer;
   if (!reason && viewer) endAssistance(viewer, "completed");
   // An Administrative session goes on through a prompt. The prompt itself is in the journal.
   if (viewer && administrative(viewer) && promptsWork(deviceId) && (reason ?? was) === "uac") return;
+  // Nor does the lock screen stop one that may use it (lockChanged).
+  if (viewer && !lockNeeds(host, viewer) && (reason ?? was) === "locked") {
+    if (!reason) activity(viewer.owner, "Remote", "Session", "The computer was unlocked during a session", name, deviceId);
+    return;
+  }
   if (viewer && !viewer.pending) activity(viewer.owner, "Remote", "Session", reason === "uac" ? "Remote input paused by a Windows permission prompt" : reason === "locked" ? "Remote input paused by the lock screen"
     : reason ? "Remote input paused by a secure Windows screen" : "Remote input resumed", name, deviceId);
 }
@@ -270,6 +275,49 @@ function showPrompt(deviceId: string, to = hosts.has(deviceId) ? participantsOf(
       ? { id: prompt.id, kind: prompt.kind, version: prompt.version, expires: prompt.expires } : { kind: prompt.kind };
     v.socket.send(JSON.stringify({ uacPrompt }));
   }
+}
+
+/** What is missing before this session could use the lock screen, for the page to say. Null when nothing is. */
+function lockNeeds(host: Host, v: Viewer): "helper" | "update" | "setting" | "access" | "control" | null {
+  const link = uacLink(v.deviceId);
+  // First, because such a Remote Connect can't keep a session waiting while it is locked either.
+  if (host.health?.lockScreen === undefined) return "update";
+  if (!link?.ready) return "helper";
+  if (!link.lockAllowed) return "setting";
+  return v.watcher ? "control" : administrative(v) ? null : "access";
+}
+
+/** Tells these participants which Windows screen is up, whether prompts can be answered, and what the lock screen needs. */
+function showSecure(host: Host, deviceId: string, to = participantsOf(host)) {
+  const secureDesktop = host.health?.secureDesktop ?? null;
+  for (const v of to) if (!v.pending && v.socket.readyState === WebSocket.OPEN)
+    v.socket.send(JSON.stringify({ secureDesktop, permissionPrompts: promptsWork(deviceId), lockNeeds: secureDesktop === "locked" ? lockNeeds(host, v) : null }));
+}
+
+/** Tells these participants about the lock screen. Only the Administrative session in control hears more than nothing. */
+function showLock(deviceId: string, to = hosts.has(deviceId) ? participantsOf(hosts.get(deviceId)!) : []) {
+  const lock = uacLink(deviceId)?.lock;
+  for (const v of to) if (!v.pending && v.socket.readyState === WebSocket.OPEN)
+    v.socket.send(JSON.stringify({ lockScreen: lock && administrative(v) ? { id: lock.id, version: lock.version } : null }));
+}
+
+/** This participant's access changed: at once, and with it what they may see of a prompt or a locked computer, and whether the helper takes their input. */
+function accessChanged(host: Host, v: Viewer) {
+  const link = uacLink(v.deviceId);
+  link?.tick();
+  showPrompt(v.deviceId, [v]);
+  if (host.health?.secureDesktop === "locked") showSecure(host, v.deviceId, [v]);
+  if (link?.lock) showLock(v.deviceId, [v]);
+}
+
+/** The lock screen appeared, changed or went away, or this computer allows it now or no longer. */
+function lockChanged(deviceId: string, name: string, isNew: boolean) {
+  const host = hosts.get(deviceId), viewer = host?.viewer;
+  if (!host) return;
+  showLock(deviceId);
+  if (uacLink(deviceId)?.lock) {
+    if (isNew && viewer) activity(viewer.owner, viewer.user, "Session", "Opened the lock screen", name, deviceId, viewer.ip);
+  } else if (host.health?.secureDesktop === "locked") showSecure(host, deviceId);
 }
 
 const promptKey = (id: string) => "uac:" + id;
@@ -425,8 +473,7 @@ function check(d: AuthData, host: Host, v: Viewer, idle: number) {
     host.socket.send(JSON.stringify({ op: "access", id: v.id, admin: false, access: engine, permissions: caps }));
     tellHost(host);
     v.socket.send(JSON.stringify({ access, permissions: caps }));
-    showPrompt(v.deviceId, [v]);
-    uacLink(v.deviceId)?.tick();
+    accessChanged(host, v);
   }
   // Policy changes still revoke the old mode immediately.
   if (rank(v.access) > rank(localMode(max, host.health))) return end(Close.accessChanged, "Access level lowered");
@@ -450,7 +497,7 @@ function check(d: AuthData, host: Host, v: Viewer, idle: number) {
   if (!sameCaps(caps, v.caps)) {
     v.caps = caps;
     if (v.socket.readyState === WebSocket.OPEN) v.socket.send(JSON.stringify({ permissions: caps }));
-    showPrompt(v.deviceId, [v]);
+    accessChanged(host, v);
     if (!v.watcher && host.socket.readyState === WebSocket.OPEN) host.socket.send(JSON.stringify({ op: "permissions", id: v.id, permissions: caps }));
     tellHost(host);
   }
@@ -544,7 +591,7 @@ function register(socket: WebSocket, deviceId: string, owner: string, name: stri
       lease: () => {
         const viewer = host.viewer;
         return !!viewer && administrative(viewer) && Date.now() >= (host.quietUntil ?? 0) && !participantsOf(host).some(v => v.pending?.local) &&
-          !!permitted(host, viewer) && host.viewer === viewer && administrative(viewer);
+          !!permitted(host, viewer) && host.viewer === viewer && administrative(viewer) ? viewer.id : undefined;
       },
       ready: ready => {
         if (ready || !host.health) return;
@@ -552,6 +599,7 @@ function register(socket: WebSocket, deviceId: string, owner: string, name: stri
         if (host.viewer) recheck(host, host.viewer);
       },
       prompt: (prompt, isNew) => promptOpened(deviceId, name, prompt, isNew),
+      lock: isNew => lockChanged(deviceId, name, isNew),
       closed: (prompt, outcome) => promptClosed(deviceId, name, prompt, outcome),
     },
     requestKeyframe: keyframeRequests(() => {
@@ -914,6 +962,7 @@ function watch(host: Host, viewer: Viewer) {
   // liveTune: true keeps the page from reconnecting to change quality; its tune lines go nowhere (the controller's settings apply).
   viewer.socket.send(JSON.stringify({ codec: holder.codec, sessionId: viewer.id, access: viewer.access, displayId: display ?? -1,
     permissions: viewer.caps, liveTune: true, shared: true, secureDesktop: host.health?.secureDesktop ?? null, permissionPrompts: promptsWork(viewer.deviceId) }));
+  if (host.health?.secureDesktop === "locked") showSecure(host, viewer.deviceId, [viewer]);
   if (uacLink(viewer.deviceId)?.prompt) showPrompt(viewer.deviceId, [viewer]);
   if (media?.color) viewer.socket.send(JSON.stringify({ colorFormat: media.color[1] === 1 ? "hdr" : media.color[1] === 2 ? "444" : "sdr" }));
   viewer.delivery.keyframe();
@@ -940,7 +989,11 @@ function begin(host: Host, viewer: Viewer, codec: string, options: string, displ
   host.media = {};
   viewer.socket.send(JSON.stringify({ codec, sessionId: viewer.id, access: viewer.access, displayId, permissions: viewer.caps, liveTune: host.health?.liveTune === true, secureDesktop: host.health?.secureDesktop ?? null, permissionPrompts: promptsWork(viewer.deviceId) }));
   if (uacLink(viewer.deviceId)?.prompt) showPrompt(viewer.deviceId, [viewer]);
-  host.socket.send(JSON.stringify({ op: "start", id: viewer.id, admin: viewer.admin, access: viewer.engine, options, viewer: viewer.user, permissions: viewer.caps }));
+  if (host.health?.secureDesktop === "locked") showSecure(host, viewer.deviceId, [viewer]);
+  // The page can show a session without a picture, so a locked computer keeps the stream waiting instead of failing it.
+  host.socket.send(JSON.stringify({ op: "start", id: viewer.id, admin: viewer.admin, access: viewer.engine, options, viewer: viewer.user, permissions: viewer.caps, waitLocked: true }));
+  // The helper may take this session's input from now on, and shows it the lock screen if there is one.
+  uacLink(viewer.deviceId)?.tick();
   openRelay(viewer, { id: viewer.id, viewer: viewer.socket, host: host.socket,
     // Asked for every clipboard message and file chunk: a revocation applies to the very next one, not at the next timer pass.
     allowed: () => permitted(host, viewer),
@@ -1462,6 +1515,7 @@ export const deviceRoutes: Routes = {
       host.socket.send(JSON.stringify({ op: "access", id: v.id, admin: v.admin, access: engine, permissions: caps }));
       tellHost(host);
       v.socket.send(JSON.stringify({ access: level, permissions: caps }));
+      accessChanged(host, v);
       activity(v.owner, v.user, "User", "Changed session access to " + level, v.device, v.deviceId, clientAddress(req));
     }
     send(res, 204);
@@ -1534,7 +1588,7 @@ export const deviceRoutes: Routes = {
       notify(others, { kind: "assistance", key: "assistance:" + v.id, ref: v.id, deviceId: v.deviceId, state: "pending", title: `${memberLabel(d, person.id)} needs help at ${v.device}`,
         body: reason === "uac" ? promptsWork(v.deviceId) ? "A Windows permission prompt is open. The owner of the device can answer it from their notifications, or anyone in an Administrative session."
           : "A Windows permission prompt is open. Someone at the computer has to answer it."
-          : reason === "locked" ? "The computer is locked. Someone there has to unlock it." : "A secure Windows screen is open. Someone at the computer has to answer it." });
+          : reason === "locked" ? uacLink(v.deviceId)?.lockAllowed ? "The computer is locked. Someone there can unlock it, or anyone in an Administrative session." : "The computer is locked. Someone there has to unlock it." : "A secure Windows screen is open. Someone at the computer has to answer it." });
       clearTimeout(assistance.get(v.id));
       assistance.set(v.id, setTimeout(() => endAssistance(v, "expired"), ASSISTANCE_MS).unref());
       activity(v.owner, v.user, "Session", "Asked for help with a secure screen", v.device, v.deviceId, clientAddress(req));
@@ -1554,6 +1608,17 @@ export const deviceRoutes: Routes = {
     if (!prompt || prompt.id !== params.prompt || !prompt.picture.length || (!inSession && prompt.kind !== "consent")) throw new HttpError(404, "That prompt is no longer open.");
     res.writeHead(200, { "Content-Type": "image/jpeg", "Content-Length": prompt.picture.length, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
     res.end(prompt.picture);
+  },
+  // The picture of the lock screen, from memory: only for the Administrative session in control. Not for the device's
+  // owner otherwise, since only a session can use it.
+  "GET /api/devices/:id/lock-screen/:lock": async (req, res, params) => {
+    const token = session(req);
+    const host = hosts.get(params.id!), viewer = host?.viewer;
+    if (!host || !viewer || !token || viewer.token !== token || viewer.pending || !permitted(host, viewer) || !administrative(viewer)) throw denied();
+    const lock = uacLink(params.id!)?.lock;
+    if (!lock || lock.id !== params.lock) throw new HttpError(404, "The computer isn't showing that lock screen any more.");
+    res.writeHead(200, { "Content-Type": "image/jpeg", "Content-Length": lock.picture.length, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+    res.end(lock.picture);
   },
   // The owner's Yes or No to a permission prompt. The helper presses the button itself and says what came of it.
   "POST /api/devices/:id/prompt": async (req, res, params) => {

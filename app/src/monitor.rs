@@ -85,7 +85,7 @@ struct Key {
     state: &'static str,
     pid: u32,
     origin: String,
-    files: [Option<SystemTime>; 4],
+    files: [Option<SystemTime>; 6],
 }
 
 fn key(dir: &Path, live: &Live, value: &Value) -> Key {
@@ -102,6 +102,9 @@ fn cache_key(live: &Live, value: &Value, time: impl Fn(&str) -> Option<SystemTim
             time("server-exit.json"),
             time("address.json"),
             if value["setupCode"].is_null() { None } else { time("auth.json") },
+            // Whether browsers here accept https://localhost.
+            time("tls/localhost.pem"),
+            time("tls/localhost-trust.json"),
         ],
     }
 }
@@ -111,20 +114,12 @@ fn reusable(known: &Key, now: &Key, value: &Value) -> bool {
     now == known && (now.state != "stopped" || value["state"] == "stopped")
 }
 
-fn percent(part: f64, whole: f64) -> Value {
-    if whole > 0.0 { json!(((part / whole * 1000.0).round() / 10.0).min(100.0)) } else { Value::Null }
-}
-
-/// The last CLI answer with what changes while the server runs, as system.ts resources works it out.
-fn patched(value: &Value, live: &Live, dir: &Path) -> Value {
+/// The last CLI answer with the live device count and elapsed time since it was read.
+fn patched(value: &Value, live: &Live, elapsed: Duration) -> Value {
     let mut out = value.clone();
-    let running = live.state != "stopped";
-    let number = |name: &str| live.report[name].as_f64();
     out["connected"] = json!(live.report["connected"].as_u64().unwrap_or(0));
-    let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
-    out["cpuPercent"] = number("cpu").filter(|_| running).map_or(Value::Null, |c| percent(c, 100.0 * cores));
-    out["memoryPercent"] = number("rss").filter(|_| running).map_or(Value::Null, |r| percent(r, sys::memory()));
-    out["diskPercent"] = sys::disk(dir).map_or(Value::Null, |(free, total)| percent(total - free, total));
+    out["uptimeSeconds"] = json!(value["uptimeSeconds"].as_u64().filter(|_| live.state == "running")
+        .map(|seconds| seconds.saturating_add(elapsed.as_secs())));
     out
 }
 
@@ -138,23 +133,23 @@ pub fn status() -> Result<Value, String> {
 }
 
 fn look_up() -> Result<Value, String> {
-    static CACHE: Mutex<Option<(Key, Value)>> = Mutex::new(None);
+    static CACHE: Mutex<Option<(Key, Value, Instant)>> = Mutex::new(None);
     let mut cache = lock(&CACHE);
     let mut before = None;
-    if let Some((known, value)) = &*cache {
+    if let Some((known, value, read_at)) = &*cache {
         let dir = Path::new(value["dataDir"].as_str().unwrap_or_default());
         let live = observe(dir);
         let now = key(dir, &live, value);
         if reusable(known, &now, value) {
-            return Ok(patched(value, &live, dir));
+            return Ok(patched(value, &live, read_at.elapsed()));
         }
         before = Some(now);
     }
-    let value = crate::run_cli(vec!["status".into()])?;
+    let value = crate::run_cli(vec!["status".into(), "--no-resources".into()])?;
     let dir = Path::new(value["dataDir"].as_str().unwrap_or_default()).to_path_buf();
     // Read before the CLI ran where possible, so a change while it ran is seen next time.
     let known = before.unwrap_or_else(|| key(&dir, &observe(&dir), &value));
-    *cache = Some((known, value.clone()));
+    *cache = Some((known, value.clone(), Instant::now()));
     Ok(value)
 }
 
@@ -200,7 +195,7 @@ fn show_power() {
 pub fn changes_the_server(args: &[String]) -> bool {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["start" | "stop" | "restart" | "resume", ..] | ["backup", "restore", ..] => true,
-        ["fix", "start-server" | "restart-server", ..] | ["domain", "disconnect", ..] => true,
+        ["fix", "start-server" | "restart-server", ..] | ["domain", "disconnect" | "forget", ..] => true,
         ["diagnose", rest @ ..] => rest.contains(&"--fix"),
         ["setup", rest @ ..] => rest.contains(&"--start"),
         _ => false,
@@ -462,12 +457,10 @@ pub fn keep(start: bool) {
 
 #[cfg(windows)]
 mod sys {
-    use std::path::Path;
     use windows_sys::Win32::{
         Foundation::{CloseHandle, STILL_ACTIVE},
-        Storage::FileSystem::GetDiskFreeSpaceExW,
         System::{
-            SystemInformation::{ComputerNameDnsHostname, GetComputerNameExW, GlobalMemoryStatusEx, MEMORYSTATUSEX},
+            SystemInformation::{ComputerNameDnsHostname, GetComputerNameExW},
             Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
         },
     };
@@ -494,25 +487,6 @@ mod sys {
         }
     }
 
-    /// Physical memory in bytes.
-    pub fn memory() -> f64 {
-        // SAFETY: a plain struct with its size set, filled by the call.
-        unsafe {
-            let mut m: MEMORYSTATUSEX = std::mem::zeroed();
-            m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-            if GlobalMemoryStatusEx(&mut m) == 0 { 0.0 } else { m.ullTotalPhys as f64 }
-        }
-    }
-
-    /// Free and total bytes of the drive holding `path`.
-    pub fn disk(path: &Path) -> Option<(f64, f64)> {
-        use std::os::windows::ffi::OsStrExt;
-        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-        let (mut total, mut free) = (0u64, 0u64);
-        // SAFETY: a NUL-terminated path and two out numbers.
-        let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), std::ptr::null_mut(), &mut total, &mut free) } != 0;
-        ok.then_some((free as f64, total as f64))
-    }
 }
 
 /// Windows is the only platform the app ships for; elsewhere the server reads as stopped.
@@ -523,12 +497,6 @@ mod sys {
     }
     pub fn alive(_: u32) -> bool {
         false
-    }
-    pub fn memory() -> f64 {
-        0.0
-    }
-    pub fn disk(_: &std::path::Path) -> Option<(f64, f64)> {
-        None
     }
 }
 
@@ -597,7 +565,7 @@ mod tests {
         assert_eq!(shown("starting", false), ("Start", false), "started outside the app");
         assert_eq!(shown("", false), ("Start", false), "not known yet");
         let changes = |a: &str| changes_the_server(&a.split(' ').map(String::from).collect::<Vec<_>>());
-        for command in ["start", "stop --json", "stop --remember --json", "restart --firewall", "resume --json", "setup --mode local --start", "backup restore x --yes", "fix restart-server --yes", "domain disconnect", "diagnose --fix"] {
+        for command in ["start", "stop --json", "stop --remember --json", "restart --firewall", "resume --json", "setup --mode local --start", "backup restore x --yes", "fix restart-server --yes", "domain disconnect", "domain forget x --yes", "diagnose --fix"] {
             assert!(changes(command), "{command}");
         }
         for command in ["status", "backup create", "setup --mode local", "config set port 1", "diagnose"] {
@@ -629,9 +597,9 @@ mod tests {
         std::fs::write(dir.join("server-status.json"), json!({ "pid": pid, "connected": 2, "cpu": 50.0, "rss": 1.0 }).to_string()).unwrap();
         let live = observe(&dir);
         assert_eq!((live.state, live.pid), ("running", pid));
-        let out = patched(&json!({ "name": "pc", "setupCode": null }), &live, &dir);
+        let out = patched(&json!({ "name": "pc", "setupCode": null, "uptimeSeconds": 60 }), &live, Duration::from_secs(5));
         assert_eq!((out["connected"].as_u64(), out["name"].as_str()), (Some(2), Some("pc")));
-        assert!(out["cpuPercent"].as_f64().unwrap() > 0.0 && out["diskPercent"].as_f64().unwrap() > 0.0);
+        assert_eq!(out["uptimeSeconds"], 65);
         let first = key(&dir, &live, &out);
         std::fs::write(dir.join("server.json"), "{}").unwrap();
         assert_ne!(key(&dir, &live, &out), first, "a settings change asks the CLI again");
@@ -649,7 +617,7 @@ mod tests {
         let start = Instant::now();
         for _ in 0..1000 {
             let live = observe(&dir);
-            std::hint::black_box((key(&dir, &live, &value), patched(&value, &live, &dir)));
+            std::hint::black_box((key(&dir, &live, &value), patched(&value, &live, Duration::ZERO)));
         }
         println!("{} looks in {:?} ({})", 1000, start.elapsed(), observe(&dir).state);
     }

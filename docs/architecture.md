@@ -21,7 +21,7 @@ How Remote Server works: its parts, what talks to what, and where to find each i
 
 ## Data flow
 
-How browsers and hosts reach the dashboard server depends on Remote Server's mode ([configuration](configuration.md#who-can-reach-the-dashboard)): `local` serves http on 127.0.0.1, `lan` serves HTTPS itself on the chosen LAN address and loopback with a self-signed certificate that hosts pin when they pair, and `proxy` sits behind the user's proxy or tunnel as below.
+How browsers and hosts reach the dashboard server depends on Remote Server's mode ([configuration](configuration.md#who-can-reach-the-dashboard)): `local` serves 127.0.0.1 only, `lan` serves HTTPS itself on the chosen LAN address and loopback with a self-signed certificate that hosts pin when they pair, and `proxy` sits behind the user's proxy or tunnel as below.
 
 ```text
 Browser (Preact) ---- HTTPS ----> Reverse proxy ---- HTTP ----> Dashboard server (Node)
@@ -64,11 +64,22 @@ The server runs apart from the app and the command, which find it through `dashb
 - **Starting again.** The app starts the server after a crash when it saw it running or started it at sign-in. How often is in [troubleshooting](troubleshooting.md#the-server-stopped-by-itself).
 - **Upgrades.** The installer stops the server with `stop --remember` and starts it with `resume`. If that fails, the app starts it when it next opens. An update from the app also backs up first, and starts the server again if the backup or the installer fails.
 
+## http and https on one port
+
+Browsers on the server's computer use `https://localhost:<port>`. Tunnels, proxies and computers paired on it use `http://localhost:<port>`. `one-port.ts` answers both: a TLS connection always starts with the byte 0x16, and an http request never does. Both end up in the same http server, so routes, WebSockets and counts are shared. Only loopback gets plain http, whatever address the server listens on: with `REMOTE_HOST` too, the network gets the `lan` certificate.
+
+- **Certificates.** A connection that names `localhost` gets the [certificate for it](configuration.md#https-on-this-computer) (`localhost-certificate.ts`). Any other gets the `lan` certificate, which paired computers pin.
+- **No redirect.** The server never redirects http, because a proxy that adds no headers looks like a browser on this computer. The page itself moves to https (`dashboard/src/lib/https-here.ts`), after a request there shows that the browser accepts the certificate.
+- **Pairing.** Codes made at `localhost` carry the http address, because Remote Connect doesn't know the certificate.
+- **Without a certificate.** If the one for `localhost` can't be made, the server says so in the log and serves http there, as before. It never listens beyond this computer without one.
+- **Waiting connections.** A connection has 15 seconds for its first byte, and then 15 for its TLS handshake, however slowly it sends. At most 1,024 from this computer may wait at once, and 512 from the network, with 128 for each address (an IPv6 /64). Everyone behind a tunnel or proxy on this computer shares its address, so there is no limit per address there. Past a limit the oldest is dropped for the new one, so silent connections can't lock anyone out. After that the http server's own limits apply.
+- **Usual ports.** Browsers leave out 80 for http and 443 for https. Changing the scheme keeps the number, so on port 80 the page moves to `https://localhost:80`.
+
 ## Finding and checking a domain
 
-`links.ts` finds [links to the server](configuration.md#your-own-domain). Every `cloudflared` on the computer reports its hostnames on its local metrics address, also when the tunnel is managed on Cloudflare's site, and Tailscale through `tailscale serve status`. For any other proxy, the name of a request it passed on is kept in `links-seen.json`.
+`links.ts` finds [links to the server](configuration.md#your-own-domain). Every `cloudflared` on the computer reports its hostnames on its local metrics address, also when the tunnel is managed on Cloudflare's site, and Tailscale through `tailscale serve status`. For any other proxy, the name of a request it passed on is kept in `links-seen.json`. Such a name can be made up, so there are at most five, apart from `links.json`, which remembers what a tunnel named or someone connected, and what was deleted.
 
-`domain connect` asks for a one-time path under `/.well-known/remote-server/` through the domain. Only the server with this data folder can answer it. From `lan` mode the server restarts on the local address for the check, and goes back if it fails. With a sign-in page in front, the check finishes when the person's own browser request arrives.
+`domain connect` asks for a one-time path under `/.well-known/remote-server/` through the domain. Only the server with this data folder can answer it. With a sign-in page in front, the check finishes when the person's own browser request arrives.
 
 ## Certificate in lan mode
 
@@ -78,7 +89,7 @@ The certificate is self-signed (ECDSA P-256). It names the computer's hostname, 
 
 `diagnostics.ts` holds the [checks and fixes](troubleshooting.md#checks-and-fixes) for the command, the app and the dashboard. Each check is `{ id, area, title, status, detail, fix? }`, with `pass`, `warn`, `fail` or `skip` as the status and `{ id, label, needsConfirmation, needsAdmin }` as the fix.
 
-`GET /api/diagnostics` answers `{ generatedAt, checks }` to the Owner, and 403 to anyone else. `POST /api/diagnostics/fix` with `{ "id": "<fix>" }` runs only `reissue-certificate` and `create-backup`, needs a recent identity confirmation (403 with `reverify: true` otherwise), records "Server repair" in the activity journal and answers `{ message, checks }`. Fixes that need administrator rights, a restart or a new address run only on the server's computer. Inside the server the `process` and `lock` checks are left out.
+`GET /api/diagnostics` answers `{ generatedAt, checks }` to the Owner, and 403 to anyone else. `POST /api/diagnostics/fix` with `{ "id": "reissue-certificate" }` reissues the certificate. The request requires a recent identity confirmation (403 with `reverify: true` otherwise), records "Server repair" in the activity journal and answers `{ message, checks }`. Fixes that need administrator rights, a restart or a new address run only on the server's computer. Inside the server the `process` and `lock` checks are left out.
 
 Exports and reports have passwords, hashes, tokens, sessions, authenticator secrets, cookies, private keys, the setup code and long random strings removed. The certificate pin is public and stays.
 
@@ -109,6 +120,8 @@ The server closes a WebSocket with one of these codes (`Close` in `host-state.ts
 ## Windows' own screens and local prompts
 
 Windows shows permission prompts, the lock screen and other security screens on a desktop that ordinary programs can't reach. The host reports one with `{"op":"secure-desktop","reason"}`, where the reason is `uac`, `locked` or `other`, and `null` when input goes on. The health report carries the same as `secureDesktop`. The server drops input meanwhile and tells viewers `{"secureDesktop": reason}`.
+
+While the computer is locked, that message also has `lockNeeds`: what is missing before this session can use the lock screen (`helper`, `update`, `setting`, `access` or `control`), or `null`. The Administrative session in control gets `{"lockScreen": {"id", "version"}}` for each new picture, loads it from `GET /api/devices/:id/lock-screen/:lock`, and sends input as `uac <id> <line>`, like for a permission prompt. The picture is only in memory, for the session that had control when it was taken: it goes when that session ends, loses Administrative access or hands over control, and one that arrives later is dropped. The page drops input made for a prompt or lock screen that another one replaced. The server asks the host to keep the stream waiting with `waitLocked` in `start`, so the page counts as connected without a picture until the computer is unlocked.
 
 The health report's `adminInput` says whether remote input reaches administrator windows. That needs a helper on the computer, which also answers permission prompts ([remote permission prompts](https://github.com/useremote/connect/blob/main/docs/uac.md)). The server talks to it through Remote Connect in sealed records (`uac.ts`, `uac-channel.ts`; format in [how it works](https://github.com/useremote/connect/blob/main/docs/uac-internals.md), test vectors in `protocol/uac-channel.json`). While the server can't reach the helper, `adminInput` is false and the server lowers Administrative sessions to Control.
 
@@ -161,7 +174,8 @@ Dashboard server (`dashboard/server`), beyond sign-in, the device relay in `devi
 - `update.ts`, `update-trust.ts`: the signed release check.
 - `history.ts`: the Owner's removal of ended sessions and ordinary activity. `activity.ts` holds the journal and its retention.
 - `browsers.ts`: a signed-in person's own browser sessions, which they can sign out.
-- `server-config.ts`, `tls.ts`, `backup.ts`, `managed.ts`, `diagnostics.ts`, `diagnostics-routes.ts`: Remote Server's `server.json`, the `lan` mode certificate, `.rsbak` backups, what a running server does for the CLI (log file, status file, stop request, daily backup), and the checks and repairs shared with the CLI and the owner's `/api/diagnostics`.
+- `one-port.ts`, `localhost-certificate.ts`: http and https on one port, and the certificate for `https://localhost`. See [above](#http-and-https-on-one-port).
+- `server-config.ts`, `tls.ts`, `backup.ts`, `managed.ts`, `diagnostics.ts`, `diagnostics-routes.ts`: Remote Server's `server.json`, the `lan` mode certificate, `.rsbak` backups, what a running server does for the CLI (log file, status file, stop request, scheduled backups), and the checks and repairs shared with the CLI and the owner's `/api/diagnostics`.
 
 Dashboard page (`dashboard/src`): `pages/` for devices, sessions, the connect and session pages, history, files, terminal, users, settings and account; `lib/stream.ts` and `lib/stream-adapt.ts` for the viewer and its adaptation; `lib/shortcuts.ts` (custom shortcuts), `lib/native-touch.ts`, `lib/preferences.ts` (viewer settings backup) and `lib/vt.ts` (the terminal's small VT emulator).
 

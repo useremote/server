@@ -119,7 +119,8 @@ test("remote-server.cmd runs by name from any folder and passes on arguments and
     writeFileSync(join(bin, "remote-server.cmd"), SHIM);
     writeFileSync(join(cli, "main.ts"), "console.log(JSON.stringify({ args: process.argv.slice(2), exe: process.execPath, main: process.argv[1] })); process.exit(7);");
     const path = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH");
-    const env = { ...process.env, [path]: process.env[path] + delimiter + bin };
+    // First on PATH, so an installed remote-server is never the one that runs.
+    const env = { ...process.env, [path]: bin + delimiter + process.env[path] };
     const cmd = (line) => spawnSync("cmd.exe", ["/d", "/s", "/c", `"${line}"`], { cwd: elsewhere, env, encoding: "utf8", windowsVerbatimArguments: true });
     const powershell = (line) => spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", `${line}; exit $LASTEXITCODE`], { cwd: elsewhere, env, encoding: "utf8" });
     const args = ["backup", "export", "a b", "C:\\My files\\x & y (1).rsbak", "--public-url=https://a.example/?b=c"];

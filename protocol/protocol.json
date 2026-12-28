@@ -2,7 +2,7 @@
   "bridge": {
     "protocol": 1,
     "enrollVersion": 2,
-    "closeCodes": { "replaced": 4000, "codeRefused": 4003, "removed": 4401, "updateNeeded": 4426 },
+    "closeCodes": { "replaced": 4000, "codeRefused": 4003, "removed": 4401, "updateNeeded": 4426, "serverStopped": 4503 },
     "toHost": [
       "access", "consent-request", "files", "files-close", "files-open", "identity", "input", "keyframe", "paired",
       "participants", "permissions", "power", "start", "stats", "stop", "terminal-close", "terminal-input",
@@ -92,7 +92,9 @@
     "relayTag": "remote-uac-relay",
     "challenge": "RUH1",
     "key": "RUK1",
-    "messages": { "hello": 1, "ping": 2, "pong": 3, "answer": 4, "input": 5, "prompt": 6, "closed": 7, "refused": 8 },
+    "messages": { "hello": 1, "ping": 2, "pong": 3, "answer": 4, "input": 5, "prompt": 6, "closed": 7, "refused": 8, "lock": 9, "seen": 10 },
+    "lockNotice": 128,
+    "lockPing": 3,
     "maxPayloadBytes": 524288,
     "maxFrameBytes": 524389
   },

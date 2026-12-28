@@ -21,6 +21,7 @@ export const Close = {
   // To the host app.
   replaced: 4000,
   removed: 4401, // credential revoked: forget it
+  serverStopped: 4503,
 } as const;
 
 export type Host = StreamHost & {
@@ -39,6 +40,12 @@ export type Host = StreamHost & {
 // Only host-link.ts installs and retires connections.
 export const connections = new Map<string, Host>();
 export const hosts: ReadonlyMap<string, Host> = connections;
+
+export function notifyHostsStopping() {
+  for (const { socket } of hosts.values()) {
+    if (socket.readyState === WebSocket.OPEN) socket.close(Close.serverStopped, "Remote Server stopped");
+  }
+}
 
 /** An open socket is usable only while its credential still belongs to the device. */
 export function connectedHost(device: { id: string; credentialHash?: string }) {

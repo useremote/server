@@ -8,18 +8,19 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { forget } from "../dashboard/server/domain-check.ts";
-import { findLinks } from "../dashboard/server/links.ts";
+import { findLinks, rememberLink } from "../dashboard/server/links.ts";
+import { canTrust, localhostTrusted, trustLocalhost, untrustLocalhost } from "../dashboard/server/localhost-certificate.ts";
 import { activityFile } from "../dashboard/server/data-dir.ts";
-import { authFilePath, dataDirOf, defaultSettings, lanAddresses, MODES, primaryLanAddress, readSettings, resolveNetwork, validateSettings, writeSettings, SettingsError, type Mode, type ServerSettings } from "../dashboard/server/server-config.ts";
+import { authFilePath, dataDirOf, defaultSettings, lanAddresses, localhostOrigin, MODES, primaryLanAddress, readSettings, resolveNetwork, validateSettings, writeSettings, SettingsError, type Mode, type ServerSettings } from "../dashboard/server/server-config.ts";
 import { ensureCertificate, inspectCertificate, namesFor } from "../dashboard/server/tls.ts";
-import { BackupError, createBackup, exportBackup, findBackup, listBackups, readArchiveFile, restoreArchive, unpack } from "../dashboard/server/backup.ts";
+import { BackupError, createBackup, deleteBackup, exportBackup, findBackup, listBackups, readArchiveFile, restoreArchive, unpack } from "../dashboard/server/backup.ts";
 import { ensureSetupSecret } from "../dashboard/server/setup-secret.ts";
 import { holdMaintenance, MaintenanceError } from "../dashboard/server/maintenance.ts";
 import { PrivateFileError, writePrivateFile } from "../dashboard/server/private-files.ts";
 import { applyFix, FIXES, FixError, redact, redactText, runDiagnostics, type Check, type Context } from "../dashboard/server/diagnostics.ts";
 import { LOG_FILE, START_LOG } from "../dashboard/server/managed.ts";
 import { ADDRESS_FILE, CliError, currentCrash, freePort, lastCrash, readAddress, serverState, startServer, stopServer, type Paths } from "./lifecycle.ts";
-import { connectDomain, disconnectDomain, domainOrigin } from "./domain.ts";
+import { connectDomain, disconnectDomain, domainOrigin, forgetDomain, forgettable, inUse } from "./domain.ts";
 import { markdown, privateHere, scrub } from "./report.ts";
 import { applyAutostart, launch, openFolderCommand, resources, revealCommand, signInCommand } from "./system.ts";
 
@@ -29,7 +30,7 @@ const dashboardRoot = fileURLToPath(new URL("../dashboard/", import.meta.url));
 
 // ---------- arguments ----------
 
-type Flags = { json: boolean; yes: boolean; follow: boolean; fix: boolean; start: boolean; firewall: boolean; remember: boolean; wait: boolean; skipCheck: boolean; values: Record<string, string> };
+type Flags = { json: boolean; yes: boolean; follow: boolean; fix: boolean; start: boolean; firewall: boolean; remember: boolean; wait: boolean; skipCheck: boolean; refresh?: boolean; quiet?: boolean; noResources?: boolean; values: Record<string, string> };
 const VALUE_FLAGS = ["--data-dir", "--mode", "--port", "--public-url", "--lan-address", "--at-sign-in"];
 
 export function parseArgs(argv: string[]): { words: string[]; flags: Flags } {
@@ -46,6 +47,9 @@ export function parseArgs(argv: string[]): { words: string[]; flags: Flags } {
     else if (a === "--remember") flags.remember = true;
     else if (a === "--wait") flags.wait = true;
     else if (a === "--skip-check") flags.skipCheck = true;
+    else if (a === "--refresh") flags.refresh = true;
+    else if (a === "--quiet") flags.quiet = true;
+    else if (a === "--no-resources") flags.noResources = true;
     else if (a === "--help" || a === "-h") words.unshift("help");
     else if (a === "--version") words.unshift("version");
     else if (VALUE_FLAGS.includes(a.split("=")[0]!)) {
@@ -144,12 +148,22 @@ function setupAccess(paths: Paths, origin: string): { setupCode: string | null; 
   return { setupCode: code, setupUrl: origin ? `${origin}/#setup=${code}` : null };
 }
 
-function statusData(paths: Paths) {
+/** This computer's own address, which works in every mode. `url` is what the app shows and opens, `plain` the same over http. */
+async function localAddress(paths: Paths, settings: ServerSettings, origin: string) {
+  const port = (() => { try { return resolveNetwork(settings, process.env).port; } catch { return settings.port; } })();
+  const plain = localhostOrigin("http", port);
+  const secure = origin !== plain; // REMOTE_ORIGIN can ask for http, and a certificate can fail.
+  return { url: secure ? localhostOrigin("https", port) : plain, plain, trusted: secure && await localhostTrusted(paths.dataDir), canTrust: secure && canTrust() };
+}
+
+async function statusData(paths: Paths, noResources = false) {
   const s = serverState(paths.dataDir);
   const { settings, error } = settingsOrDefaults(paths);
   let origin = s.status?.origin ?? "";
   if (!origin && !error) try { origin = resolveNetwork(settings, process.env).origin; } catch {}
   const cert = settings.mode === "lan" ? inspectCertificate(paths.dataDir) : null;
+  let lastBackup = null;
+  try { lastBackup = listBackups(paths.authFile)[0] ?? null; } catch { /* Reported by diagnostics. */ }
   return {
     ...setupAccess(paths, origin),
     name: hostname(),
@@ -161,16 +175,18 @@ function statusData(paths: Paths) {
     uptimeSeconds: s.startedAt && s.state !== "stopped" ? Math.floor((Date.now() - Date.parse(s.startedAt)) / 1000) : null,
     mode: settings.mode,
     origin,
+    local: await localAddress(paths, settings, origin),
     listen: s.status?.listen ?? null,
     pin: s.status?.pin ?? cert?.pin ?? null,
     connected: s.status?.connected ?? 0,
     // The address changed since someone last looked: paired devices need the new one.
     addressChangedFrom: settings.mode === "lan" ? readAddress(paths.dataDir)?.previous ?? null : null,
-    ...resources(s.status && s.state !== "stopped" ? { cpu: s.status.cpu, rss: s.status.rss } : null, paths.dataDir),
+    ...(noResources ? { cpuPercent: null, memoryPercent: null, diskPercent: null }
+      : resources(s.status && s.state !== "stopped" ? { cpu: s.status.cpu, rss: s.status.rss } : null, paths.dataDir)),
     version: s.status?.version ?? versionInfo().version,
     dataDir: paths.dataDir,
     database: { path: activityFile(paths.authFile), bytes: existsSync(activityFile(paths.authFile)) ? statSync(activityFile(paths.authFile)).size : 0 },
-    lastBackup: listBackups(paths.authFile)[0] ?? null,
+    lastBackup,
     settingsError: error || null,
   };
 }
@@ -224,7 +240,7 @@ const print = (e: LogEntry) => process.stdout.write(jsonMode ? JSON.stringify(e)
 const HELP = `Usage: remote-server <command> [options]
 
 Server
-  status                          Show the state, address, uptime and load
+  status [--no-resources]         Show the state, address, uptime and load
   start | stop | restart          Run or stop the server in the background
   restart --firewall              Restart, and let your home network through Windows Firewall
   logs [count] [--follow]         Show the last log lines (50), or keep showing new ones
@@ -241,8 +257,12 @@ Address
   domain connect <domain>         Use your own domain, once it is checked to reach this server
     --wait                        Wait while you sign in to a page in front of it
     --skip-check                  Save it without the check
-  domain find                     Show the web addresses that lead to this server
+  domain find [--refresh]         Show the web addresses that lead to this server, or did before.
+                                  --refresh brings back deleted ones that still do
+  domain forget <address>         Delete an address from that list. One in use is disconnected first
   domain disconnect               Go back to this computer only
+  certificate trust | untrust     Let browsers on this computer open https://localhost without a warning,
+                                  or take that back. Windows asks you first
 
 Settings
   config get [key]                Show all settings or one
@@ -252,6 +272,7 @@ Backups and data
   backup create | list            Make a backup, or list them
   backup restore <id|file>        Restore a backup. The current data is backed up first
   backup export <id> <file>       Copy a backup to a file
+  backup delete <id>              Delete a saved backup
   db check | compact | path       Check or compact the activity database, or show where it is
   open data | db                  Show the data folder or the database file
 
@@ -267,7 +288,7 @@ Options for every command
   --data-dir <folder>             Use another data folder`;
 
 const CONFIG_KEYS = ["mode", "port", "publicUrl", "lanAddress", "trustProxy", "discovery", "startup.atSignIn", "startup.minimized",
-  "startup.keepRunningWhenClosed", "backups.daily", "backups.hour", "backups.keepDays"];
+  "startup.keepRunningWhenClosed", "backups.daily", "backups.hour", "backups.minute", "backups.every", "backups.unit", "backups.keepDays"];
 const NETWORK_KEYS = ["mode", "port", "publicUrl", "lanAddress", "trustProxy", "discovery"];
 
 /** Applies `config set key value [key value ...]` in order, then validates the result once. */
@@ -444,7 +465,7 @@ function checkLines(checks: Check[]) {
 
 async function report(paths: Paths): Promise<string> {
   const { settings, error } = settingsOrDefaults(paths);
-  const status = statusData(paths);
+  const status = await statusData(paths);
   const crash = status.stoppedUnexpectedly ? status.lastCrash : null;
   let startLog: string[] = [];
   if (status.state !== "running") try { startLog = readFileSync(join(paths.dataDir, START_LOG), "utf8").trim().split(/\r?\n/).filter(Boolean).slice(-20); } catch {}
@@ -526,12 +547,13 @@ async function main(argv: string[]) {
       return done({ status: r.status, firewall }, [`Remote Server restarted.`, `Dashboard: ${r.status.origin}`, ...(firewall?.state === "blocked" ? [`Windows Firewall: ${firewall.detail}.`] : [])]);
     }
     case "status": {
-      const s = statusData(paths);
+      const s = await statusData(paths, flags.noResources);
       return done(s, table([
         ["Name", s.name],
         ["Status", s.stoppedUnexpectedly ? "stopped unexpectedly (see remote-server logs)" : s.state],
         ["Uptime", s.state === "stopped" ? "-" : uptime(s.startedAt)],
         ["Dashboard", s.origin || "-"],
+        ...(s.origin === s.local.url ? [] : [["On this computer", s.local.url] as [string, string]]),
         ["Mode", s.mode],
         ["Listening on", s.listen ?? "-"],
         ["Connected", String(s.connected)],
@@ -558,14 +580,35 @@ async function main(argv: string[]) {
         return done({ ...r }, `The dashboard is at ${r.origin} on this computer only.`);
       }
       if (sub === "find") {
-        const links = await findLinks(paths.dataDir, resolveNetwork(settingsOrDefaults(paths).settings, process.env).port);
-        return done({ links }, links.length ? links.map((l) => `${l.origin}  ${l.by || "a request came through it"}`) : ["No links to this server were found."]);
+        const { settings } = settingsOrDefaults(paths);
+        // Also one that was connected before addresses were remembered.
+        if (settings.mode === "proxy") try { rememberLink(paths.dataDir, settings.publicUrl); } catch {}
+        const links = await findLinks(paths.dataDir, resolveNetwork(settings, process.env).port, { refresh: flags.refresh });
+        return done({ links }, links.length ? links.map((l) => `${l.origin}  ${!l.detected ? "not detected now" : l.by || "a request came through it"}`) : ["No links to this server were found."]);
+      }
+      if (sub === "forget" && arg) {
+        const origin = forgettable(arg);
+        if (inUse(paths, origin)) await confirm(`${origin} is in use. Disconnect and delete it?`, flags);
+        const r = await forgetDomain(paths, origin);
+        return done({ ...r }, [`${r.origin} is deleted from the list.`, ...(r.disconnected ? ["The dashboard is on this computer only."] : [])]);
       }
       if (sub === "cancel") {
         forget(paths.dataDir);
         return done({}, []);
       }
-      throw new CliError("Use remote-server domain find, domain connect <domain> or domain disconnect.");
+      throw new CliError("Use remote-server domain find, domain connect <domain>, domain disconnect or domain forget <address>.");
+    }
+    case "certificate": {
+      if (!canTrust()) throw new CliError("This is only needed on Windows. Elsewhere, add the certificate to your browser yourself.");
+      if (sub === "trust") {
+        if (!await trustLocalhost(paths.dataDir)) throw new CliError("Windows doesn't trust the certificate yet. Try again and choose Yes when Windows asks.");
+        return done({}, "Browsers on this computer now open https://localhost without a warning. You may need to restart them.");
+      }
+      if (sub === "untrust") {
+        const left = await untrustLocalhost(paths.dataDir, { quiet: flags.quiet });
+        return done({ left }, left ? "The certificate is still listed in Windows, but its key is deleted, so nobody can use it." : "Windows no longer trusts the certificate for https://localhost.");
+      }
+      throw new CliError("Use remote-server certificate trust or certificate untrust.");
     }
     case "address": {
       if (sub !== "seen") throw new CliError("Use remote-server address seen.");
@@ -582,7 +625,7 @@ async function main(argv: string[]) {
         const ctx = context(paths);
         const report = redact({ // The setup code is a secret too.
           generatedAt: new Date().toISOString(), ...versionInfo(), node: process.version, platform: process.platform,
-          settings: settingsOrDefaults(paths), status: statusData(paths), addresses: lanAddresses(),
+          settings: settingsOrDefaults(paths), status: await statusData(paths), addresses: lanAddresses(),
           checks: await runDiagnostics(ctx), logs: readLogs(paths.dataDir, 300).map((e) => ({ ...e, text: redactText(e.text) })),
         });
         const file = resolve(arg || `remote-server-diagnostics-${new Date().toISOString().slice(0, 10)}.json`);
@@ -606,7 +649,7 @@ async function main(argv: string[]) {
       return done({ checks, fixed }, [...checkLines(checks), ...fixed.map((f) => `Fixed ${f.id}: ${f.message}`)]);
     }
     case "fix": {
-      if (!sub) throw new CliError("Name the fix, such as remote-server fix create-backup.");
+      if (!sub) throw new CliError("Name a fix listed by remote-server diagnose.");
       const message = await fix(paths, sub, flags);
       return done({ id: sub, message }, message);
     }
@@ -632,13 +675,20 @@ async function main(argv: string[]) {
         return done({ backups: list, dir: join(paths.dataDir, "backups") }, list.length
           ? list.map((b) => `${b.id.padEnd(40)}${new Date(b.createdAt).toLocaleString().padEnd(24)}${size(b.size)}`) : "No backups yet.");
       }
+      if (sub === "delete") {
+        if (!arg || arg2) throw new CliError("Usage: remote-server backup delete <id>");
+        const b = findBackup(paths.authFile, arg);
+        await confirm(`Permanently delete backup ${b.id}?`, flags);
+        deleteBackup(paths.authFile, b.id);
+        return done({ id: b.id }, `Deleted backup ${b.id}.`);
+      }
       if (sub === "export") {
         if (!arg || !arg2) throw new CliError("Usage: remote-server backup export <id> <file>");
         const file = exportBackup(paths.authFile, arg, resolve(arg2));
         return done({ file }, `Saved ${file}. It holds passwords and keys: keep it private.`);
       }
       if (sub === "restore") return restore(paths, arg, flags, version);
-      throw new CliError(`Unknown backup command ${sub}. Use create, list, restore or export.`);
+      throw new CliError(`Unknown backup command ${sub}. Use create, list, restore, export or delete.`);
     }
     case "db": {
       const file = activityFile(paths.authFile);

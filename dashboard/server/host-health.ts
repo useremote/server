@@ -15,6 +15,8 @@ export type Health = { /** The computer asks its person before each connection (
   adminInput?: boolean;
   /** The helper for Windows permission prompts is installed there. */
   permissionPrompts?: boolean;
+  /** The lock screen may be used through that helper. Missing from versions that can't. */
+  lockScreen?: boolean;
   /** The Windows screen that takes no remote input now. The host pauses it, and so does this server (setSecure). */
   secureDesktop?: SecureDesktop | null };
 const SECURE_DESKTOPS = ["uac", "locked", "other"] as const;
@@ -102,6 +104,6 @@ export function healthReport(message: HostMessage): (Health & System) | undefine
     liveAccess: h.liveAccess === true,
     askFirst: h.askFirst === true,
     liveTune: h.liveTune === true,
-    adminInput: h.adminInput === true, permissionPrompts: h.permissionPrompts === true, secureDesktop: readSecure(h.secureDesktop),
+    adminInput: h.adminInput === true, permissionPrompts: h.permissionPrompts === true, lockScreen: typeof h.lockScreen === "boolean" ? h.lockScreen : undefined, secureDesktop: readSecure(h.secureDesktop),
     virtualDisplay: readVirtualDisplay(h.virtualDisplay) };
 }

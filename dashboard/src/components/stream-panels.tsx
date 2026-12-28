@@ -103,7 +103,18 @@ export function StreamStatsPanel({ stats, onClose }: { stats: ViewerStats | unde
 /** What covers the screen while there is no picture, and the note shown while a restart keeps the old one. */
 export function StreamStatus({ stats, deviceId, ready = true, onReconnect }: { stats: ViewerStats | undefined; deviceId: string; ready?: boolean; onReconnect?: () => void }) {
   const phase = stats?.phase ?? "Connecting";
-  if (phase === "Connected") return null;
+  if (phase === "Connected") {
+    // A computer that was locked from the start has just been unlocked: its first picture is on the way.
+    if (stats?.resolution || stats?.secureDesktop || stats?.lockScreen) return null;
+    return (
+      <div className="absolute inset-0 z-[5] grid place-items-center p-6" role="status">
+        <div className="grid justify-items-center gap-3 text-center text-base text-white">
+          <Loader size="lg" aria-label="Starting the picture" />
+          <p className="m-0">Starting the picture</p>
+        </div>
+      </div>
+    );
+  }
   if (phase === "Adapting")
     return (
       <div className="absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full bg-kumo-base/90 px-3 py-1.5 text-sm text-kumo-default ring ring-kumo-line" role="status">

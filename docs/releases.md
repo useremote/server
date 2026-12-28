@@ -11,13 +11,13 @@ The release channels, how a release is made and signed, and what happens to data
 
 Stable builds are called **Remote Server** in the window, shortcuts and Windows Settings, and Dev builds **Remote Server (Dev)**. Installing one replaces the other and keeps accounts, pairings, settings and history.
 
-The app follows its build's channel and installs verified updates. The dashboard only tells about them. Its channel is in **Settings > Server**, under **Advanced**, for the owner and Admins. It is saved in `auth.json`, and `REMOTE_UPDATE_CHANNEL` presets it. Beta and Experimental, saved by older versions, count as Dev.
+The app follows its build's channel and installs verified updates. It looks at start and about once a day while **Automatically check for updates** is on. The dashboard has its own check, which only tells about updates. Its channel is in **Settings > Server**, under **Advanced**, for the owner and Admins. It is saved in `auth.json`, and `REMOTE_UPDATE_CHANNEL` presets it. Beta and Experimental, saved by older versions, count as Dev.
 
 Switching to a more stable channel never downgrades. The current build stays until that channel has a newer version.
 
 ## Versions
 
-Versions are `X.Y.Z` with an optional `-dev.N`, with no leading zeros, and both the app and the dashboard refuse any other form. They compare as semantic versions: the numbers first, then a pre-release sorts before the release with the same numbers, and `N` compares as a number (`dev.10` is newer than `dev.9`). Raise `X.Y.Z` on `dev` when work on the next release starts, so subsequent Dev builds sort above it. Each check reads at most the five newest releases of the followed channels.
+Versions are `X.Y.Z` with an optional `-dev.N`, with no leading zeros, and both the app and the dashboard refuse any other form. They compare as semantic versions: the numbers first, then a pre-release sorts before the release with the same numbers, and `N` compares as a number (`dev.10` is newer than `dev.9`). Keep `dev` one version ahead of `main`: raise `X.Y.Z` there right after each release, so Dev builds sort above it. Each check reads at most the five newest releases of the followed channels.
 
 The version is in `app/tauri.conf.json`, `app/Cargo.toml`, `cli/package.json` and `dashboard/package.json`. They must agree.
 

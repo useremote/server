@@ -1,7 +1,7 @@
 // The owner's /api/diagnostics: who may read it, and which repairs the dashboard may run.
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -42,17 +42,16 @@ test("only a signed-in owner reads diagnostics", async () => {
 
 test("repairs need a recent confirmation and only safe fixes run", async () => {
   stale();
-  const refused = await call("/api/diagnostics/fix", owner, "POST", { id: "create-backup" });
+  const refused = await call("/api/diagnostics/fix", owner, "POST", { id: "reissue-certificate" });
   assert.equal(refused.status, 403);
   assert.equal((await refused.json() as { reverify?: boolean }).reverify, true);
   fresh();
-  for (const id of ["allow-firewall", "use-current-address", "reset-settings", "start-server", "nope"]) {
+  for (const id of ["allow-firewall", "use-current-address", "reset-settings", "start-server", "create-backup", "nope"]) {
     assert.equal((await call("/api/diagnostics/fix", owner, "POST", { id })).status, 400, id);
   }
-  const ok = await call("/api/diagnostics/fix", owner, "POST", { id: "create-backup" });
+  const ok = await call("/api/diagnostics/fix", owner, "POST", { id: "reissue-certificate" });
   assert.equal(ok.status, 200);
-  assert.match((await ok.json() as { message: string }).message, /Backup remote-\d{8}-\d{6}-manual created/);
-  assert.ok(existsSync(join(dir, "backups")) && readdirSync(join(dir, "backups")).some((f) => f.endsWith(".rsbak")));
+  assert.match((await ok.json() as { message: string }).message, /Certificate reissued/);
   // Same-origin rule applies as everywhere.
   const foreign = await fetch(base + "/api/diagnostics/fix", { method: "POST", headers: { origin: "http://evil.example", cookie: owner, "content-type": "application/json" }, body: "{}" });
   assert.equal(foreign.status, 403);

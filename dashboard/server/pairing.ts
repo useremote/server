@@ -16,6 +16,7 @@ import { config } from "./config.ts";
 import { cookies, direct, HttpError, jsonBody, send, text, type Routes } from "./http.ts";
 import { encodeCode, enrollId, enrollProof, pairLink, pinnable, SECRET_BYTES } from "./pairing-code.ts";
 import { PIN_PATTERN, sameMac, serverPin } from "./pairing-pin.ts";
+import { localhostOrigin } from "./server-config.ts";
 import { defaultDeviceSettings } from "../src/lib/types.ts";
 import { hashToken, identity, isAdministrator, load, memberAccount, ownerUserId, requireStepUp, update, type AuthData } from "./store.ts";
 import { notify } from "./notifications.ts";
@@ -249,15 +250,17 @@ export const pairingRoutes: Routes = {
     withdrawCodes(who.id);
     if (codes.size >= MAX_CODES) throw new HttpError(429, "Too many pairing codes are waiting. Try again in a few minutes.");
     // A pin only for an origin Remote Connect may pin; any other needs a certificate Windows trusts.
-    const pin = pinnable(config.origin) ? serverPin() ?? undefined : undefined;
+    // Remote Connect on this computer uses plain http: it doesn't know the certificate browsers use at localhost.
+    const origin = config.origin === localhostOrigin("https", config.port) ? localhostOrigin("http", config.port) : config.origin;
+    const pin = pinnable(origin) ? serverPin() ?? undefined : undefined;
     const secret = randomBytes(SECRET_BYTES);
     const id = randomBytes(16).toString("hex");
-    const code = encodeCode({ origin: config.origin, secret, pin });
+    const code = encodeCode({ origin, secret, pin });
     // Opened at the local address, "Pair on this device" stays on this computer: a sign-in page in front of the domain
     // would stop Remote Connect.
     const localOrigin = direct(req) ? config.localOrigin! : undefined;
     const link = pairLink(localOrigin ? encodeCode({ origin: localOrigin, secret }) : code);
-    codes.set(id, { id, issuer: who.id, secret, origin: config.origin, localOrigin, pin, until: Date.now() + CODE_MS, removeAfter });
+    codes.set(id, { id, issuer: who.id, secret, origin, localOrigin, pin, until: Date.now() + CODE_MS, removeAfter });
     activity(d.owner!.id, who.name, "Pairing", "Pairing code created", "", "", clientAddress(req), who.id);
     send(res, 201, { id, code, link, elsewhere: config.mode !== "local", expiresIn: CODE_MS / 1000, removeAfter: removeAfter ?? "never", pinned: !!pin });
   },

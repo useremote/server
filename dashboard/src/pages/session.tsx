@@ -27,6 +27,7 @@ import { backend } from "../lib/backend";
 import { timing } from "../lib/stream-adapt";
 import { connectUnavailable, leaveTarget, startConnect } from "./connect";
 import { SecureDesktopBanner } from "../components/secure-desktop";
+import { LockScreenView } from "../components/lock-screen";
 import { PermissionPrompt } from "../components/permission-prompts";
 import { TouchKeyboard } from "../components/touch-keyboard";
 import { Redirect, navigate } from "../lib/router";
@@ -341,7 +342,7 @@ export function SessionPage({ id, requestedAccess = defaultConnectAccess }: { id
           <div className="flex items-center gap-1">
           <MonitorPicker id={id} selected={selected} offer={virtualDisplay} reason={!connected ? "Connect to change displays." :
             stats.permissions?.displays !== true ? "Display changes are not allowed." : ""} />
-          {touch && canInput && access !== "view" && <TouchKeyboard deviceId={device.id} />}
+          {touch && canInput && access !== "view" && <TouchKeyboard deviceId={device.id} sessionId={stats.sessionId} screen={stats.lockScreen?.id ?? stats.uacPrompt?.id} />}
           <TransferMenu deviceId={device.id} permissions={stats?.permissions} connected={connected} />
           <Participants stats={stats} />
           {/* Compact screens group secondary tools in one menu. */}
@@ -439,9 +440,11 @@ export function SessionPage({ id, requestedAccess = defaultConnectAccess }: { id
           </div>
         )}
 
-        {connected && stats.uacPrompt?.id && stats.uacPrompt.version
-          ? <PermissionPrompt key={stats.uacPrompt.id} deviceId={device.id} prompt={{ kind: stats.uacPrompt.kind, id: stats.uacPrompt.id, version: stats.uacPrompt.version }} />
-          : connected && stats.secureDesktop && <SecureDesktopBanner kind={stats.secureDesktop} prompt={stats.uacPrompt?.kind} remote={stats.permissionPrompts} sessionId={stats.sessionId} canAsk={access !== "view"} />}
+        {connected && stats.lockScreen
+          ? <LockScreenView key={stats.sessionId + stats.lockScreen.id} deviceId={device.id} lock={stats.lockScreen} />
+          : connected && stats.uacPrompt?.id && stats.uacPrompt.version
+          ? <PermissionPrompt key={stats.sessionId + stats.uacPrompt.id} deviceId={device.id} prompt={{ kind: stats.uacPrompt.kind, id: stats.uacPrompt.id, version: stats.uacPrompt.version }} />
+          : connected && stats.secureDesktop && <SecureDesktopBanner kind={stats.secureDesktop} lockNeeds={stats.lockNeeds} prompt={stats.uacPrompt?.kind} remote={stats.permissionPrompts} sessionId={stats.sessionId} canAsk={access !== "view"} />}
 
         {statsOpen && <StreamStatsPanel onClose={() => actions.setSessionSetting(device.id, "show_performance_stats", false)} stats={stats} />}
 

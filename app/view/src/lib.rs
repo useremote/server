@@ -5,9 +5,12 @@
 //! Four pages: Home, Backups, Settings and Diagnostics. Status every 3 seconds while the window shows,
 //! diagnostics at start, switches applied at once, network settings saved together, and toasts for what happened.
 
+pub mod address;
 pub mod fmt;
+pub mod info;
 pub mod types;
 mod view;
+mod backup_schedule;
 
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -17,7 +20,7 @@ pub use types::*;
 pub use remote_ui;
 use remote_ui::kumo::node::Node;
 use remote_ui::kumo_native::ui::{App, Ctl, Cx, Effect};
-use remote_ui::{Appearance, Toast};
+use remote_ui::{Appearance, Toast, UpdateClock};
 
 /// The app's side: `cli` with `{ args }` runs `remote-server <args> --json`; the others are the app's own file and
 /// window actions, as `src/main.rs` dispatches them.
@@ -93,10 +96,22 @@ pub const FIREWALL_NOTE: &str = "Windows asks once to let your other devices rea
 pub enum Update {
     #[default]
     Unchecked,
-    Checking,
     Newest,
     Ready(String),
     Installing(String),
+}
+
+/// Looking for a newer version, by itself or because someone asked.
+#[derive(Default)]
+pub struct UpdateChecks {
+    pub running: bool,
+    /// Why the last check gave no answer.
+    pub error: Option<String>,
+    /// When the last one finished, in seconds since 1970.
+    pub at: Option<f64>,
+    /// The person asked for the one that runs.
+    asked: bool,
+    clock: UpdateClock,
 }
 
 /// What an answer belongs to.
@@ -105,23 +120,30 @@ pub enum Op {
     Status,
     Recovery,
     Config,
-    Backups,
+    Backups(u64),
     Checks,
     Report,
     Act(Power, &'static str, &'static str),
     Setup,
     Fix(Check, Vec<Check>),
     Schedule(String),
+    BackupSchedule,
     SaveSettings,
     Domain,
     DomainOff,
     Links,
+    LinksRefresh,
+    Forget,
+    /// Then opens this address.
+    Trust(Option<String>),
     BackupCreate,
+    BackupDelete,
     Restore(String),
     ExportBackup,
     OpenDatabase,
     CheckUpdate,
     InstallUpdate(String),
+    AutoUpdate(bool),
     Appearance(Appearance),
     /// Opening something: only a failure is said, with this title.
     Open(&'static str),
@@ -168,6 +190,16 @@ pub enum Msg {
     DbShow,
     DbOpen,
     BackupCreate,
+    BackupsRefresh,
+    BackupDeleteAsk(String, String),
+    BackupDeleteCancel,
+    BackupDeleteConfirm,
+    BackupScheduleEdit(bool),
+    BackupPreset(&'static str),
+    BackupEvery(String),
+    BackupUnit(&'static str),
+    BackupTime(String),
+    BackupScheduleSave,
     RestoreAsk(Option<String>, String),
     RestoreConfirm,
     RestoreCancel,
@@ -177,8 +209,6 @@ pub enum Msg {
     Keep(&'static str),
     CustomInput(String),
     CustomBlur,
-    /// Lets the home network in, or not. Saved with the other network settings.
-    DraftLanMode,
     DraftPort(String),
     /// Uses a link that was found, after checking that it reaches this server.
     DomainUse(String),
@@ -187,6 +217,7 @@ pub enum Msg {
     /// Stops waiting for someone to sign in to a page in front of the domain.
     DomainCancel,
     DomainOff,
+    Address(address::Do),
     DraftLan(String),
     SignIn,
     Appearance(Appearance),
@@ -194,6 +225,11 @@ pub enum Msg {
     SaveSettings,
     OpenDataFolder,
     CheckUpdate,
+    UpdateTick,
+    AutoUpdate,
+    Advanced,
+    /// Says what a setting does, by its row's key. None closes it.
+    Info(Option<&'static str>),
     InstallAsk,
     InstallConfirm,
     InstallCancel,
@@ -227,6 +263,12 @@ pub struct SetupState {
 #[derive(Default)]
 pub struct BackupState {
     pub creating: bool,
+    pub refreshing: bool,
+    list_request: u64,
+    pub deleting: bool,
+    pub delete_ask: Option<(String, String)>,
+    pub schedule: backup_schedule::Draft,
+    pub schedule_open: bool,
     /// A backup id, or None for a file picked after confirming; and how the dialog names it.
     pub restoring: Option<(Option<String>, String)>,
     pub keep: String,
@@ -285,6 +327,15 @@ pub struct ServerView {
     pub restart_needed: bool,
     pub stop_open: bool,
     pub update: Update,
+    pub updates: UpdateChecks,
+    /// Look for updates at start and once a day. They are never installed without asking.
+    pub auto_update: bool,
+    /// The one that was saved, while `auto_update` may be ahead of it.
+    saved_auto_update: bool,
+    saving_auto_update: bool,
+    /// The setting whose info is open.
+    pub info: Option<&'static str>,
+    pub advanced: bool,
     pub install_open: bool,
     pub recovery: Recovery,
     /// The 3-second timer is stopped while the window is hidden.
@@ -297,6 +348,7 @@ pub struct ServerView {
     pub domain: DomainState,
     /// Web addresses that lead to this server, as `domain find` found them.
     pub links: Vec<Link>,
+    pub address: address::AddressState,
     finding: bool,
     ticks: u32,
     /// The app's name, which says when it is a Dev build.
@@ -340,6 +392,12 @@ impl ServerView {
             restart_needed: false,
             stop_open: false,
             update: Update::default(),
+            updates: UpdateChecks::default(),
+            auto_update: true,
+            saved_auto_update: true,
+            saving_auto_update: false,
+            info: None,
+            advanced: false,
             install_open: false,
             recovery: Recovery::default(),
             paused: false,
@@ -350,6 +408,7 @@ impl ServerView {
             st: SettingsState::default(),
             domain: DomainState::default(),
             links: vec![],
+            address: address::AddressState::default(),
             finding: false,
             ticks: 0,
             name: "Remote Server",
@@ -377,6 +436,13 @@ impl ServerView {
         self
     }
 
+    /// Whether to look for updates by itself, as it was saved.
+    pub fn auto_update(mut self, on: bool) -> Self {
+        self.auto_update = on;
+        self.saved_auto_update = on;
+        self
+    }
+
     pub fn named(mut self, name: &'static str) -> Self {
         self.name = name;
         self
@@ -401,6 +467,11 @@ impl ServerView {
         unix + self.server.utc_offset(unix)
     }
 
+    /// Seconds since 1970.
+    pub fn now(&self) -> f64 {
+        self.server.now()
+    }
+
     pub fn now_local(&self) -> f64 {
         self.local(self.server.now())
     }
@@ -413,11 +484,11 @@ impl ServerView {
         self.server.windows()
     }
 
-    /// The links found that aren't in use, the ones a tunnel's own settings name first.
+    /// The links that aren't in use: the ones a tunnel's own settings name first, the ones not detected now last.
     pub fn other_links(&self) -> Vec<&Link> {
         let used = self.config.as_ref().map(|c| c.settings.public_url.as_str()).unwrap_or_default();
         let mut found: Vec<&Link> = self.links.iter().filter(|l| l.origin != used).collect();
-        found.sort_by_key(|l| !l.sure);
+        found.sort_by_key(|l| (!l.detected, !l.sure));
         found
     }
 
@@ -462,8 +533,9 @@ impl ServerView {
     fn refresh_config(&self) {
         self.cli(Op::Config, &["config", "get"]);
     }
-    fn refresh_backups(&self) {
-        self.cli(Op::Backups, &["backup", "list"]);
+    fn refresh_backups(&mut self) {
+        self.bk.list_request += 1;
+        self.cli(Op::Backups(self.bk.list_request), &["backup", "list"]);
     }
     fn find_links(&mut self) {
         if !self.finding {
@@ -482,6 +554,30 @@ impl ServerView {
         self.run_checks();
         self.find_links();
         ctl.after(POLL, Msg::Tick);
+        ctl.after(UpdateClock::LOOK, Msg::UpdateTick);
+        self.keep_checking();
+    }
+
+    /// Looks for updates when it's time and the person lets it, also while the window is hidden. Not while one is
+    /// confirmed or installed, which would change what gets installed.
+    fn keep_checking(&mut self) {
+        if self.auto_update && !self.install_open && self.updates.clock.due(Instant::now()) {
+            self.check_update(false);
+        }
+    }
+
+    fn check_update(&mut self, asked: bool) {
+        if !self.updates.running && !matches!(self.update, Update::Installing(_)) {
+            self.updates.running = true;
+            self.updates.asked = asked;
+            self.updates.clock.started(Instant::now());
+            self.call(Op::CheckUpdate, "check_update", json!({}));
+        }
+    }
+
+    fn save_auto_update(&mut self) {
+        self.saving_auto_update = true;
+        self.call(Op::AutoUpdate(self.auto_update), "set_auto_update", json!({ "on": self.auto_update }));
     }
 
     fn act(&mut self, kind: Power, args: &[&str], done: &'static str, failed: &'static str) {
@@ -506,6 +602,7 @@ impl ServerView {
         if next != before {
             self.confirm = None;
             self.report = None;
+            self.info = None;
             self.bk.restoring = None;
             self.bk.creating = false;
             if next == Page::Settings {
@@ -513,7 +610,7 @@ impl ServerView {
                     self.bk.reset_retention(c.settings.backups.keep_days);
                 }
             }
-            if next == Page::Settings {
+            if next == Page::Overview {
                 self.find_links();
             }
             if next == Page::Help && !self.checking {
@@ -535,17 +632,25 @@ impl ServerView {
         if self.config.as_ref().is_none_or(|o| o.settings.backups.keep_days != c.settings.backups.keep_days) {
             self.bk.reset_retention(c.settings.backups.keep_days);
         }
+        let schedule = backup_schedule::Draft::from(&c.settings.backups);
+        if self.config.as_ref().is_none_or(|o| backup_schedule::Draft::from(&o.settings.backups) != schedule) {
+            self.bk.schedule = schedule;
+        }
         self.config = Some(c);
     }
 
     fn save_now(&mut self, pairs: Vec<(&str, String)>, message: String) {
+        self.save_config_keys(pairs, Op::Schedule(message));
+    }
+
+    fn save_config_keys(&mut self, pairs: Vec<(&str, String)>, op: Op) {
         let mut args = vec!["config".to_string(), "set".into()];
         for (k, v) in pairs {
             args.push(k.into());
             args.push(v);
         }
         self.bk.pending_schedules += 1;
-        self.cli_owned(Op::Schedule(message), args);
+        self.cli_owned(op, args);
     }
 
     fn save_settings(&mut self) {
@@ -555,6 +660,7 @@ impl ServerView {
         let port = d.port.trim().parse::<u32>().ok().filter(|p| (1..=65535).contains(p) && d.port.trim() == p.to_string());
         if port.is_none() {
             self.st.port_error = "Enter a port from 1 to 65535.".into();
+            self.advanced = true;
         }
         if !self.st.port_error.is_empty() {
             return;
@@ -625,9 +731,13 @@ impl ServerView {
                 },
                 Err(e) => self.load_error = e,
             },
-            Op::Backups => {
-                if let Ok(v) = r {
-                    self.backups = serde_json::from_value(v["backups"].clone()).unwrap_or_default();
+            Op::Backups(request) => {
+                if request != self.bk.list_request { return; }
+                let requested = std::mem::take(&mut self.bk.refreshing);
+                match r {
+                    Ok(v) => self.backups = serde_json::from_value(v["backups"].clone()).unwrap_or_default(),
+                    Err(e) if requested => self.fail("The backups list couldn't be refreshed", e),
+                    Err(_) => {}
                 }
             }
             Op::Checks => {
@@ -685,10 +795,18 @@ impl ServerView {
                 }
                 self.fix_next(rest);
             }
-            Op::Schedule(message) => {
+            op @ (Op::Schedule(_) | Op::BackupSchedule) => {
                 self.bk.pending_schedules -= 1;
                 match r {
-                    Ok(_) => self.tell(message, None),
+                    Ok(_) => {
+                        if let Op::Schedule(message) = op {
+                            self.tell(message, None);
+                        } else {
+                            self.bk.schedule_open = false;
+                            ctl.focus(Some("backup-schedule-edit"));
+                            self.tell("Backup schedule saved", None);
+                        }
+                    }
                     Err(e) => self.fail("The setting wasn't saved", e),
                 }
                 self.refresh_backups();
@@ -708,7 +826,12 @@ impl ServerView {
                             self.restart_needed = true;
                         }
                     }
-                    Err(e) => self.fail("Settings weren't saved", e),
+                    Err(e) => {
+                        if self.page == Page::Overview {
+                            self.st.draft = self.st.saved.clone(); // The switch there shows what is saved.
+                        }
+                        self.fail("Settings weren't saved", e);
+                    }
                 }
             }
             Op::Domain => match r {
@@ -736,12 +859,10 @@ impl ServerView {
                     self.run_checks();
                 }
             },
-            Op::Links => {
-                self.finding = false;
-                if let Ok(v) = r {
-                    self.links = parse(v["links"].clone()).unwrap_or_default();
-                }
-            }
+            Op::Links => self.links_reply(r, false),
+            Op::LinksRefresh => self.links_reply(r, true),
+            Op::Forget => self.forget_reply(r, ctl),
+            Op::Trust(open) => self.trust_reply(r, open),
             Op::DomainOff => {
                 self.domain.busy = false;
                 match r {
@@ -758,19 +879,47 @@ impl ServerView {
                 self.refresh_status();
                 self.run_checks();
             }
-            Op::CheckUpdate => match r {
-                Ok(v) => self.update = v["version"].as_str().map_or(Update::Newest, |v| Update::Ready(v.into())),
-                Err(e) => {
-                    self.update = Update::Unchecked;
-                    self.fail("Couldn't check for updates", e);
+            Op::CheckUpdate => {
+                self.updates.running = false;
+                if let Err(e) = r {
+                    self.updates.clock.failed();
+                    // The version found before can still be installed.
+                    if !matches!(self.update, Update::Ready(_) | Update::Installing(_)) {
+                        self.update = Update::Unchecked;
+                        self.updates.at = Some(self.server.now());
+                        self.updates.error = Some(e);
+                    } else if self.updates.asked {
+                        self.fail("Couldn't check for updates", e);
+                    }
+                } else if let Ok(v) = r
+                    && !matches!(self.update, Update::Installing(_))
+                {
+                    self.update = v["version"].as_str().map_or(Update::Newest, |v| Update::Ready(v.into()));
+                    self.updates.at = Some(self.server.now());
+                    self.updates.error = None;
                 }
-            },
+            }
             // On success the app closes for the installer, so only a failure comes back.
             Op::InstallUpdate(version) => {
                 if let Err(e) = r {
                     self.update = Update::Ready(version);
                     self.fail("The update wasn't installed", e);
                     self.refresh_status();
+                }
+            }
+            Op::AutoUpdate(sent) => {
+                self.saving_auto_update = false;
+                match r {
+                    Ok(_) => {
+                        self.saved_auto_update = sent;
+                        if self.auto_update != sent {
+                            self.save_auto_update();
+                        }
+                    }
+                    Err(e) => {
+                        self.auto_update = self.saved_auto_update;
+                        self.fail("The setting wasn't saved", e);
+                    }
                 }
             }
             Op::Appearance(sent) => {
@@ -801,6 +950,17 @@ impl ServerView {
                 self.refresh_backups();
                 self.refresh_config();
                 self.refresh_status();
+            }
+            Op::BackupDelete => {
+                self.bk.deleting = false;
+                match r {
+                    Ok(v) => {
+                        self.backups.retain(|b| v["id"].as_str() != Some(b.id.as_str()));
+                        self.tell("Backup deleted", None);
+                    }
+                    Err(e) => self.fail("The backup wasn't deleted", e),
+                }
+                self.refresh_backups();
             }
             Op::Restore(label) => {
                 match r {
@@ -858,9 +1018,9 @@ impl ServerView {
             }
             Msg::Tick => {
                 self.refresh_status();
-                // Each look starts Node, so only while Settings shows the list, every fifteen seconds.
+                // Each look starts Node, so only while Home shows the list, once a minute.
                 self.ticks = self.ticks.wrapping_add(1);
-                if self.page == Page::Settings && self.ticks.is_multiple_of(5) {
+                if self.page == Page::Overview && self.ticks.is_multiple_of(20) {
                     self.find_links();
                 }
                 ctl.after(POLL, Msg::Tick);
@@ -925,7 +1085,7 @@ impl ServerView {
                     ctl.after(SHOWN_TIME, Msg::Shown);
                 }
             }
-            Msg::OpenDashboard(url) => self.call(Op::Open("The dashboard didn't open"), "open_url", json!({ "url": url })),
+            Msg::OpenDashboard(url) => self.open_dashboard(url),
             Msg::SetupAtSignIn => self.setup.manual_start = !self.setup.manual_start,
             Msg::SetupGo => {
                 if self.setup.working {
@@ -972,10 +1132,23 @@ impl ServerView {
             Msg::ReportClose => self.report = None,
             Msg::DbShow => self.call(Op::Open("The folder didn't open"), "show_database", json!({})),
             Msg::DbOpen => self.call(Op::OpenDatabase, "open_database", json!({})),
-            Msg::CheckUpdate => {
-                if !matches!(self.update, Update::Checking | Update::Installing(_)) {
-                    self.update = Update::Checking;
-                    self.call(Op::CheckUpdate, "check_update", json!({}));
+            Msg::CheckUpdate => self.check_update(true),
+            Msg::UpdateTick => {
+                self.keep_checking();
+                ctl.after(UpdateClock::LOOK, Msg::UpdateTick);
+            }
+            Msg::AutoUpdate => {
+                self.auto_update = !self.auto_update;
+                if !self.saving_auto_update {
+                    self.save_auto_update();
+                }
+                self.keep_checking();
+            }
+            Msg::Advanced => self.advanced = !self.advanced,
+            Msg::Info(key) => {
+                self.info = key;
+                if key.is_some() {
+                    ctl.focus(Some(remote_ui::INFO_CLOSE));
                 }
             }
             Msg::InstallAsk => self.install_open = true,
@@ -988,9 +1161,52 @@ impl ServerView {
                 }
             }
             Msg::BackupCreate => {
-                if !self.bk.creating {
+                if !self.bk.creating && !self.bk.deleting && !self.busy() {
                     self.bk.creating = true;
                     self.cli(Op::BackupCreate, &["backup", "create"]);
+                }
+            }
+            Msg::BackupsRefresh => {
+                if !self.bk.refreshing && !self.bk.deleting {
+                    self.bk.refreshing = true;
+                    self.refresh_backups();
+                }
+            }
+            Msg::BackupDeleteAsk(id, label) => {
+                if !self.busy() && !self.bk.creating && !self.bk.deleting {
+                    self.bk.delete_ask = Some((id, label));
+                }
+            }
+            Msg::BackupDeleteCancel => self.bk.delete_ask = None,
+            Msg::BackupDeleteConfirm => {
+                if let Some((id, _)) = self.bk.delete_ask.take() {
+                    self.bk.deleting = true;
+                    self.cli_owned(Op::BackupDelete, vec!["backup".into(), "delete".into(), id, "--yes".into()]);
+                }
+            }
+            Msg::BackupScheduleEdit(open) => {
+                if self.bk.pending_schedules == 0 {
+                    self.bk.schedule_open = open;
+                    if let Some(c) = &self.config {
+                        self.bk.schedule = backup_schedule::Draft::from(&c.settings.backups);
+                    }
+                    if open { ctl.focus(Some(&format!("backup-preset-{}", self.bk.schedule.choice))); }
+                    else { ctl.focus(Some("backup-schedule-edit")); }
+                }
+            }
+            Msg::BackupPreset(preset) => self.bk.schedule.preset(preset),
+            Msg::BackupEvery(value) => {
+                self.bk.schedule.every = value;
+                self.bk.schedule.interval_error = "";
+            }
+            Msg::BackupUnit(unit) => self.bk.schedule.unit = unit,
+            Msg::BackupTime(value) => {
+                self.bk.schedule.time = value;
+                self.bk.schedule.time_error = "";
+            }
+            Msg::BackupScheduleSave => {
+                if self.bk.pending_schedules == 0 && let Some(pairs) = self.bk.schedule.settings() {
+                    self.save_config_keys(pairs, Op::BackupSchedule);
                 }
             }
             Msg::RestoreAsk(source, label) => self.bk.restoring = Some((source, label)),
@@ -1006,8 +1222,10 @@ impl ServerView {
             Msg::ExportBackup(id) => self.call(Op::ExportBackup, "export_backup", json!({ "id": id })),
             Msg::OpenBackupsFolder => self.call(Op::Open("The folder didn't open"), "open_backups_folder", json!({})),
             Msg::Daily => {
+                if self.bk.pending_schedules != 0 { return; }
+                self.bk.schedule_open = false;
                 let on = !self.config.as_ref().is_some_and(|c| c.settings.backups.daily);
-                self.save_now(vec![("backups.daily", on.to_string())], if on { "Daily backups on".into() } else { "Daily backups off".into() });
+                self.save_now(vec![("backups.daily", on.to_string())], if on { "Automatic backups on".into() } else { "Automatic backups off".into() });
             }
             Msg::Keep(v) => {
                 ctl.focus(Some(&format!("keep-{v}")));
@@ -1031,10 +1249,6 @@ impl ServerView {
                     Some(n) if n != self.bk.keep_days => self.save_now(vec![("backups.keepDays", n.to_string())], format!("Automatic backups are kept for {n} days")),
                     Some(_) => {}
                 }
-            }
-            Msg::DraftLanMode => {
-                self.st.draft.mode = if self.st.draft.mode == "lan" { "local" } else { "lan" }.into();
-                self.clear_errors();
             }
             Msg::DraftPort(v) => {
                 self.st.draft.port = v;
@@ -1060,6 +1274,7 @@ impl ServerView {
                     self.cli_owned(Op::DomainOff, vec!["domain".into(), "disconnect".into()]);
                 }
             }
+            Msg::Address(what) => self.address(what, ctl),
             Msg::DraftLan(v) => {
                 ctl.focus(Some(&format!("lan-{v}")));
                 self.st.draft.lan_address = v;

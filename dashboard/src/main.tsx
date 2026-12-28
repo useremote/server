@@ -24,6 +24,7 @@ import { connectBackend } from "./lib/backend";
 import { remoteBackend } from "./lib/remote-backend";
 import { UpdateWatcher } from "./components/update";
 import { startListMotion } from "@remote/ui/list-motion";
+import { moveToHttps } from "./lib/https-here";
 
 // Page code loads on demand, then the rest prefetches when the browser is idle so later visits never flash blank.
 const load = {
@@ -153,7 +154,10 @@ function App() {
   );
 }
 
-connectBackend(remoteBackend);
-startListMotion();
-render(<App />, document.getElementById("root")!);
-actions.restoreSession();
+void moveToHttps(window.location).then((moved) => {
+  if (moved) return;
+  connectBackend(remoteBackend);
+  startListMotion();
+  render(<App />, document.getElementById("root")!);
+  actions.restoreSession();
+});

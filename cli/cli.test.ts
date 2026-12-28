@@ -31,7 +31,7 @@ test("start, status, backup and restore while running, stop", { timeout: 120_000
   const dir = mkdtempSync(join(tmpdir(), "remote-cli-"));
   const setup = await rs(dir, "setup", "--mode", "local", "--port", String(PORT));
   assert.equal(setup.ok, true);
-  assert.equal(setup.origin, `http://localhost:${PORT}`);
+  assert.equal(setup.origin, `https://localhost:${PORT}`);
   const stopped = await rs(dir, "status");
   assert.equal(stopped.state, "stopped");
   assert.equal(stopped.cpuPercent, null);
@@ -40,7 +40,7 @@ test("start, status, backup and restore while running, stop", { timeout: 120_000
 
   const started = await rs(dir, "start");
   assert.equal(started.ok, true, started.error);
-  assert.equal(started.status.origin, `http://localhost:${PORT}`);
+  assert.equal(started.status.origin, `https://localhost:${PORT}`);
   try {
     const res = await fetch(`http://localhost:${PORT}/api/auth/session`);
     assert.equal((await res.json() as { setupNeeded: boolean }).setupNeeded, true);
@@ -52,7 +52,9 @@ test("start, status, backup and restore while running, stop", { timeout: 120_000
     assert.ok(!("memoryBytes" in status) && !("systemMemoryBytes" in status));
     // No Owner yet: status shows the setup code and the address that carries it in the fragment.
     assert.match(status.setupCode, /^([0-9A-Z]{4}-){7}[0-9A-Z]{4}$/);
-    assert.equal(status.setupUrl, `http://localhost:${PORT}/#setup=${status.setupCode}`);
+    assert.equal(status.setupUrl, `https://localhost:${PORT}/#setup=${status.setupCode}`);
+    // Browsers use https, tunnels and paired computers keep using http, and nothing is trusted unless someone asks for it.
+    assert.deepEqual(status.local, { url: `https://localhost:${PORT}`, plain: `http://localhost:${PORT}`, trusted: false, canTrust: process.platform === "win32" });
     assert.equal(readFileSync(join(dir, "setup-secret"), "utf8").trim(), status.setupCode);
 
     // The lock names the server well enough to tell it from a process that later gets its pid.
@@ -105,7 +107,7 @@ test("start, status, backup and restore while running, stop", { timeout: 120_000
     assert.equal((await rs(dir, "start")).ok, true, "a command that begins later starts it");
 
     const logs = await rs(dir, "logs", "20");
-    assert.ok(logs.entries.some((e: { text: string }) => e.text.includes(`http://localhost:${PORT}`)));
+    assert.ok(logs.entries.some((e: { text: string }) => e.text.includes(`https://localhost:${PORT}`)));
   } finally {
     const stopped = await rs(dir, "stop");
     assert.equal(stopped.ok, true);

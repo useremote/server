@@ -83,7 +83,8 @@ impl Fixture {
         json!({
             "name": "LIVING-ROOM-PC", "state": if stopped { "stopped" } else { "running" },
             
-            "mode": self.settings()["mode"], "origin": if self.has("proxy") { "https://remote.example.com" } else if self.has("long") { "https://living-room-pc-basement.tail1234ab.ts.net" } else { "https://192.168.1.20:5173" },
+            "mode": self.settings()["mode"], "origin": if self.has("proxy") { "https://remote.example.com" } else if self.has("long") { "https://living-room-pc-basement.tail1234ab.ts.net" } else if self.has("local") { "https://localhost:5173" } else { "https://192.168.1.20:5173" },
+            "local": { "url": "https://localhost:5173", "plain": "http://localhost:5173", "trusted": !self.has("untrusted"), "canTrust": true },
             "uptimeSeconds": if stopped { Value::Null } else { json!(273_900) },
             "connected": if self.has("setup") { 0 } else if self.has("one") { 1 } else { 3 },
             "stoppedUnexpectedly": self.has("crash"), "addressChangedFrom": self.has("moved").then_some("192.168.1.9"), "cpuPercent": if stopped { Value::Null } else { json!(12) },
@@ -100,7 +101,7 @@ impl Fixture {
 impl Server for Fixture {
     fn invoke(&self, cmd: &str, args: Value) -> Result<Value, String> {
         self.calls.lock().unwrap().push((cmd.to_string(), args.clone()));
-        if cmd == "set_appearance" || matches!(args["args"][0].as_str(), Some("start" | "stop")) {
+        if cmd == "set_appearance" || cmd == "set_auto_update" || matches!(args["args"][0].as_str(), Some("start" | "stop")) {
             if let Some(why) = &*self.refuse.lock().unwrap() {
                 return Err(why.clone());
             }
@@ -112,7 +113,7 @@ impl Server for Fixture {
             return Ok(self.status());
         }
         if cmd == "check_update" {
-            return Ok(json!({ "version": "0.2.0" }));
+            return Ok(json!({ "version": self.has("update").then_some("0.2.0") }));
         }
         if cmd != "cli" {
             return Ok(Value::Null);
@@ -135,10 +136,16 @@ impl Server for Fixture {
             "domain connect https://remote.example.com" if self.has("refused") => return Err("remote.example.com opens something else, not this Remote Server. Point your tunnel or proxy for remote.example.com at http://localhost:5173, then try again.".into()),
             "domain connect https://remote.example.com" if self.has("guarded") => json!({ "state": "sign-in", "by": "Cloudflare Access", "url": "https://remote.example.com/.well-known/remote-server/1" }),
             "domain find" if self.has("found") => json!({ "links": [
-                { "origin": "https://old.example.com", "by": "", "sure": false },
-                { "origin": "https://remote.example.com", "by": "Cloudflare Tunnel", "sure": true },
+                { "origin": "https://old.example.com", "by": "", "sure": false, "detected": true },
+                { "origin": "https://remote.example.com", "by": "Cloudflare Tunnel", "sure": true, "detected": true },
             ] }),
-            "domain find" => json!({ "links": [] }),
+            "domain find" | "domain find --refresh" if self.has("gone") => json!({ "links": [
+                { "origin": "https://living-room-pc-basement.tail1234ab.ts.net", "by": "Tailscale", "sure": false, "detected": false },
+                { "origin": "https://new.example.com", "by": "Cloudflare Tunnel", "sure": true, "detected": joined.ends_with("--refresh") },
+            ] }),
+            "domain forget https://remote.example.com --yes" => json!({ "origin": "https://remote.example.com", "disconnected": self.has("proxy") }),
+            "certificate trust" if self.has("declined") => return Err("Windows doesn't trust the certificate yet. Try again and choose Yes when Windows asks.".into()),
+            "domain find" | "domain find --refresh" => json!({ "links": [] }),
             _ if joined.starts_with("domain connect") => json!({ "state": "connected", "origin": "https://remote.example.com", "notes": [] }),
             _ => json!({ "ok": true }),
         })

@@ -5,16 +5,17 @@
 //
 // This module reads files and runs a few system commands (netstat, tasklist, lsof, PowerShell for the firewall), always
 // with hidden windows. It doesn't import config.ts, so it works while server.json is broken.
-import { checkDomain, currentQuestion, HOST_PATHS, verified } from "./domain-check.ts";
+import { checkDomain, currentQuestion, verified } from "./domain-check.ts";
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, renameSync, rmSync, statfsSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { activityFile, checkActivitySchema, checkAuthSchema, LOCK_FILE, LOCK_STALE_MS } from "./data-dir.ts";
-import { createBackup, listBackups } from "./backup.ts";
+import { listBackups } from "./backup.ts";
 import { defaultSettings, lanAddresses, primaryLanAddress, readSettings, resolveNetwork, settingsPath, writeSettings, type ServerSettings } from "./server-config.ts";
 import { ensureCertificate, inspectCertificate, currentNames, namesFor, renewalReason } from "./tls.ts";
+import { canTrust, localhostTrusted } from "./localhost-certificate.ts";
 
 export type Status = "pass" | "warn" | "fail" | "skip";
 export type Fix = { id: string; label: string; needsConfirmation: boolean; needsAdmin: boolean };
@@ -22,13 +23,12 @@ export type Area = "server" | "network" | "data" | "security";
 export type Check = { id: string; area: Area; title: string; status: Status; detail: string; fix?: Fix };
 
 /** Fixes the dashboard may run: no administrator rights, no restart, nothing that changes how the server is reached. */
-export const SAFE_FIXES = ["reissue-certificate", "create-backup"] as const;
+export const SAFE_FIXES = ["reissue-certificate"] as const;
 
 export const FIXES: Record<string, Fix> = {
   "start-server": { id: "start-server", label: "Start", needsConfirmation: false, needsAdmin: false },
   "restart-server": { id: "restart-server", label: "Restart", needsConfirmation: true, needsAdmin: false },
   "reissue-certificate": { id: "reissue-certificate", label: "Reissue", needsConfirmation: false, needsAdmin: false },
-  "create-backup": { id: "create-backup", label: "Back up now", needsConfirmation: false, needsAdmin: false },
   "use-current-address": { id: "use-current-address", label: "Use new address", needsConfirmation: true, needsAdmin: false },
   "reset-settings": { id: "reset-settings", label: "Reset settings", needsConfirmation: true, needsAdmin: false },
   "clear-stale-lock": { id: "clear-stale-lock", label: "Clear", needsConfirmation: true, needsAdmin: false },
@@ -61,7 +61,6 @@ export function run(cmd: string, args: string[], timeoutMs = 8000): Promise<{ co
 }
 
 const mb = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.max(0, n / 1024 ** 2).toFixed(1)} MB`);
-const days = (ms: number) => Math.floor(ms / 86400_000);
 
 function settingsOf(ctx: Context): { settings: ServerSettings; error: string } {
   try {
@@ -220,10 +219,15 @@ function checkDisk(ctx: Context): Check {
   }
 }
 
-function checkCertificate(ctx: Context): Check {
+async function checkCertificate(ctx: Context): Promise<Check> {
   const { settings } = settingsOf(ctx);
   const base = { id: "certificate", area: "security" as const, title: "HTTPS certificate" };
-  if (settings.mode !== "lan") return { ...base, status: "skip", detail: settings.mode === "proxy" ? "Your proxy or tunnel handles HTTPS" : "Not used on this computer only" };
+  if (settings.mode === "proxy") return { ...base, status: "skip", detail: "Your proxy or tunnel handles HTTPS" };
+  if (settings.mode === "local") {
+    if (!canTrust()) return { ...base, status: "skip", detail: "Only used on this computer" };
+    return await localhostTrusted(ctx.dataDir) ? { ...base, status: "pass", detail: "Windows trusts the certificate for localhost" }
+      : { ...base, status: "skip", detail: "Browsers warn about localhost until Windows trusts its certificate. You can do that under Address" };
+  }
   const info = inspectCertificate(ctx.dataDir);
   if (!info) return { ...base, status: "warn", detail: "None yet. It is made when the server starts", fix: FIXES["reissue-certificate"] };
   const reason = renewalReason(info, currentNames(certificateNames(ctx, settings)));
@@ -339,8 +343,8 @@ async function checkPublicUrl(ctx: Context): Promise<Check> {
   if (r.state === "connected") return { ...base, status: "pass", detail: `${settings.publicUrl} answered in ${Date.now() - started} ms` };
   if (r.state === "failed") return { ...base, status: "fail", detail: r.detail.replace(/\.$/, "") };
   // Only a browser gets past a sign-in page, so what counts is that someone's did before.
-  if (verified(ctx.dataDir) === settings.publicUrl) return { ...base, status: "pass", detail: `${r.by} asks people to sign in first. Remote Connect on other computers needs ${HOST_PATHS} let through` };
-  return { ...base, status: "fail", detail: `${settings.publicUrl} was never seen to reach this server, because ${r.by} asks for a sign-in first. Connect it again in Remote Server settings` };
+  if (verified(ctx.dataDir) === settings.publicUrl) return { ...base, status: "pass", detail: `${r.by} asks people to sign in first` };
+  return { ...base, status: "fail", detail: `${settings.publicUrl} was never seen to reach this server, because ${r.by} asks for a sign-in first. Connect it again under Address in Remote Server` };
 }
 
 function checkOrigin(ctx: Context): Check {
@@ -378,15 +382,14 @@ function checkOwner(ctx: Context): Check {
 }
 
 function checkBackups(ctx: Context): Check {
-  const { settings } = settingsOf(ctx);
   const base = { id: "backups", area: "data" as const, title: "Backups" };
-  if (!existsSync(ctx.authFile)) return { ...base, status: "skip", detail: "Nothing to back up yet" };
-  const last = listBackups(ctx.authFile)[0];
-  if (!last) return { ...base, status: "warn", detail: "No backups yet", fix: FIXES["create-backup"] };
-  const age = Date.now() - Date.parse(last.createdAt);
-  const limit = settings.backups.daily ? 2 : 30;
-  if (days(age) >= limit) return { ...base, status: "warn", detail: `Last backup ${days(age)} days ago`, fix: FIXES["create-backup"] };
-  return { ...base, status: "pass", detail: `Last backup ${new Date(last.createdAt).toLocaleString()}` };
+  try {
+    const last = listBackups(ctx.authFile)[0];
+    if (last) return { ...base, status: "pass", detail: `Last backup ${new Date(last.createdAt).toLocaleString()}` };
+    return { ...base, status: "skip", detail: existsSync(ctx.authFile) ? "No backups yet" : "Nothing to back up yet" };
+  } catch (e) {
+    return { ...base, status: "fail", detail: `Couldn't read the backups folder. ${(e as Error).message}` };
+  }
 }
 
 // ---------- running and fixing ----------
@@ -430,10 +433,6 @@ export async function applyFix(ctx: Context, id: string, onCertificate?: (cert: 
       const cert = ensureCertificate(ctx.dataDir, { force: true, extraNames: certificateNames(ctx, settings) });
       onCertificate?.(cert);
       return `Certificate reissued with the same key, valid until ${cert.info.notAfter.toLocaleDateString()}. Paired computers keep working.`;
-    }
-    case "create-backup": {
-      const b = createBackup(ctx.authFile, "manual", ctx.version);
-      return `Backup ${b.id} created.`;
     }
     case "use-current-address": {
       const { settings } = settingsOf(ctx);

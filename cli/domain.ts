@@ -1,8 +1,9 @@
-// Connecting the user's own domain (docs/configuration.md#your-own-domain). The server always runs at http://localhost:<port>;
+// Connecting the user's own domain (docs/configuration.md#your-own-domain). Proxies always reach the server at http://localhost:<port>;
 // a domain is an address in front of it, saved only after a request through it reached this very server.
 import { readFileSync } from "node:fs";
-import { arrived, ask, asking, checkDomain, currentQuestion, CHECK_PATH, forget, HOST_PATHS, noteVerified, type Outcome, type Question } from "../dashboard/server/domain-check.ts";
-import { checkPublicUrl, defaultSettings, readSettings, resolveNetwork, SettingsError, writeSettings, type ServerSettings } from "../dashboard/server/server-config.ts";
+import { arrived, ask, asking, checkDomain, currentQuestion, CHECK_PATH, forget, noteVerified, type Outcome, type Question } from "../dashboard/server/domain-check.ts";
+import { forgetLink, rememberLink } from "../dashboard/server/links.ts";
+import { checkPublicUrl, readSettings, resolveNetwork, SettingsError, writeSettings, type ServerSettings } from "../dashboard/server/server-config.ts";
 import { CliError, serverState, startServer, stopServer, type Paths } from "./lifecycle.ts";
 
 /** What people type: "remote.example.com" is as good as "https://remote.example.com/". */
@@ -38,13 +39,6 @@ export async function connectDomain(paths: Paths, typed: string, { wait = false,
   const next: ServerSettings = { ...before, mode: "proxy", publicUrl: origin, trustProxy: true, discovery: false, lanAddress: "" };
   let signIn: string | null = null;
   if (!skipCheck) {
-    // The home network mode speaks its own https, which a tunnel to http://localhost can't use.
-    const trial = before.mode === "lan";
-    const { mode, trustProxy, discovery } = defaultSettings("local");
-    if (trial) {
-      if (running) await stopServer(paths);
-      writeSettings(paths.dataDir, { ...before, mode, trustProxy, discovery, lanAddress: "", publicUrl: "" });
-    }
     let passed = false;
     try {
       await startServer(paths);
@@ -67,19 +61,16 @@ export async function connectDomain(paths: Paths, typed: string, { wait = false,
       passed = true;
     } finally {
       if (!(signIn && !wait)) forget(paths.dataDir);
-      if (!passed && trial) {
-        await stopServer(paths).catch(() => {});
-        writeSettings(paths.dataDir, before);
-        if (running) await startServer(paths);
-      } else if (!passed && !running && !(signIn && !wait)) await stopServer(paths).catch(() => {});
+      if (!passed && !running && !(signIn && !wait)) await stopServer(paths).catch(() => {});
     }
   }
   const again = serverState(paths.dataDir).state !== "stopped";
   if (again) await stopServer(paths);
   writeSettings(paths.dataDir, next);
   if (!skipCheck) noteVerified(paths.dataDir, origin);
+  rememberLink(paths.dataDir, origin);
   if (again) await startServer(paths);
-  return { state: "connected", origin, notes: notes(paths, origin, local, signIn) };
+  return { state: "connected", origin, notes: notes(paths, origin) };
 }
 
 /** Back to this computer only. */
@@ -93,13 +84,30 @@ export async function disconnectDomain(paths: Paths): Promise<{ origin: string }
   return { origin: resolveNetwork(saved, process.env).origin };
 }
 
-function notes(paths: Paths, origin: string, local: string, signIn: string | null): string[] {
+/** Deletes an address from the list of found ones. One that is in use is disconnected first. */
+export async function forgetDomain(paths: Paths, origin: string): Promise<{ origin: string; disconnected: boolean }> {
+  const disconnected = inUse(paths, origin);
+  if (disconnected) await disconnectDomain(paths);
+  forgetLink(paths.dataDir, origin);
+  return { origin, disconnected };
+}
+/** The address someone wants deleted. This computer's own always stays. */
+export function forgettable(typed: string): string {
+  if (/^(https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\/?$/i.test(typed.trim())) throw new CliError("This computer's own address can't be deleted.");
+  return domainOrigin(typed);
+}
+export const inUse = (paths: Paths, origin: string) => {
+  const s = readSettings(paths.dataDir).settings;
+  return s.mode === "proxy" && s.publicUrl === origin;
+};
+
+function notes(paths: Paths, origin: string): string[] {
   const out: string[] = [];
   const host = new URL(origin).host;
-  if (signIn) out.push(`${signIn} asks people to sign in first. Remote Connect on other computers can't, so let ${HOST_PATHS} through without it.`);
+  const here = `https://localhost:${resolveNetwork(readSettings(paths.dataDir).settings, process.env).port}`;
   try {
     const d = JSON.parse(readFileSync(paths.authFile, "utf8")) as { owner?: unknown; password?: unknown; passkeys?: unknown[] };
-    if (d.owner && !d.password && d.passkeys?.length) out.push(`Your passkeys only work at the address they were made at. Open ${local}, add a password, then sign in at ${host}.`);
+    if (d.owner && !d.password && d.passkeys?.length) out.push(`Your passkeys only work at the address they were made at. Open the dashboard on this computer at ${here}, add a password, then sign in at ${host}.`);
   } catch {}
   return out;
 }

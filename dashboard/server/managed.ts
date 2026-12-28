@@ -6,7 +6,7 @@
 // - It stops cleanly when the CLI writes { pid, nonce } into dashboard.stop, the nonce being the random one in the
 //   folder lock this process holds (data-dir.ts, private to this account). Windows has no SIGTERM a detached process
 //   can catch, so this is how `remote-server stop` asks first before it ends the process by force.
-// - It runs the daily backup (backup.ts) and keeps the lan certificate current (tls.ts), reading server.json each time.
+// - It runs scheduled backups (backup.ts) and keeps the lan certificate current (tls.ts).
 // - When it exits it writes server-exit.json: its pid, exit code and whether it was asked to stop (dashboard.stop,
 //   Ctrl+C or a service stop), whatever the code. An exit nobody asked for, or a server-status.json left by a process
 //   that died since the computer started, is a crash (cli/lifecycle.ts crashed).
@@ -105,6 +105,7 @@ export type ManagedOptions = {
   origin: string;
   listen: string;
   pin: () => string | null;
+  onStop?: () => void;
   /** Reissues the lan certificate if it needs it. Returns why, or "". */
   renewCertificate?: () => string;
 };
@@ -151,19 +152,24 @@ export function startManaged(o: ManagedOptions): () => void {
   // Only a stop request naming this process and its lock's nonce counts: a stale file never stops the next server, and
   // only someone who can read the private lock can stop this one.
   let requested = false;
-  for (const signal of ["SIGINT", "SIGTERM"] as const) process.prependListener(signal, () => { requested = true; });
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.prependListener(signal, () => {
+    requested = true;
+    o.onStop?.();
+  });
   const stopTimer = setInterval(() => {
     if (!stopRequested(stopFile, process.pid, lockNonce())) return;
     requested = true;
     rmSync(stopFile, { force: true });
     console.log("Stopping: asked by remote-server stop.");
+    o.onStop?.();
     o.server.close();
     o.server.closeAllConnections?.();
     setTimeout(() => process.exit(0), 300).unref();
   }, 500);
   stopTimer.unref();
 
-  const jobs = () => {
+  let retentionAt = 0;
+  const backups = () => {
     let settings;
     try {
       settings = readSettings(o.dataDir).settings;
@@ -172,15 +178,22 @@ export function startManaged(o: ManagedOptions): () => void {
       return;
     }
     try {
-      if (backupDue(o.authFile, settings.backups)) {
-        const b = createBackup(o.authFile, "automatic", o.version);
+      const now = new Date();
+      const due = backupDue(o.authFile, settings.backups, now);
+      if (due) {
+        const b = createBackup(o.authFile, "automatic", o.version, now);
         console.log(`Automatic backup ${b.id} created.`);
       }
-      const removed = pruneBackups(o.authFile, settings.backups.keepDays);
-      if (removed.length) console.log(`Deleted ${removed.length} automatic backup(s) older than ${settings.backups.keepDays} days.`);
+      if (due || performance.now() >= retentionAt) {
+        const removed = pruneBackups(o.authFile, settings.backups.keepDays, now.getTime());
+        if (removed.length) console.log(`Deleted ${removed.length} automatic backup(s) older than ${settings.backups.keepDays} days.`);
+        retentionAt = performance.now() + 10 * 60_000;
+      }
     } catch (e) {
       console.error(`Automatic backup failed: ${(e as Error).message}`);
     }
+  };
+  const renew = () => {
     try {
       const why = o.renewCertificate?.();
       if (why) console.log(`Certificate reissued with the same key because ${why}.`);
@@ -188,14 +201,16 @@ export function startManaged(o: ManagedOptions): () => void {
       console.error(`Certificate check failed: ${(e as Error).message}`);
     }
   };
-  const jobTimer = setInterval(jobs, 10 * 60_000);
-  jobTimer.unref();
-  setTimeout(jobs, 30_000).unref();
+  const jobTimer = setInterval(backups, 60_000).unref();
+  const renewTimer = setInterval(renew, 10 * 60_000).unref();
+  const firstJobs = setTimeout(() => { backups(); renew(); }, 30_000).unref();
 
   const stop = () => {
     clearInterval(statusTimer);
     clearInterval(stopTimer);
     clearInterval(jobTimer);
+    clearInterval(renewTimer);
+    clearTimeout(firstJobs);
     try {
       const current = JSON.parse(readFileSync(statusFile, "utf8")) as { pid?: number };
       if (current.pid === process.pid) rmSync(statusFile, { force: true });

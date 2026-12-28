@@ -5,11 +5,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { arrived, CHECK_PATH, type Outcome, type Question } from "../dashboard/server/domain-check.ts";
 import { defaultSettings, primaryLanAddress, readSettings, writeSettings } from "../dashboard/server/server-config.ts";
-import { connectDomain, disconnectDomain, domainOrigin } from "./domain.ts";
+import { findLinks } from "../dashboard/server/links.ts";
+import { connectDomain, disconnectDomain, domainOrigin, forgetDomain, forgettable, inUse } from "./domain.ts";
 import { serverState, startServer, stopServer, type Paths } from "./lifecycle.ts";
 
 const PORT = 5396, LOCAL = `http://localhost:${PORT}`, DOMAIN = "https://remote.example.com";
 const deps = (check: (q: Question) => Promise<Outcome>, sleep = async () => {}) => ({ check: (_o: string, q: Question) => check(q), sleep });
+const none = { look: async () => [] };
 const failed: Outcome = { state: "failed", detail: "remote.example.com opens something else." };
 
 test("people type a domain with or without https", () => {
@@ -43,23 +45,37 @@ test("a domain is saved only once it reached this server", { timeout: 180_000 },
     const done = await connectDomain(paths, "remote.example.com", { wait: true }, deps(guarded, browser)).finally(() => rmSync(join(dir, "auth.json"), { force: true }));
     assert.equal(asked, id, "waiting goes on with the same address");
     assert.ok(done.state === "connected");
-    assert.ok(done.notes.some((n) => n.includes("/api/host")) && done.notes.some((n) => n.includes("passkeys")), done.notes.join());
+    assert.ok(done.notes.length === 1 && done.notes[0]!.includes("passkeys"), done.notes.join());
     assert.deepEqual([mode(), readSettings(dir).settings.publicUrl], ["proxy", DOMAIN]);
     assert.equal(serverState(dir).state, "running");
     assert.equal((await fetch(LOCAL + "/api/auth/session")).status, 200, "this computer still opens it locally");
     assert.ok(!arrived(dir, { id, answer: "", until: 0 }), "the question is gone");
 
-    assert.equal((await disconnectDomain(paths)).origin, LOCAL);
+    assert.equal((await disconnectDomain(paths)).origin, `https://localhost:${PORT}`);
     assert.equal(mode(), "local");
 
-    // The home network speaks its own https, so the check runs on the local address, and a refusal goes back.
+    // Deleting the one in use disconnects it, and it is gone from the list it was remembered in.
+    assert.deepEqual((await findLinks(dir, PORT, none)).map((l) => [l.origin, l.detected]), [[DOMAIN, false]]);
+    await connectDomain(paths, "remote.example.com", { skipCheck: true });
+    assert.ok(inUse(paths, DOMAIN));
+    assert.deepEqual(await forgetDomain(paths, forgettable("remote.example.com")), { origin: DOMAIN, disconnected: true });
+    assert.deepEqual([mode(), serverState(dir).state], ["local", "running"]);
+    assert.deepEqual(await findLinks(dir, PORT, none), []);
+    for (const own of ["localhost", `https://localhost:${PORT}/`, "127.0.0.1:5173", "http://[::1]:5173"]) assert.throws(() => forgettable(own), /can't be deleted/, own);
+
+    // On the home network a tunnel reaches the same address on this computer, so the check changes nothing.
     if (primaryLanAddress()) {
       await stopServer(paths);
       writeSettings(dir, { ...defaultSettings("lan"), port: PORT });
       const before = readFileSync(join(dir, "server.json"), "utf8");
       let during = "";
-      await assert.rejects(connectDomain(paths, "remote.example.com", {}, deps(async () => { during = mode(); return failed; })), /something else/);
-      assert.equal(during, "local");
+      let page = 0;
+      await assert.rejects(connectDomain(paths, "remote.example.com", {}, deps(async (q) => {
+        during = mode();
+        page = (await fetch(LOCAL + CHECK_PATH + q.id, { headers: { "x-forwarded-for": "203.0.113.9" } })).status;
+        return failed;
+      })), /something else/);
+      assert.deepEqual([during, page], ["lan", 200]);
       assert.equal(readFileSync(join(dir, "server.json"), "utf8"), before);
       assert.equal(serverState(dir).state, "stopped", "it wasn't running before");
     }

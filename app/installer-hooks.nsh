@@ -90,6 +90,20 @@
       !insertmacro REMOTE_CHECK_RULE_GONE
     ${EndIf}
 
+    ; The localhost certificate someone let Windows trust. Its key is deleted first, so a certificate that stays, because
+    ; nobody is there to answer Windows or the answer is no, can't be used by anyone.
+    ${If} ${FileExists} "${REMOTE_DATA}\tls\localhost-trust.json"
+      ${If} ${Silent}
+      ${OrIf} $PassiveMode = 1
+        nsExec::ExecToLog /TIMEOUT=60000 '${REMOTE_CLI} certificate untrust --quiet --json'
+        Pop $0
+      ${Else}
+        MessageBox MB_OK|MB_ICONINFORMATION "Windows trusts the certificate Remote Server uses on this computer. Windows asks you to remove it. Choose Yes."
+        nsExec::ExecToLog '${REMOTE_CLI} certificate untrust --json'
+        Pop $0
+      ${EndIf}
+    ${EndIf}
+
     ${IfNot} ${Silent}
     ${AndIf} $PassiveMode <> 1
     ${AndIf} ${FileExists} "${REMOTE_DATA}\*.*"

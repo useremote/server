@@ -17,6 +17,9 @@ pub struct BackupSettings {
     pub daily: bool,
     pub hour: u32,
     pub keep_days: u32,
+    pub minute: u32,
+    pub every: Option<u32>,
+    pub unit: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -53,13 +56,11 @@ pub struct Status {
     pub state: String,
     pub mode: String,
     pub origin: String,
+    pub local: Local,
     pub connected: u32,
     pub uptime_seconds: Option<u64>,
     pub address_changed_from: Option<String>,
     pub stopped_unexpectedly: bool,
-    pub cpu_percent: Option<f64>,
-    pub memory_percent: Option<f64>,
-    pub disk_percent: Option<f64>,
     pub version: String,
     pub data_dir: String,
     pub database: Database,
@@ -105,6 +106,21 @@ pub struct Link {
     /// The tunnel that says so, or empty when only a request came through it.
     pub by: String,
     pub sure: bool,
+    /// It leads here now. Otherwise it did before.
+    pub detected: bool,
+}
+
+/// The address that works on this computer in every mode.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Local {
+    pub url: String,
+    /// The same over plain http, for tunnels and for browsers that would warn.
+    pub plain: String,
+    /// Browsers here accept the certificate.
+    pub trusted: bool,
+    /// Windows can be asked to.
+    pub can_trust: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

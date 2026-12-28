@@ -50,6 +50,8 @@ class FakeHelper {
   channel?: UacChannel;
   got: Buffer[] = [];
   lease = 0;
+  /** What each ping said. */
+  pings: number[] = [];
   silent = false;
   device: string;
   send: (record: Buffer) => void;
@@ -67,7 +69,7 @@ class FakeHelper {
     }
     const body = this.channel!.open(record, this.now());
     if (body[0] !== 2) return void this.got.push(body);
-    this.lease = body[1]!;
+    this.pings.push(this.lease = body[1]!);
     const time = Buffer.alloc(8);
     time.writeBigUInt64BE(this.now());
     if (!this.silent) this.say(Buffer.concat([Buffer.of(3), time]));
@@ -79,6 +81,9 @@ class FakeHelper {
     head.writeUInt32BE(left, 1);
     this.say(Buffer.concat([Buffer.of(6), Buffer.from(id, "hex"), head, Buffer.from(picture)]));
   }
+  /** An administrator allows the lock screen on this computer, or no longer does. */
+  allowLock(on: boolean) { this.result(8, DESKTOP, on ? 0x81 : 0x80); }
+  lock(id: string, picture: string) { this.say(Buffer.concat([Buffer.of(9), Buffer.from(id, "hex"), Buffer.from(picture)])); }
   result(op: 7 | 8, id: string, value: number) { this.say(Buffer.concat([Buffer.of(op), Buffer.from(id, "hex"), Buffer.of(value)])); }
   /** What was asked of it since the last look: [op, prompt, rest]. */
   taken() { return this.got.splice(0).map(b => [b[0], b.toString("hex", 1, 17), b.subarray(b[0] === 5 ? 18 : 17).toString(b[0] === 5 ? "utf8" : "hex")]); }
@@ -346,7 +351,7 @@ test("a link that goes quiet starts over, and old records change nothing", async
   helper.server = keys.publicKey;
   helper.now = () => BigInt(Math.floor(now)) + 7_000n;
   const link = new UacLink(device, { secret: keys.secret, helper: helper.keys.publicKey }, record => helper.receive(record),
-    { lease: () => true, ready: r => events.push(r), prompt: p => events.push(p.id), closed: (_, why) => events.push(why) }, () => now);
+    { lease: () => "session", ready: r => events.push(r), prompt: p => events.push(p.id), closed: (_, why) => events.push(why), lock: () => {} }, () => now);
   link.start();
   assert.ok(link.ready);
   helper.prompt(ID, 1);
@@ -370,4 +375,235 @@ test("a link that goes quiet starts over, and old records change nothing", async
   const before = events.length;
   link.receive(late);
   assert.equal(events[before], false);
+});
+
+test("the lock screen is for the Administrative session in control, and nothing typed on it is kept", async () => {
+  const device = await enrolled("Locked");
+  const { helper } = device;
+  member("lock-admin", device.id, "user");
+  await makeAdmin("lock-admin");
+  const admin = member("lock-admin", device.id, "full");
+  const locked = () => device.health({ secureDesktop: "locked", lockScreen: true });
+  helper.allowLock(true);
+  locked();
+  await wait(30);
+  assert.equal(helper.lease, 0, "nobody is connected, so nothing is asked for");
+  helper.lock(ID, "early picture");
+  await wait(30);
+  assert.deepEqual(helper.taken(), [], "and nothing is taken");
+
+  const session = await view(device.id, admin, "full");
+  assert.equal((await device.take(m => m.op === "start")).waitLocked, true);
+  assert.equal((await session.take(m => "lockNeeds" in m)).lockNeeds, null);
+  await until(() => helper.lease === 3);
+  const picture = (as: string, id = ID) => api(`/api/devices/${device.id}/lock-screen/${id}`, "GET", undefined, as);
+  assert.equal((await picture(admin)).status, 404);
+  helper.lock(ID, "first picture");
+  assert.deepEqual((await session.take(m => m.lockScreen)).lockScreen, { id: ID, version: 1 });
+  await until(() => helper.got.length);
+  assert.deepEqual(helper.taken(), [[10, ID, ""]], "each picture is confirmed");
+  helper.lock(ID, "second picture");
+  assert.deepEqual((await session.take(m => m.lockScreen)).lockScreen, { id: ID, version: 2 });
+  const shown = await picture(admin);
+  assert.deepEqual([shown.status, shown.headers.get("content-type"), shown.headers.get("cache-control"), await shown.text()], [200, "image/jpeg", "no-store", "second picture"]);
+  assert.equal((await picture(admin, SECOND)).status, 404);
+  for (const as of [owner, "none=1"]) assert.ok([401, 403].includes((await picture(as)).status), "not even the owner, outside a session");
+
+  // Someone who watches learns only that it is locked, and can't type.
+  const watcher = await view(device.id, owner, "view");
+  assert.equal((await watcher.take(m => m.lockNeeds)).lockNeeds, "control");
+  watcher.socket.send(`uac ${ID} down 49`);
+  await wait(100);
+  assert.ok(!watcher.json.some(m => m.lockScreen));
+  helper.taken();
+
+  // The PIN goes to the helper alone, bound to this lock. The desktop gets nothing.
+  for (const line of [`uac ${ID} down 49`, `uac ${ID} up 49`, "down 50"]) session.socket.send(line);
+  await until(() => helper.got.length === 2);
+  await wait(50);
+  assert.deepEqual(helper.taken(), [[5, ID, "down 49"], [5, ID, "up 49"]]);
+  assert.ok(!device.json.some(m => m.op === "input"));
+
+  helper.result(7, ID, 0);
+  assert.equal((await session.take(m => "lockScreen" in m)).lockScreen, null);
+  assert.equal((await picture(admin)).status, 404, "the picture went with it");
+  device.health({ lockScreen: true });
+  await session.take(m => m.secureDesktop === null);
+  const log = JSON.stringify(JSON.parse(await journal()).filter((a: { deviceId: string }) => a.deviceId === device.id));
+  for (const text of ["Opened the lock screen", "The computer was unlocked during a session"]) assert.ok(log.includes(text), text);
+  assert.doesNotMatch(log, /down 49|Remote input paused by the lock screen/);
+  for (const file of readdirSync(dir, { recursive: true, withFileTypes: true }).filter(f => f.isFile()))
+    assert.ok(!/(first|second|early) picture|down 49/.test(readFileSync(join(file.parentPath, file.name), "utf8")), file.name);
+
+  // Locked again, and the setting is turned off on the computer meanwhile.
+  locked();
+  helper.lock(SECOND, "third picture");
+  await session.take(m => m.lockScreen?.id === SECOND);
+  helper.allowLock(false);
+  assert.equal((await session.take(m => "lockScreen" in m)).lockScreen, null);
+  assert.equal((await session.take(m => m.lockNeeds)).lockNeeds, "setting");
+  await until(() => helper.lease === 1);
+  assert.equal((await picture(admin, SECOND)).status, 404);
+  session.socket.close();
+  await until(() => helper.lease === 0);
+  device.host.close();
+});
+
+test("a locked computer says what is missing to unlock it from here", async () => {
+  const device = await enrolled("Missing");
+  const { helper } = device;
+  const control = member("lock-control", device.id, "user");
+  const needs = async (as: string, access: string) => {
+    const session = await view(device.id, as, access);
+    const { lockNeeds } = await session.take(m => m.lockNeeds);
+    session.socket.close();
+    await wait(50);
+    return lockNeeds;
+  };
+  device.health({ secureDesktop: "locked" });
+  await wait(30);
+  assert.equal(await needs(owner, "full"), "update", "a Remote Connect from before this");
+  device.health({ secureDesktop: "locked", lockScreen: false });
+  await wait(30);
+  assert.equal(await needs(owner, "full"), "setting");
+  helper.allowLock(true);
+  device.health({ secureDesktop: "locked", lockScreen: true });
+  await wait(30);
+  assert.equal(await needs(control, "user"), "access");
+  assert.equal(await needs(owner, "view"), "access");
+  assert.equal(helper.lease, 0);
+  device.host.send('{"op":"uac-link","up":false}');
+  await wait(30);
+  assert.equal(await needs(owner, "user"), "helper");
+  device.host.close();
+});
+
+test("nobody gets a picture that was taken for whoever was in control before", () => {
+  const keys = generateUacKeyPair(), device = "0".repeat(32), locks: boolean[] = [];
+  let lease: string | undefined = "first";
+  // Records of the helper that didn't arrive yet.
+  let slow: Buffer[] | undefined;
+  const helper: FakeHelper = new FakeHelper(device, record => { if (slow) slow.push(record); else link.receive(record); });
+  helper.server = keys.publicKey;
+  const link: InstanceType<typeof UacLink> = new UacLink(device, { secret: keys.secret, helper: helper.keys.publicKey },
+    record => helper.receive(record), { lease: () => lease, ready: () => {}, prompt: () => {}, closed: () => {}, lock: isNew => locks.push(isNew) });
+  const shown = () => link.lock?.picture.toString();
+  const arrive = (count: number) => { for (const record of slow!.splice(0, count)) link.receive(record); };
+  link.start();
+  helper.allowLock(true);
+  helper.lock(ID, "first's");
+  assert.equal(shown(), "first's");
+  helper.taken();
+  helper.pings.length = 0;
+  // Two more pictures are on their way when somebody else takes control, whose session needs the same things.
+  slow = [];
+  helper.lock(ID, "first's too");
+  lease = "second";
+  link.tick();
+  assert.deepEqual(helper.pings, [0, 3], "the helper starts over");
+  assert.ok(!link.lock && locks.at(-1) === false, "and so does this server, at once");
+  helper.lock(SECOND, "second's");
+  arrive(1);
+  assert.equal(shown(), undefined, "the late one is nobody's");
+  arrive(2);
+  assert.equal(shown(), undefined);
+  assert.deepEqual(helper.taken(), [], "and isn't confirmed");
+  arrive(1);
+  assert.equal(shown(), "second's");
+  assert.deepEqual(helper.taken(), [[10, SECOND, ""]]);
+  // The change shows in a picture or an input line before any tick.
+  slow = undefined;
+  lease = "third";
+  helper.lock(SECOND, "second's too");
+  assert.equal(shown(), undefined);
+  helper.lock(ID, "third's");
+  assert.equal(shown(), "third's");
+  helper.taken();
+  helper.pings.length = 0;
+  lease = "fourth";
+  link.input("down 49", ID);
+  assert.deepEqual(helper.pings, [0, 3]);
+  assert.ok(!link.lock);
+  assert.deepEqual(helper.taken(), [[5, ID, "down 49"]], "the helper knows which lock it is for");
+});
+
+test("changing to less access takes the lock screen and the helper's input away at once", async () => {
+  const device = await enrolled("Lowered");
+  const { helper } = device;
+  device.health({ secureDesktop: "locked", lockScreen: true, liveAccess: true });
+  helper.allowLock(true);
+  await wait(30);
+  const session = await view(device.id, owner, "full");
+  await until(() => helper.lease === 3);
+  helper.lock(ID, "a picture");
+  await session.take(m => m.lockScreen);
+  helper.prompt(SECOND, 0);
+  assert.equal((await session.take(m => m.uacPrompt)).uacPrompt.id, SECOND);
+  session.json.length = 0;
+  const change = (level: string) => api(`/api/sessions/${session.first.sessionId}/access`, "POST", { level });
+  const lowered = await change("user");
+  assert.equal(lowered.status, 204, await lowered.text());
+  assert.equal(helper.lease, 0, "not a second later");
+  const sent = await until(() => session.json.some(m => m.lockNeeds) && session.json);
+  assert.equal(sent.find(m => "access" in m)!.access, "user");
+  assert.equal(sent.find(m => "lockScreen" in m)!.lockScreen, null);
+  assert.deepEqual(sent.find(m => "uacPrompt" in m)!.uacPrompt, { kind: "other" });
+  assert.equal(sent.findLast(m => "lockNeeds" in m)!.lockNeeds, "access");
+  helper.taken();
+  session.socket.send(`uac ${ID} down 49`);
+  await wait(50);
+  assert.deepEqual(helper.taken(), []);
+  // And back.
+  verified(true);
+  session.json.length = 0;
+  assert.equal((await change("full")).status, 204);
+  await until(() => helper.lease === 3);
+  assert.equal((await session.take(m => m.uacPrompt?.id)).uacPrompt.id, SECOND);
+  assert.equal((await session.take(m => m.lockNeeds === null)).lockNeeds, null);
+  session.socket.close();
+  device.host.close();
+});
+
+test("the lock screen is asked for only once the helper offers it, and an odd message ends the link", () => {
+  const keys = generateUacKeyPair(), device = "0".repeat(32), locks: boolean[] = [];
+  let lease: string | undefined = "session", readies = 0;
+  const make = () => {
+    const helper: FakeHelper = new FakeHelper(device, record => link.receive(record));
+    helper.server = keys.publicKey;
+    const link: InstanceType<typeof UacLink> = new UacLink(device, { secret: keys.secret, helper: helper.keys.publicKey }, record => helper.receive(record),
+      { lease: () => lease, ready: () => { readies++; }, prompt: () => {}, closed: () => {}, lock: isNew => locks.push(isNew) });
+    link.start();
+    return { helper, link };
+  };
+  const { helper, link } = make();
+  /** Read anew each time: the types don't see that the link changes it. */
+  const shown = () => link.lock as { id: string; version: number } | undefined;
+  assert.equal(helper.lease, 1, "as an older server says it");
+  helper.lock(ID, "unasked");
+  assert.ok(!link.lock && !locks.length);
+  helper.result(8, DESKTOP, 0);
+  helper.result(8, ID, 0x81);
+  assert.ok(!link.lockAllowed && helper.lease === 1, "a refusal of anything else is no notice");
+  helper.allowLock(true);
+  assert.equal(helper.lease, 3);
+  helper.lock(ID, "asked");
+  assert.deepEqual([shown()?.id, shown()?.version, locks.at(-1)], [ID, 1, true]);
+  lease = undefined;
+  link.tick();
+  assert.equal(helper.lease, 0);
+  assert.ok(!shown() && locks.at(-1) === false, "it ends with the lease");
+  helper.lock(ID, "late");
+  assert.equal(shown(), undefined, "nothing new without the lease");
+  lease = "session";
+  link.tick();
+  helper.lock(ID, "again");
+  assert.deepEqual([shown()?.id, shown()?.version, locks.at(-1)], [ID, 1, true]);
+  link.stop();
+  assert.ok(!link.lock && !link.lockAllowed && locks.at(-1) === false);
+
+  const odd = make();
+  odd.helper.allowLock(true);
+  const before = readies;
+  odd.helper.say(Buffer.concat([Buffer.of(11), Buffer.alloc(17)]));
+  assert.ok(readies > before && !odd.link.lockAllowed, "it starts over, and has to be told again");
 });

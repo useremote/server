@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
-import { backupDue, BackupError, createBackup, exportBackup, LIMITS, listBackups, MAGIC, MAX_ARCHIVE_BYTES, MAX_CONTENT_BYTES, pack, pruneBackups, readArchiveFile, restoreArchive, unpack } from "./backup.ts";
+import { backupDue, BackupError, createBackup, deleteBackup, exportBackup, LIMITS, listBackups, MAGIC, MAX_ARCHIVE_BYTES, MAX_CONTENT_BYTES, pack, pruneBackups, readArchiveFile, restoreArchive, unpack } from "./backup.ts";
 import { holdMaintenance, maintenanceHolder, MaintenanceError, MAINTENANCE_LOCK } from "./maintenance.ts";
 import { ensureCertificate } from "./tls.ts";
 
@@ -74,10 +74,64 @@ test("list, export, prune and the daily schedule", () => {
   assert.throws(() => exportBackup(auth, "remote-nope", join(dir, "x.rsbak")), /No backup/);
   const at = new Date(2030, 0, 2, 4, 0, 0);
   assert.equal(backupDue(auth, { daily: true, hour: 3 }, at), true);
-  assert.equal(backupDue(auth, { daily: true, hour: 5 }, at), false, "not before the hour");
+  assert.equal(backupDue(auth, { daily: true, hour: 5 }, at), true, "a missed day is due even before today's time");
   assert.equal(backupDue(auth, { daily: false, hour: 3 }, at), false);
   createBackup(auth, "automatic", "1", new Date(2030, 0, 2, 3, 0, 5));
   assert.equal(backupDue(auth, { daily: true, hour: 3 }, at), false, "one a day");
+});
+
+test("a first scheduled run survives restart and older automatic backups are kept until replaced", () => {
+  const { auth } = folder();
+  const schedule = { daily: true, hour: 5, minute: 25, every: 2, unit: "weeks" } as const;
+  assert.equal(backupDue(auth, schedule, new Date(2030, 0, 1, 5, 24)), false);
+  const restarted = new Date(2030, 1, 12, 1, 0);
+  assert.equal(backupDue(auth, schedule, restarted), true, "run once after missing the first due day");
+  const latest = createBackup(auth, "automatic", "1", restarted);
+  createBackup(auth, "manual", "1", new Date(2030, 1, 14, 5, 25));
+  assert.deepEqual(pruneBackups(auth, 1, new Date(2030, 1, 25, 3).getTime()), [], "keep the newest automatic backup");
+  assert.equal(backupDue(auth, schedule, new Date(2030, 1, 26, 5, 24)), false);
+  assert.equal(backupDue(auth, schedule, new Date(2030, 1, 26, 5, 25)), true, "manual backups don't move the next run");
+  deleteBackup(auth, latest.id);
+  assert.equal(backupDue(auth, schedule, new Date(2030, 1, 26, 5, 24)), false, "deleting a listed backup doesn't move the schedule");
+});
+
+test("calendar schedules follow DST and hourly intervals use elapsed time", () => {
+  const previous = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    const { auth } = folder();
+    const calendar = { daily: true, hour: 2, minute: 30 };
+    createBackup(auth, "automatic", "1", new Date("2026-03-07T02:30:00-05:00"));
+    assert.equal(backupDue(auth, calendar, new Date("2026-03-08T03:29:00-04:00")), false);
+    assert.equal(backupDue(auth, calendar, new Date("2026-03-08T03:30:00-04:00")), true);
+    const beforeFall = new Date("2026-11-01T01:30:00-04:00");
+    createBackup(auth, "automatic", "1", beforeFall);
+    const afterFall = new Date("2026-11-01T01:30:00-05:00");
+    assert.equal(backupDue(auth, { daily: true, hour: 1, minute: 30 }, afterFall), false, "the repeated hour doesn't trigger a second calendar backup");
+    assert.equal(backupDue(auth, { daily: true, hour: 1, unit: "hours" }, afterFall), true);
+    process.env.TZ = "America/Los_Angeles";
+    assert.equal(backupDue(auth, { daily: true, hour: 1, unit: "hours" }, afterFall), true, "elapsed time survives a time zone change");
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+});
+
+test("delete accepts only a listed regular file's id", () => {
+  const { dir, auth } = folder();
+  const backup = createBackup(auth, "manual", "1");
+  for (const bad of [backup.file, `../${backup.id}`, `${backup.id}.rsbak`, "remote-20000101-000000-manual"]) {
+    assert.throws(() => deleteBackup(auth, bad), BackupError);
+  }
+  assert.ok(existsSync(backup.file));
+  const outside = join(dir, "elsewhere");
+  mkdirSync(outside);
+  const linked = join(dir, "backups", "remote-20000101-000000-manual.rsbak");
+  symlinkSync(outside, linked, "junction");
+  assert.throws(() => deleteBackup(auth, "remote-20000101-000000-manual"), BackupError);
+  assert.ok(existsSync(outside));
+  assert.equal(deleteBackup(auth, backup.id).id, backup.id);
+  assert.deepEqual(listBackups(auth), []);
 });
 
 test("restore refuses damaged, foreign, newer or crafted archives before writing anything", () => {

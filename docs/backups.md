@@ -1,10 +1,18 @@
 # Backups
 
-What a backup holds, and how to make, restore and move one.
+What a backup holds, and how to make, restore, move and delete one.
 
 ## Make a backup
 
-While the server runs, it makes a backup every day after 3:00 and deletes automatic ones after 30 days (14 in setups made before that default). Change the days to keep in the app under **Settings > Advanced**, or the hour with `remote-server config set backups.hour 4`.
+Remote Server backs up once a day at 3:00 AM by default. In **Backups**, turn on **Automatic backups** and choose **Edit schedule**. Set an interval in hours, days or weeks. Day and week schedules follow the server's local time. Hourly schedules use elapsed time. After a missed run, Remote Server makes one backup when it next runs and counts the next interval from that backup.
+
+This command schedules a backup every two weeks at 4:30 AM.
+
+```sh
+remote-server config set backups.daily true backups.every 2 backups.unit weeks backups.hour 4 backups.minute 30
+```
+
+Remote Server removes automatic backups after 30 days in a new setup. Earlier setups may use 14 days. To change this, use **Keep automatic backups for** in the app's settings, or run `remote-server config set backups.keepDays 30` with the number of days you want. The latest automatic backup stays until a newer one exists, even when the retention period is shorter than the interval.
 
 To make one now, choose **Back up now** under **Backups** in the app, or run:
 
@@ -12,7 +20,11 @@ To make one now, choose **Back up now** under **Backups** in the app, or run:
 remote-server backup create
 ```
 
-Backups you make yourself stay until you delete them. So do the ones made before a restore. Each is one `.rsbak` file in the `backups` folder of the [data folder](configuration.md#data-folder).
+Backups you make yourself stay until you delete them, and leave the automatic schedule in place. Backups made before a restore also stay until you delete them. Each is one `.rsbak` file in the `backups` folder of the [data folder](configuration.md#data-folder).
+
+## Delete a backup
+
+In **Backups**, choose the trash button beside a backup and confirm. **Refresh backups** rereads the saved list. In a terminal, run `remote-server backup list` to find the ID, then run `remote-server backup delete <id>` and confirm.
 
 ## Restore a backup
 

@@ -1,5 +1,5 @@
 import { deviceById, getState, sessionSettingsFor, setState, toasts } from "./store";
-import type { Access, SessionSettings, SecureDesktop, StreamPermissions, StreamStats, UacPrompt } from "./types";
+import { lockNeedsValues, type Access, type LockNeeds, type LockScreen, type SessionSettings, type SecureDesktop, type StreamPermissions, type StreamStats, type UacPrompt } from "./types";
 import { accessAtMost, isAccess } from "./access";
 import { comboLines } from "./shortcuts";
 import { transferMessage } from "./transfer";
@@ -51,6 +51,9 @@ export interface ViewerStats extends StreamStats {
   /** The Windows permission prompt that is open, and whether the computer lets prompts be answered remotely at all. */
   uacPrompt?: UacPrompt | null;
   permissionPrompts?: boolean;
+  /** The computer's lock screen, while this session can use it, or what is missing for that while it is locked. */
+  lockScreen?: LockScreen | null;
+  lockNeeds?: LockNeeds | null;
   /** `videoKey` of the settings this stream started with. */
   applied?: string;
   /** The host changes bitrate, frame rate and size on this running stream, so adapting does not reconnect. */
@@ -120,7 +123,7 @@ interface Player {
   permissions: StreamPermissions;
   /** The host takes `tune` lines (the intro says so): quality changes need no reconnect. */
   liveTune: boolean;
-  /** The permission prompt that takes the keyboard and mouse now, in an Administrative session. */
+  /** The permission prompt or lock screen that takes the keyboard and mouse now, in an Administrative session. */
   prompt?: string;
   /** Set by mountStream: called when a running stream drops for a reason worth reconnecting after. */
   onDrop?: () => void;
@@ -277,12 +280,15 @@ export function sendKeys(id: string, combo: string) {
   for (const line of lines) p.send(p.prompt ? `uac ${p.prompt} ${line}` : line);
 }
 
-/** Keys and text typed somewhere other than the picture, such as a phone's keyboard. Dropped without control.
- * While an Administrative session shows a permission prompt they go to that prompt. */
-export function sendInput(id: string, lines: string[]) {
+/** Sends input made somewhere other than the picture, such as a phone's keyboard. Dropped without control.
+ * It is for what is shown now: the permission prompt or lock screen `screen`, or the desktop without one. What comes
+ * after another one took its place, or another stream did, was meant for the one before and is dropped. */
+export function screenInput(id: string, screen?: string) {
   const p = players.get(id);
-  if (!p || p.access === "view" || !p.permissions.input) return;
-  for (const line of lines) p.send(p.prompt ? `uac ${p.prompt} ${line}` : line);
+  return (lines: string[]) => {
+    if (!p || players.get(id) !== p || p.prompt !== screen || p.access === "view" || !p.permissions.input) return;
+    for (const line of lines) p.send(screen ? `uac ${screen} ${line}` : line);
+  };
 }
 
 /** A phone or tablet: no video enhancement there, which costs battery. */
@@ -408,7 +414,7 @@ function handshakePrefs(prefs: SessionSettings, overrides: AdaptOverrides) {
 }
 
 /**
- * Open a stream. Resolves once the first frame is decoded and drawn. No session credentials go in URLs.
+ * Open a stream. Resolves once the first frame is decoded and drawn, or once it waits for a locked computer. No session credentials go in URLs.
  * `requestedAccess` is the mode asked for; the server may lower it, and the intro says which it granted.
  * `onPhase` hears "approval" while the owner has to approve and "connecting" otherwise.
  */
@@ -470,6 +476,9 @@ async function openStream(id: string, requestedAccess: Access, signal?: AbortSig
     let throttled = false, reportedFront = true;
     let secureDesktop: SecureDesktop | null = device?.health?.secureDesktop ?? null;
     let uacPrompt: UacPrompt | null = null, permissionPrompts = false;
+    let lockScreen: LockScreen | null = null, lockNeeds: LockNeeds | null = null;
+    /** A frame was drawn. A session with a locked computer starts without one. */
+    let drawn = false;
     let shared = false, restricted = false, participants: Participant[] | undefined, byComputer = false;
     function syncFocus() {
       const front = tabInFront();
@@ -489,7 +498,7 @@ async function openStream(id: string, requestedAccess: Access, signal?: AbortSig
         fps: t?.shownFps, bitrate: t ? (t.receivedKbps / 1000).toFixed(2) + " Mbps" : undefined,
         droppedFrames: t ? String(t.droppedTotal) : undefined, latencyMs: t?.rttMs,
         displayId, sessionId, access: player.access, permissions: player.permissions, audioAvailable: !!audio && player.permissions.audio,
-        telemetry: t, startupMs, hardwareDecode, network: networkHint(), applied: settingsKey, liveTune: player.liveTune, throttled, shared, restricted, participants, secureDesktop, uacPrompt, permissionPrompts,
+        telemetry: t, startupMs, hardwareDecode, network: networkHint(), applied: settingsKey, liveTune: player.liveTune, throttled, shared, restricted, participants, secureDesktop, uacPrompt, permissionPrompts, lockScreen, lockNeeds,
         // A report older than a few polls is stale: the overlay closed, the host stopped answering or the display changed.
         engine: engineStats && performance.now() - engineStats.at < 5000 ? engineStats.stats : undefined,
         adapt: adapter && {
@@ -510,7 +519,8 @@ async function openStream(id: string, requestedAccess: Access, signal?: AbortSig
       video.setAlgorithm(algorithm());
       const entry = adapters.get(id);
       const current = entry?.settingsKey === settingsKey ? entry.controller : undefined;
-      if (current && current !== adapter) {
+      // Without a picture there is no size to take the limits from yet.
+      if (current && current !== adapter && decodedWidth) {
         adapter = current;
         // A new adapter takes its limits from this stream. One that adapted keeps them, so steps up
         // return to where the session began. The ceiling is the server's: the automatic estimate for the picture
@@ -529,7 +539,7 @@ async function openStream(id: string, requestedAccess: Access, signal?: AbortSig
       // Latency changes the delay budget of a running stream. The preset is part of the stream's settings (videoKey),
       // so while this adapter serves the stream it is still the preset the adapter started with.
       if (videoKey(saved) === settingsKey) adapter.policy = policyFor(saved);
-      if (document.hidden || throttled || videoKey(saved) !== settingsKey) {
+      if (document.hidden || throttled || secureDesktop === "locked" || videoKey(saved) !== settingsKey) {
         adapter.connected(now);
       } else if (adapter.next(telemetry, now)) {
         if (player.liveTune) player.send(tuneLine(adapter.tune()));
@@ -593,10 +603,17 @@ async function openStream(id: string, requestedAccess: Access, signal?: AbortSig
     function pictureDrawn(ms: number) {
       if (closed) return;
       meter.rendered(ms);
+      if (!drawn) clearTimeout(timeout);
+      drawn = true;
       if (started) return;
+      startupMs = Math.round(performance.now() - connectionStartedAt);
+      connected();
+    }
+
+    /** The session runs: with its first frame, or without one while the computer is locked. */
+    function connected() {
       started = true;
       const now = performance.now();
-      startupMs = Math.round(now - connectionStartedAt);
       meter = new StreamMeter(now, adaptation?.rttBase);
       interval = setInterval(sample, 1000);
       meter.ping(now);
@@ -605,6 +622,23 @@ async function openStream(id: string, requestedAccess: Access, signal?: AbortSig
       clearTimeout(timeout);
       signal?.removeEventListener("abort", cancel);
       resolve();
+    }
+
+    /** The computer locked or unlocked, as the server says it, with a Remote Connect that keeps the stream waiting meanwhile. */
+    function lockChanged() {
+      if (!codec || drawn || lockNeeds === "update") return;
+      if (secureDesktop === "locked") {
+        clearTimeout(timeout);
+        if (!started) connected();
+      } else if (started) {
+        // Unlocked: the first picture comes now, or something is wrong with the stream.
+        clearTimeout(timeout);
+        timeout = setTimeout(() => {
+          const drop = player.onDrop;
+          finish("No video received from the host.", true);
+          drop?.();
+        }, 20000);
+      }
     }
 
     function decoderError() {
@@ -739,6 +773,10 @@ async function openStream(id: string, requestedAccess: Access, signal?: AbortSig
         if ("secureDesktop" in intro) {
           secureDesktop = intro.secureDesktop === "uac" || intro.secureDesktop === "locked" || intro.secureDesktop === "other" ? intro.secureDesktop : null;
           permissionPrompts = intro.permissionPrompts === true;
+          if ("lockNeeds" in intro) {
+            lockNeeds = lockNeedsValues.find(n => n === intro.lockNeeds) ?? null;
+            lockChanged();
+          }
           // Said on its own once the stream runs; before that it can also travel with the first message.
           if (!("codec" in intro)) return report();
         }
@@ -746,7 +784,13 @@ async function openStream(id: string, requestedAccess: Access, signal?: AbortSig
           const p = intro.uacPrompt;
           const kind = p?.kind === "consent" ? "consent" : "other";
           uacPrompt = !p ? null : typeof p.id === "string" && Number.isInteger(p.version) ? { kind, id: p.id, version: p.version } : { kind };
-          player.prompt = uacPrompt?.id;
+          player.prompt = lockScreen?.id ?? uacPrompt?.id;
+          return report();
+        }
+        if ("lockScreen" in intro) {
+          const l = intro.lockScreen;
+          lockScreen = l && typeof l.id === "string" && Number.isInteger(l.version) ? { id: l.id, version: l.version } : null;
+          player.prompt = lockScreen?.id ?? uacPrompt?.id;
           return report();
         }
         if ("engineStats" in intro) {

@@ -108,10 +108,10 @@ const pemOf = (label: string, der: Uint8Array) => `-----BEGIN ${label}-----\n${B
 const ext = (id: string, critical: boolean, value: object) => new asn.Extension({ extnID: id, critical, extnValue: new OctetString(AsnConvert.serialize(value)) });
 
 /** A self-signed server certificate for `key`. Exported for tests. */
-export function issueCertificate(key: KeyObject, names: { dns: string[]; ips: string[] }, now = new Date()): string {
+export function issueCertificate(key: KeyObject, names: { dns: string[]; ips: string[] }, now = new Date(), subject = `Remote Server on ${hostname()}`): string {
   const spki = createPublicKey(key).export({ type: "spki", format: "der" });
   const name = new asn.Name([new asn.RelativeDistinguishedName([
-    new asn.AttributeTypeAndValue({ type: "2.5.4.3", value: new asn.AttributeValue({ utf8String: `Remote Server on ${hostname()}`.slice(0, 64) }) }),
+    new asn.AttributeTypeAndValue({ type: "2.5.4.3", value: new asn.AttributeValue({ utf8String: subject.slice(0, 64) }) }),
   ])]);
   const algorithm = new asn.AlgorithmIdentifier({ algorithm: "1.2.840.10045.4.3.2" }); // ecdsa-with-SHA256
   const serial = new Uint8Array(randomBytes(16));

@@ -22,7 +22,7 @@
 - Lets you invite people and choose which PCs they may use, and how.
 - Transfers files, opens a terminal, and restarts or wakes PCs that allow it.
 - Shows who is connected, and keeps a history.
-- Backs itself up every day.
+- Backs itself up on a schedule you can change.
 
 ## Get started
 

@@ -1,18 +1,22 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Button } from "@cloudflare/kumo/components/button";
 import { KeyboardIcon } from "@phosphor-icons/react";
-import { sendInput } from "../lib/stream";
+import { screenInput } from "../lib/stream";
 import { keyLines, tap, typeable } from "../lib/touch-keyboard";
 import { toasts } from "../lib/store";
 
 /** Never empty, so Backspace always has something to delete and the phone reports it. */
 const PAD = "  ";
 
-/** A button that brings up the phone's own keyboard and types what it produces on the computer. */
-export function TouchKeyboard({ deviceId }: { deviceId: string }) {
+/** A button that brings up the phone's own keyboard and types what it produces on the computer: into the permission
+ * prompt or lock screen `screen` while one takes the keyboard. */
+export function TouchKeyboard({ deviceId, sessionId, screen }: { deviceId: string; sessionId?: string; screen?: string }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const composing = useRef(false);
+  // Another session has another stream behind the same device.
+  const send = useMemo(() => screenInput(deviceId, screen), [deviceId, sessionId, screen]);
+  /** Where a word that is still being composed goes: to the screen it was begun for. */
+  const composing = useRef<typeof send>(undefined);
   const warned = useRef(false);
   const [open, setOpen] = useState(false);
 
@@ -30,7 +34,7 @@ export function TouchKeyboard({ deviceId }: { deviceId: string }) {
       warned.current = true;
       toasts.add({ title: "Some characters can't be typed from here", timeout: 5000 });
     }
-    sendInput(deviceId, keyLines(PAD, value));
+    send(keyLines(PAD, value));
     reset();
   };
 
@@ -52,10 +56,15 @@ export function TouchKeyboard({ deviceId }: { deviceId: string }) {
         // Off screen, not hidden: a hidden field takes no keyboard. 16px keeps iOS from zooming to it.
         className="pointer-events-none fixed top-0 left-0 size-px text-[16px] opacity-0" tabIndex={-1}
         onFocus={() => { setOpen(true); reset(); }}
-        onBlur={() => { composing.current = false; setOpen(false); }}
+        onBlur={() => { composing.current = undefined; setOpen(false); }}
         onInput={read}
-        onCompositionStart={() => { composing.current = true; }}
-        onCompositionEnd={() => { composing.current = false; read(); }}
+        onCompositionStart={() => { composing.current = send; }}
+        onCompositionEnd={() => {
+          const begun = composing.current;
+          composing.current = undefined;
+          if (begun === send) read();
+          else reset();
+        }}
         onKeyDown={e => {
           if (e.key === "Escape" && !composing.current) {
             e.preventDefault();
@@ -66,7 +75,7 @@ export function TouchKeyboard({ deviceId }: { deviceId: string }) {
           if (composing.current) return;
           // Text arrives through the input event.
           const vk = ({ ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46 } as Record<string, number>)[e.key];
-          if (vk) { e.preventDefault(); sendInput(deviceId, tap(vk)); }
+          if (vk) { e.preventDefault(); send(tap(vk)); }
         }} />
     </>
   );

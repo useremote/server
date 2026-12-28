@@ -15,13 +15,13 @@
 //
 // Sizes are capped (LIMITS, MAX_ARCHIVE_BYTES, MAX_CONTENT_BYTES) so a crafted archive can't exhaust memory: the
 // compressed file is checked before it is read and gunzip stops at the largest content a backup can have.
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AUTH_SCHEMA, activityFile } from "./data-dir.ts";
-import { SERVER_FILE } from "./server-config.ts";
+import { SERVER_FILE, type ServerSettings } from "./server-config.ts";
 import { CERT_FILE, KEY_FILE, TLS_DIR } from "./tls.ts";
 import { privateDir, refuseLink, stagePrivateFile, writePrivateFile } from "./private-files.ts";
 
@@ -66,6 +66,9 @@ export function readArchiveFile(file: string): Buffer {
 }
 
 const ID = /^remote-(\d{8})-(\d{6})(?:-(\d+))?-(manual|automatic|before-restore)$/;
+const LAST_AUTOMATIC = "last-automatic.json";
+const PENDING_AUTOMATIC = "pending-automatic.json";
+const FIRST_AUTOMATIC = "first-automatic.json";
 
 /** Where each archived name lives, for an account file. */
 function places(authFile: string): Record<string, string> {
@@ -185,23 +188,46 @@ export function createBackup(authFile: string, kind: Kind, version: string, now 
   let id = `remote-${stamp(now)}-${kind}`;
   for (let n = 2; existsSync(join(dir, `${id}.rsbak`)); n++) id = `remote-${stamp(now)}-${n}-${kind}`;
   const file = join(dir, `${id}.rsbak`);
+  const automatic = kind === "automatic" ? JSON.stringify({ id, at: now.toISOString() }) : undefined;
+  const pending = join(dir, PENDING_AUTOMATIC);
+  if (automatic) writePrivateFile(pending, automatic);
   writePrivateFile(file, body, { exclusive: true });
+  if (automatic) {
+    writePrivateFile(join(dir, LAST_AUTOMATIC), automatic);
+    rmSync(pending, { force: true });
+    rmSync(join(dir, FIRST_AUTOMATIC), { force: true });
+  }
   return { id, file, createdAt: now.toISOString(), kind, size: body.length };
 }
 
 /** The backups in <data>/backups, newest first. */
 export function listBackups(authFile: string): Backup[] {
   const dir = backupDir(authFile);
-  if (!existsSync(dir)) return [];
+  refuseLink(dir);
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw e;
+  }
   const out: Backup[] = [];
-  for (const name of readdirSync(dir)) {
+  for (const name of names) {
     if (!name.endsWith(".rsbak")) continue;
     const id = name.slice(0, -6);
     const m = ID.exec(id);
     if (!m) continue;
     const [, d, t, , kind] = m;
     const at = new Date(Number(d!.slice(0, 4)), Number(d!.slice(4, 6)) - 1, Number(d!.slice(6, 8)), Number(t!.slice(0, 2)), Number(t!.slice(2, 4)), Number(t!.slice(4, 6)));
-    out.push({ id, file: join(dir, name), createdAt: at.toISOString(), kind: kind as Kind, size: statSync(join(dir, name)).size });
+    const file = join(dir, name);
+    let stats;
+    try {
+      stats = lstatSync(file);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw e;
+    }
+    if (stats.isFile()) out.push({ id, file, createdAt: at.toISOString(), kind: kind as Kind, size: stats.size });
   }
   return out.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.id < b.id ? 1 : -1));
 }
@@ -211,6 +237,21 @@ export function findBackup(authFile: string, id: string): Backup {
   const found = listBackups(authFile).find((b) => b.id === id);
   if (!found) throw new BackupError(`No backup ${id}. Choose one from the list of backups.`);
   return found;
+}
+
+/** Deletes a regular file selected by its listed id. A path or substituted link is never followed. */
+export function deleteBackup(authFile: string, id: string): Backup {
+  if (!ID.test(id)) throw new BackupError("Choose a backup id from the list of backups.");
+  const dir = backupDir(authFile);
+  refuseLink(join(dir, ".."));
+  const backup = findBackup(authFile, id);
+  refuseLink(dir);
+  const fixedDir = realpathSync(dir);
+  const file = join(fixedDir, `${backup.id}.rsbak`);
+  refuseLink(file);
+  if (!lstatSync(file).isFile()) throw new BackupError("That backup is no longer a file.");
+  unlinkSync(file);
+  return backup;
 }
 
 /** Copies a backup to `target`, private to this account. Never replaces or follows an existing file or link. */
@@ -319,11 +360,15 @@ export function restoreArchive(authFile: string, archive: Buffer, { failAfter = 
   return header;
 }
 
-/** Deletes automatic backups older than keepDays. Manual and before-restore backups stay until deleted by hand. */
+/** Deletes expired automatic backups, keeping the newest even after a long gap between runs. */
 export function pruneBackups(authFile: string, keepDays: number, now = Date.now()): string[] {
   const removed: string[] = [];
-  for (const b of listBackups(authFile)) {
-    if (b.kind === "automatic" && now - Date.parse(b.createdAt) > keepDays * 86400_000) {
+  const automatic = listBackups(authFile).filter((b) => b.kind === "automatic");
+  if (automatic.length <= 1) return removed;
+  const latest = lastAutomatic(authFile, automatic);
+  const keep = automatic.find((b) => b.id === latest?.id) ?? automatic[0];
+  for (const b of automatic) {
+    if (b !== keep && now - Date.parse(b.createdAt) > keepDays * 86400_000) {
       try {
         unlinkSync(b.file);
         removed.push(b.id);
@@ -333,9 +378,73 @@ export function pruneBackups(authFile: string, keepDays: number, now = Date.now(
   return removed;
 }
 
-/** Whether an automatic backup is due: daily backups on, past the hour, none yet today. */
-export function backupDue(authFile: string, schedule: { daily: boolean; hour: number }, now = new Date()): boolean {
-  if (!schedule.daily || now.getHours() < schedule.hour || !existsSync(authFile)) return false;
-  const today = stamp(now).slice(0, 8);
-  return !listBackups(authFile).some((b) => b.kind === "automatic" && basename(b.file).startsWith(`remote-${today}`));
+function readBackupRecord(file: string): unknown {
+  refuseLink(file);
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    if (!(e instanceof SyntaxError) && (e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+}
+
+function automaticRecord(file: string): { id: string; at: Date } | undefined {
+  const value = readBackupRecord(file) as { id?: string; at?: string } | null | undefined;
+  if (typeof value?.id === "string" && ID.test(value.id) && value.id.endsWith("-automatic")
+    && typeof value.at === "string" && Number.isFinite(Date.parse(value.at))) {
+    return { id: value.id, at: new Date(value.at) };
+  }
+}
+
+function lastAutomatic(authFile: string, backups?: Backup[]): { id: string; at: Date } | undefined {
+  const dir = backupDir(authFile);
+  refuseLink(dir);
+  const recorded = automaticRecord(join(dir, LAST_AUTOMATIC));
+  const pending = automaticRecord(join(dir, PENDING_AUTOMATIC));
+  // If a crash left the archive in place before updating the record, it still counts as one successful run.
+  if (pending && lstatSync(join(dir, `${pending.id}.rsbak`), { throwIfNoEntry: false })?.isFile()) return pending;
+  if (recorded) return recorded;
+  // Older versions recorded the date in the local filename. The file's timestamp survives a time zone change.
+  let latest: { id: string; at: Date } | undefined;
+  for (const backup of backups ?? listBackups(authFile).filter((b) => b.kind === "automatic")) {
+    try {
+      const at = lstatSync(backup.file).mtime;
+      if (!latest || at > latest.at) latest = { id: backup.id, at };
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    }
+  }
+  return latest;
+}
+
+type Schedule = Pick<ServerSettings["backups"], "daily" | "hour"> &
+  Partial<Pick<ServerSettings["backups"], "minute" | "every" | "unit">>;
+
+/** Hourly schedules use elapsed time. Day and week schedules use the server's current local calendar. */
+export function nextAutomaticBackup(schedule: Schedule, last: Date | undefined, now: Date): Date {
+  const every = schedule.every ?? 1;
+  if (schedule.unit === "hours") return last ? new Date(last.getTime() + every * 3600_000) : now;
+  const due = new Date(last ?? now);
+  if (last) due.setDate(due.getDate() + every * (schedule.unit === "weeks" ? 7 : 1));
+  due.setHours(schedule.hour, schedule.minute ?? 0, 0, 0);
+  return due;
+}
+
+/** A missed interval produces one backup. Manual backups and deleting an archive leave the schedule alone. */
+export function backupDue(authFile: string, schedule: Schedule, now = new Date()): boolean {
+  if (!schedule.daily || !existsSync(authFile)) return false;
+  const previous = lastAutomatic(authFile);
+  if (previous || schedule.unit === "hours") return nextAutomaticBackup(schedule, previous?.at, now) <= now;
+
+  const dir = backupDir(authFile);
+  const file = join(dir, FIRST_AUTOMATIC);
+  const setting = `${schedule.hour}:${schedule.minute ?? 0}`;
+  const first = readBackupRecord(file) as { setting?: string; day?: number[] } | null | undefined;
+  if (first?.setting === setting && Array.isArray(first.day) && first.day.length === 3 && first.day.every(Number.isInteger)) {
+    const [year, month, day] = first.day as [number, number, number];
+    return new Date(year, month, day, schedule.hour, schedule.minute ?? 0) <= now;
+  }
+  if (nextAutomaticBackup(schedule, undefined, now) <= now) return true;
+  privateDir(dir);
+  writePrivateFile(file, JSON.stringify({ setting, day: [now.getFullYear(), now.getMonth(), now.getDate()] }));
+  return false;
 }

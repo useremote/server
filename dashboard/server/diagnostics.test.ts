@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { allowFirewall, applyFix, firewallFixCommand, FIXES, judgeFirewall, redact, redactText, runDiagnostics, SAFE_FIXES, type Context } from "./diagnostics.ts";
-import { listBackups } from "./backup.ts";
+import { createBackup } from "./backup.ts";
 import { writeSettings, defaultSettings } from "./server-config.ts";
 
 const ctx = (dir: string, extra: Partial<Context> = {}): Context => ({ authFile: join(dir, "auth.json"), dataDir: dir, env: {}, running: null, inServer: false, version: "1", ...extra });
@@ -40,21 +40,23 @@ test("a broken server.json fails its check and the reset fix recovers it", async
   assert.equal((await runDiagnostics(ctx(dir))).find((c) => c.id === "settings")!.status, "pass");
 });
 
-test("certificate and backup fixes", async () => {
+test("the certificate can be repaired and missing or old backups aren't issues", async () => {
   const dir = mkdtempSync(join(tmpdir(), "remote-diag-"));
   writeSettings(dir, { ...defaultSettings("lan"), lanAddress: "10.255.255.10", port: 5399 });
   writeFileSync(join(dir, "auth.json"), JSON.stringify({ schema: 4 }));
   let checks = await runDiagnostics(ctx(dir));
   assert.equal(checks.find((c) => c.id === "certificate")!.fix!.id, "reissue-certificate");
-  assert.equal(checks.find((c) => c.id === "backups")!.fix!.id, "create-backup");
+  assert.equal(checks.find((c) => c.id === "backups")!.status, "skip");
+  assert.equal(checks.find((c) => c.id === "backups")!.fix, undefined);
   let served = "";
   await applyFix(ctx(dir), "reissue-certificate", (c) => (served = c.cert));
   assert.match(served, /BEGIN CERTIFICATE/);
-  await applyFix(ctx(dir), "create-backup");
-  assert.equal(listBackups(join(dir, "auth.json")).length, 1);
+  createBackup(join(dir, "auth.json"), "manual", "1", new Date(2020, 0, 1));
   checks = await runDiagnostics(ctx(dir));
   assert.equal(checks.find((c) => c.id === "certificate")!.status, "pass");
   assert.equal(checks.find((c) => c.id === "backups")!.status, "pass");
+  assert.equal(checks.find((c) => c.id === "backups")!.fix, undefined);
+  await assert.rejects(applyFix(ctx(dir), "create-backup"), /No fix called/);
   // The address isn't this computer's: the origin check says so and offers the new one.
   assert.equal(checks.find((c) => c.id === "origin")!.status, "warn");
   await assert.rejects(applyFix(ctx(dir), "no-such-fix"), /No fix called/);

@@ -2,7 +2,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { config } from "./config.ts";
 import { FORWARDING } from "./setup-secret.ts";
-import { isLoopbackHost } from "./server-config.ts";
+import { isLoopbackHost, localhostOrigin } from "./server-config.ts";
 
 export class HttpError extends Error {
   status: number;
@@ -66,26 +66,42 @@ export async function jsonBody<T>(req: IncomingMessage): Promise<Partial<T>> {
   }
 }
 
-/** Whether a request came straight from this computer to the local address, past the proxy that serves the domain. */
-export function direct(req: IncomingMessage): boolean {
-  return !!config.localOrigin && "http://" + req.headers.host === config.localOrigin && !FORWARDING.some(h => req.headers[h] !== undefined) &&
-    isLoopbackHost(req.socket.remoteAddress ?? "");
-}
+/** The port a request came in on. */
+const portOf = (req: IncomingMessage) => req.socket.localPort ?? config.port;
 
 /**
- * The address a page was opened at, and the name its passkeys belong to: the dashboard's own, or the local one beside a
- * domain. A passkey made at one doesn't work at the other, because browsers tie it to the name.
+ * The localhost address a request came to, when it came straight from this computer. http and https are the same server
+ * (one-port.ts), and each is its own origin to a browser.
+ */
+export function localSite(req: IncomingMessage): string | null {
+  const own = localhostOrigin((req.socket as { encrypted?: boolean }).encrypted ? "https" : "http", portOf(req));
+  return req.headers.host === new URL(own).host && !FORWARDING.some(h => req.headers[h] !== undefined) && isLoopbackHost(req.socket.remoteAddress ?? "") ? own : null;
+}
+
+/** Whether a request came straight from this computer to the local address, past the proxy that serves the domain. */
+export const direct = (req: IncomingMessage) => !!config.localOrigin && !!localSite(req);
+
+/**
+ * The address a page was opened at, and the name its passkeys belong to: the dashboard's own, or the local one beside
+ * it. A passkey made at one doesn't work at the other, because browsers tie it to the name.
+ *
+ * The local address counts only for a request that came to it, over the scheme it names. So where it is the dashboard's
+ * own, a request that came another way, such as through a proxy, belongs to no page.
  */
 export function site(req: IncomingMessage): { origin: string; rpID: string } {
-  return config.localOrigin && req.headers.origin === config.localOrigin && direct(req)
-    ? { origin: config.localOrigin, rpID: "localhost" } : { origin: config.origin, rpID: config.rpID };
+  const local = localSite(req);
+  if (local && req.headers.origin === local) return { origin: local, rpID: "localhost" };
+  if (config.origin === localhostOrigin("https", portOf(req)) || config.origin === localhostOrigin("http", portOf(req))) throw notOurs();
+  return { origin: config.origin, rpID: config.rpID };
 }
+
+const notOurs = () => new HttpError(403, "This request didn't come from Remote.");
 
 /** State-changing requests must come from Remote's own pages. SameSite=Strict cookies back this up. */
 export function checkSameOrigin(req: IncomingMessage) {
   const from = req.headers["sec-fetch-site"];
   if (req.headers.origin !== site(req).origin || (from && from !== "same-origin")) {
-    throw new HttpError(403, "This request didn't come from Remote.");
+    throw notOurs();
   }
 }
 

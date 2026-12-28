@@ -3,6 +3,10 @@
 // The helper and this server talk through Remote Connect, which can only pass sealed records on or lose them. The server
 // checks who may do what. The helper checks the prompt on screen, and nothing older than a few seconds counts there.
 // Prompts and their pictures are kept in memory only.
+//
+// The same helper shows the lock screen, but only while an administrator of the computer allows it there. It says so in
+// a message older servers skip, and sends the lock screen only to a server that then asks for it. What someone types on
+// it passes through here to the helper and is never stored, logged or put into an error.
 import { createHash } from "node:crypto";
 import { WebSocket } from "ws";
 import { createUacPeer, generateUacKeyPair, newUacContextId, type UacChannel } from "./uac-channel.ts";
@@ -11,7 +15,11 @@ import { hosts } from "./host-state.ts";
 import { load, update } from "./store.ts";
 
 const CHALLENGE = Buffer.from("RUH1"), KEY = Buffer.from("RUK1");
-const OP = { hello: 1, ping: 2, pong: 3, answer: 4, input: 5, prompt: 6, closed: 7, refused: 8 } as const;
+const OP = { hello: 1, ping: 2, pong: 3, answer: 4, input: 5, prompt: 6, closed: 7, refused: 8, lock: 9, seen: 10 } as const;
+/** In a refusal of no prompt at all: whether the lock screen may be used, in the lowest bit. */
+const LOCK_NOTICE = 0x80;
+/** A ping with a lease that also asks for the lock screen. */
+const LOCK_PING = 3;
 /** How long a record of ours counts, measured from a time the helper's clock has already passed. */
 const OURS_MS = 3_000n;
 const PING_MS = 2_000, SILENCE_MS = 6_000, ANSWER_MS = 5_000, ENROLL_MS = 30 * 60_000;
@@ -24,14 +32,18 @@ export type Prompt = { id: string; /** `other` asks for a password or has a layo
 export type Outcome = "gone" | "yes" | "no" | "expired" | "lost";
 /** What became of an answer. `refused`: the helper pressed nothing. */
 export type Answer = Outcome | "refused";
+/** The lock screen while the computer is locked. Each time it locks is another one. */
+export type LockScreen = { id: string; version: number; picture: Buffer };
 export type UacHooks = {
-  /** Whether an Administrative session runs now, whose input the helper may take. */
-  lease(): boolean;
+  /** The Administrative session that runs now, whose input the helper may take. */
+  lease(): string | undefined;
   /** The helper can be reached, or no longer. */
   ready(ready: boolean): void;
   /** A prompt opened (`isNew`), or its picture or kind changed. */
   prompt(prompt: Prompt, isNew: boolean): void;
   closed(prompt: Prompt, outcome: Outcome): void;
+  /** The lock screen appeared (`isNew`), changed or is gone, or whether it may be used here did. */
+  lock(isNew: boolean): void;
 };
 
 /** The code that proves the key relayed by Remote Connect is the installed helper's (enrollment.rs code). */
@@ -49,6 +61,9 @@ export const readCode = (raw: unknown) => typeof raw !== "string" || raw.length 
 export class UacLink {
   ready = false;
   prompt?: Prompt;
+  lock?: LockScreen;
+  /** An administrator of the computer allows its lock screen to be used in Administrative sessions. */
+  lockAllowed = false;
   #peer; #send; #hooks; #now;
   #challenge?: UacChannel;
   #channel?: UacChannel;
@@ -57,7 +72,12 @@ export class UacLink {
   #pings: number[] = [];
   /** The helper's clock: at `at` of ours it had passed `low`, and at `from` it had not passed it yet. */
   #clock = { low: 0n, at: 0, from: 0 };
-  #lease = false;
+  /** What the last ping said: no lease, a lease, or one that asks for the lock screen. */
+  #said = 0;
+  /** Whose lease that was. */
+  #holder?: string;
+  /** Pongs to come before what the helper sends belongs to this lease. */
+  #stale = 0;
   #last?: string;
   #answer?: { id: string; done(answer: Answer): void };
 
@@ -77,12 +97,15 @@ export class UacLink {
   }
 
   stop() {
-    const was = this.ready, prompt = this.prompt;
-    this.ready = false;
-    this.prompt = this.#challenge = this.#channel = undefined;
+    const was = this.ready, prompt = this.prompt, lock = this.lock ?? this.lockAllowed;
+    this.ready = this.lockAllowed = false;
+    this.prompt = this.lock = this.#challenge = this.#channel = undefined;
     this.#pings = [];
+    this.#holder = undefined;
+    this.#said = this.#stale = 0;
     this.#settle("lost");
     if (prompt) this.#hooks.closed(prompt, "lost");
+    if (lock) this.#hooks.lock(false);
     if (was) this.#hooks.ready(false);
   }
 
@@ -94,7 +117,29 @@ export class UacLink {
       return;
     }
     if (now - this.#heard >= SILENCE_MS) return this.start();
-    if (now - this.#pinged >= PING_MS || this.#hooks.lease() !== this.#lease) this.#ping();
+    if (!this.#follow() && now - this.#pinged >= PING_MS) this.#ping();
+  }
+
+  /** Tells the helper when the lease is somebody else's, or asks for something else. Whether it did. */
+  #follow() {
+    const holder = this.#hooks.lease(), changed = holder !== this.#holder;
+    if (!changed && this.#wants() === this.#said) return false;
+    this.#holder = holder;
+    // The helper forgets the lock screen and lets go of everything between two leases.
+    if (changed && holder !== undefined && this.#said) this.#ping(0);
+    this.#ping();
+    if (!changed) return true;
+    // A picture that was on its way arrives before the answer to this ping.
+    this.#stale = this.#pings.length;
+    if (this.lock) {
+      this.lock = undefined;
+      this.#hooks.lock(false);
+    }
+    return true;
+  }
+
+  #wants() {
+    return this.#holder === undefined ? 0 : this.lockAllowed ? LOCK_PING : 1;
   }
 
   receive(record: Buffer) {
@@ -113,19 +158,20 @@ export class UacLink {
     });
   }
 
-  /** One input line, for this prompt or for the desktop. `display` counts as the engine does; none is the primary one. */
+  /** One input line, for this prompt or lock screen, or for the desktop. The helper drops one for a screen that is gone. `display` counts as the engine does; none is the primary one. */
   input(line: string, prompt?: string, display?: number) {
-    if (!this.ready || !this.#hooks.lease()) return this.tick();
-    if (!this.#lease) this.#ping();
+    if (!this.ready) return this.tick();
+    this.#follow();
+    if (this.#holder === undefined) return;
     this.#seal(OP.input, prompt ? Buffer.from(prompt, "hex") : DESKTOP, Buffer.of(display !== undefined && display >= 0 && display < 255 ? display : 255), Buffer.from(line));
   }
 
-  #ping() {
+  #ping(said = this.#wants()) {
     const now = this.#now();
-    this.#lease = this.#hooks.lease();
+    this.#said = said;
     this.#pinged = now;
     this.#pings.push(now);
-    this.#seal(OP.ping, Buffer.of(this.#lease ? 1 : 0));
+    this.#seal(OP.ping, Buffer.of(this.#said));
   }
 
   #seal(op: number, ...body: Buffer[]) {
@@ -145,7 +191,7 @@ export class UacLink {
     this.#channel = this.#peer.context(body.subarray(1, 17), never);
     this.#challenge = undefined;
     this.#heard = now;
-    this.#ping();
+    if (!this.#follow()) this.#ping();
   }
 
   #message(body: Buffer) {
@@ -153,6 +199,7 @@ export class UacLink {
     if (op === OP.pong && body.length === 9) {
       const from = this.#pings.shift();
       if (from === undefined) throw new Error("Unexpected pong");
+      if (this.#stale) this.#stale--;
       this.#heard = this.#now();
       this.#clock = { low: body.readBigUInt64BE(1), at: this.#heard, from };
       if (!this.ready) { this.ready = true; this.#hooks.ready(true); }
@@ -168,8 +215,27 @@ export class UacLink {
       const isNew = this.#last !== id;
       this.#last = id;
       this.#hooks.prompt(this.prompt, isNew);
+    } else if (op === OP.lock) {
+      // One that was on its way when the lease ended shows nothing to anybody, and nothing to whoever has the next one.
+      if (this.#hooks.lease() !== this.#holder) return this.tick();
+      if (this.#said !== LOCK_PING || this.#stale) return;
+      const isNew = this.lock?.id !== id;
+      this.lock = { id, version: isNew ? 1 : this.lock!.version + 1, picture: Buffer.from(body.subarray(17)) };
+      this.#seal(OP.seen, Buffer.from(id, "hex"));
+      this.#hooks.lock(isNew);
     } else if (op === OP.closed) {
+      if (this.lock?.id === id) {
+        this.lock = undefined;
+        this.#hooks.lock(false);
+      }
       if (this.prompt?.id === id) this.#close((["gone", "yes", "no", "expired"] as const)[value] ?? "gone");
+    } else if (op === OP.refused && id === DESKTOP.toString("hex") && (value & 0xfe) === LOCK_NOTICE) {
+      const allowed = value === LOCK_NOTICE + 1;
+      if (allowed === this.lockAllowed) return;
+      this.lockAllowed = allowed;
+      if (!allowed) this.lock = undefined;
+      this.#hooks.lock(false);
+      this.tick();
     } else if (op === OP.refused) {
       if (this.prompt?.id === id && value === 1) {
         this.prompt.kind = "other";

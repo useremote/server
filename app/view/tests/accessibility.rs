@@ -44,16 +44,21 @@ fn controls(tree: &TreeUpdate) -> impl Iterator<Item = &(NodeId, Node)> {
 
 #[test]
 fn every_control_on_every_screen_has_a_name() {
-    let screens: [(&str, &str, Vec<Msg>); 11] = [
+    let screens: [(&str, &str, Vec<Msg>); 16] = [
         ("overview", "", vec![]),
         ("overview", "stopped+crash+gaveup", vec![]),
         ("overview", "settingserror+crash", vec![]),
         ("overview", "setup", vec![]),
+        ("overview", "local+found+untrusted", vec![]),
+        ("overview", "proxy+broken", vec![]),
+        ("overview", "local+untrusted", vec![Msg::OpenDashboard("https://localhost:5173".into())]),
         ("help", "", vec![]),
         ("backups", "", vec![]),
         ("settings", "", vec![]),
         ("settings", "custom", vec![]),
         ("settings", "proxy", vec![]),
+        ("settings", "custom+two", vec![Msg::Advanced]),
+        ("settings", "update", vec![Msg::Info(Some("startup"))]),
         ("overview", "", vec![Msg::StopAsk]),
         ("help", "", vec![Msg::CopyReport]),
     ];

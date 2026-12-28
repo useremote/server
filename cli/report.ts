@@ -83,7 +83,7 @@ export function markdown(f: ReportFacts): string {
     `- Version: ${f.version} (${f.channel}), Node ${process.version}, ${process.platform} ${release()}`,
     `- Server: ${f.state}`,
     `- Reached by: ${MODE[f.mode] ?? f.mode}, port ${f.port}, ${f.origin || "no address"}`,
-    `- Starts with Windows: ${f.atSignIn ? "yes" : "no"}. Daily backups: ${f.daily ? "on" : "off"}`,
+    `- Starts with Windows: ${f.atSignIn ? "yes" : "no"}. Automatic backups: ${f.daily ? "on" : "off"}`,
     ...(f.problems.length ? ["", "## Problem", "", ...f.problems] : []),
     "",
     "## Tests that didn't pass",

@@ -9,6 +9,11 @@ export type DeviceStatus = "online" | "connected" | "offline";
 export type SecureDesktop = "uac" | "locked" | "other";
 /** An open Windows permission prompt. `consent` is a plain Yes or No; `other` needs an Administrative session. Only those sessions get the rest. */
 export type UacPrompt = { kind: "consent" | "other"; id?: string; version?: number };
+/** What is missing before this session can use the lock screen of a locked computer. */
+export type LockNeeds = "helper" | "update" | "setting" | "access" | "control";
+export const lockNeedsValues: readonly LockNeeds[] = ["helper", "update", "setting", "access", "control"];
+/** The lock screen this session can use. Each time the computer locks it is another one, and each picture another version. */
+export type LockScreen = { id: string; version: number };
 
 export interface Health {
   enabled: boolean;

@@ -12,6 +12,9 @@ pub use kumo_native::kumo::Appearance;
 use kumo_native::ui::{keyed, Cx, Key};
 use std::time::Instant;
 
+mod settings;
+pub use settings::*;
+
 /// Key Kumo's radio labels and give each group one Tab stop. The selection message
 /// moves focus to the picked label (`<key>-<value>`) for the next arrow press.
 pub fn radio<M: Clone + 'static>(cx: &mut Cx<M>, key: &str, radio: Radio, pick: impl Fn(usize) -> M) -> Node {
@@ -315,12 +318,6 @@ pub fn dot(fine: bool) -> El {
     span().class(if fine { "size-1.5 shrink-0 rounded-full bg-kumo-success" } else { "size-1.5 shrink-0 rounded-full bg-kumo-warning" })
 }
 
-/// A percentage as Kumo's Meter, or `missing` in words without one.
-pub fn meter(label: &str, value: Option<f64>, missing: &str) -> Node {
-    let m = kumo_native::kumo::components::Meter::new(label, value.unwrap_or(0.0) as f32);
-    m.custom_value(value.map_or_else(|| missing.to_string(), |v| format!("{}%", v.round()))).render()
-}
-
 /// Kumo's LayerCard with no padding, holding rows.
 pub fn card(rows: Vec<Node>) -> Node {
     div().class("overflow-hidden rounded-lg bg-kumo-base shadow-xs ring ring-kumo-line p-0").children(rows).into()
@@ -432,25 +429,12 @@ pub fn required(label: &str) -> El {
     span().text(label).child(span().class("ml-0.5 text-kumo-danger").text("*"))
 }
 
-/// A figure under its name, for a row of them.
-pub fn detail(label: &str, value: impl Into<String>) -> Node {
-    div()
-        .class("grid min-w-0 content-start gap-0.5 text-sm")
-        .child(span().class("text-kumo-subtle").text(label))
-        .child(span().class("tabular-nums").text(value.into()))
-        .into()
-}
-
-/// A row of three meters or details, in equal columns.
-pub fn thirds(children: Vec<Node>) -> Node {
-    row(vec![div().class("grid flex-1 grid-cols-3 gap-6 py-1").children(children).into()])
-}
-
-/// "3 days 4 hours", in the two largest units.
+/// "3 days 4 hours", in the two largest units. Never "0 minutes", which reads as if nothing runs.
 pub fn format_uptime(seconds: u64) -> String {
     let unit = |n: u64, name: &str| format!("{n} {name}{}", if n == 1 { "" } else { "s" });
     let (d, h, m) = (seconds / 86400, seconds / 3600 % 24, seconds / 60 % 60);
     match (d, h) {
+        (0, 0) if m == 0 => "Less than a minute".into(),
         (0, 0) => unit(m, "minute"),
         (0, _) => format!("{} {}", unit(h, "hour"), unit(m, "minute")),
         _ => format!("{} {}", unit(d, "day"), unit(h, "hour")),

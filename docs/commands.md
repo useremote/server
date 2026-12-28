@@ -46,7 +46,7 @@ A command prints a short answer and exits with code `0`, or prints the problem a
 remote-server status
 ```
 
-Shows the name, state, uptime, dashboard address, mode, connected computers, CPU, memory and disk use, certificate pin, version and data folder. While there is no owner account, it also shows the setup code and the address to open.
+Shows the name, state, uptime, dashboard address, mode, connected computers, CPU, memory and disk use, certificate pin, version and data folder. Use `--no-resources` to skip collecting CPU, memory and disk use. While there is no owner account, it also shows the setup code and the address to open.
 
 ## start, stop and restart
 
@@ -103,13 +103,16 @@ It doesn't save a new domain without checking it: use `domain connect`, or add `
 remote-server domain find
 remote-server domain connect remote.example.com
 remote-server domain disconnect
+remote-server domain forget remote.example.com
 ```
 
 | Command | What it does |
 | --- | --- |
-| `domain find` | Lists the web addresses that already lead to this server |
+| `domain find` | Lists the web addresses that lead to this server, or did before |
+| `domain find --refresh` | The same, and brings back deleted addresses that still lead here |
 | `domain connect <domain>` | Checks that the domain reaches this server, then saves it and restarts the server |
 | `domain disconnect` | Goes back to this computer only |
+| `domain forget <address>` | Deletes an address from the list. One that is in use is disconnected first, which it asks about unless you add `--yes` |
 | `domain cancel` | Stops a `domain connect --wait` that is still waiting |
 
 | Option for `connect` | What it does |
@@ -118,6 +121,15 @@ remote-server domain disconnect
 | `--skip-check` | Saves the domain unchecked, for a proxy that answers only from outside your network |
 
 See [your own domain](configuration.md#your-own-domain) for the tunnel or proxy itself.
+
+## certificate
+
+```sh
+remote-server certificate trust
+remote-server certificate untrust
+```
+
+`certificate trust` asks Windows to trust the certificate for `https://localhost`, so browsers on this computer open it without a warning. `certificate untrust` takes that back and deletes the certificate's key. Windows asks you to confirm each one. With `--quiet`, `untrust` only deletes the key, which leaves a certificate nobody can use. See [HTTPS on this computer](configuration.md#https-on-this-computer).
 
 ## address seen
 
@@ -148,7 +160,7 @@ The checks are listed in [troubleshooting](troubleshooting.md#checks-and-fixes).
 ## fix
 
 ```sh
-remote-server fix create-backup
+remote-server fix reissue-certificate
 ```
 
 Runs one fix that `diagnose` named. It asks first when the fix needs confirmation.
@@ -169,6 +181,7 @@ remote-server backup create
 remote-server backup list
 remote-server backup restore <id>
 remote-server backup export <id> D:\remote.rsbak
+remote-server backup delete <id>
 ```
 
 | Command | What it does |
@@ -177,6 +190,7 @@ remote-server backup export <id> D:\remote.rsbak
 | `backup list` | Lists backups, newest first. The first column is the id |
 | `backup restore <id\|file>` | Restores a backup, after backing up the current data |
 | `backup export <id> <file>` | Copies a backup to a file |
+| `backup delete <id>` | Permanently deletes a listed backup after confirmation. Use `--yes` to confirm in a script |
 
 See [backups](backups.md).
 

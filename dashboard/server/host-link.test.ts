@@ -62,7 +62,7 @@ class Socket extends EventEmitter {
 function connect(id: string) {
   const socket = new Socket(), events: string[] = [];
   const host = connectHost(id, socket as unknown as WebSocket, "credential", {
-    uac: { lease: () => false, prompt() {}, closed() {}, ready() {} },
+    uac: { lease: () => undefined, prompt() {}, closed() {}, lock() {}, ready() {} },
     requestKeyframe() {}, recheck: () => false, stop() {}, unpair: () => events.push("unpair"),
     presence: online => events.push(online ? "online" : "offline"),
     health: report => { events.push("health"); host.health = report; },

@@ -42,4 +42,4 @@ changeCredentials(load().revision, (d) => {
   d.members = [];
   d.server = {};
 });
-console.log(`Done. Open ${config.origin} to create the new account.`);
+console.log(`Done. Open ${config.wantedOrigin} to create the new account.`);

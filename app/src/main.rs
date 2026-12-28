@@ -34,7 +34,7 @@ pub const APP_ID: &str = env!("REMOTE_APP_ID");
 pub const NAME: &str = env!("REMOTE_PRODUCT_NAME");
 
 /// The CLI commands the window may run. `open` is left out: the app shows files itself.
-const ALLOWED: &[&str] = &["start", "stop", "restart", "status", "setup", "diagnose", "fix", "backup", "db", "config", "version", "address", "domain"];
+const ALLOWED: &[&str] = &["start", "stop", "restart", "status", "setup", "diagnose", "fix", "backup", "db", "config", "version", "address", "domain", "certificate"];
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -112,6 +112,13 @@ fn run_cli(args: Vec<String>) -> Result<Value, String> {
     // A stop asked for here isn't something to recover from.
     if args.first().is_some_and(|a| a == "stop") {
         monitor::with_keeper(|k| k.stopped_on_request());
+    }
+    // Windows' question about the certificate comes from a program without a window, and would open behind this one.
+    #[cfg(windows)]
+    if args.first().is_some_and(|a| a == "certificate") {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
+        // SAFETY: no pointers. It only works while this app is in front, and Windows ends it at the next input.
+        unsafe { AllowSetForegroundWindow(ASFW_ANY) };
     }
     run_cli_unchecked(cli_args(&args)?)
 }
@@ -374,6 +381,10 @@ pub fn dispatch(cmd: &str, args: Value) -> Result<Value, String> {
             let path = look::file().ok_or("Windows didn't say where app settings go.")?;
             look::save(&path, remote_ui::Appearance::parse(&text("appearance")?)).map(|_| Value::Null)
         }
+        "set_auto_update" => {
+            let path = look::file().ok_or("Windows didn't say where app settings go.")?;
+            look::save_auto_update(&path, args.get("on").and_then(Value::as_bool).ok_or("Missing on")?).map(|_| Value::Null)
+        }
         "status" => monitor::status(),
         "recovery_status" => Ok(json!(monitor::with_keeper(|k| k.recovery()))),
         "retry" => {
@@ -613,6 +624,7 @@ mod tests {
         assert!(!url_allowed("http://localhost.evil.example:5173/"));
         assert!(url_allowed("http://localhost:5173/#setup=ABCD-EFGH"));
         assert!(url_allowed("https://192.168.1.20:5173/#setup=ABCD"));
+        assert!(url_allowed("https://localhost:5173/#setup=ABCD"));
         assert!(!url_allowed("https://user:pw@192.168.1.20/"));
     }
 }

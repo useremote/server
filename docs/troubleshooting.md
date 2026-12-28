@@ -44,17 +44,18 @@ Only one copy of the app runs for each Windows user, and opening it again shows 
 
 ## Other devices at home can't connect
 
-1. Turn on **Let devices on my home network connect directly** under **Settings > Address**, choose **Save changes**, and restart the server if the app asks.
+1. Turn on **Let devices on my home network connect directly** under **Address**, and choose **Apply now** if the app asks.
 2. Run the tests. If Windows Firewall is the problem, choose **Allow**, then **Yes** when Windows asks.
 3. If Windows treats your network as public, set it to private in Windows network settings.
 4. If the server's computer got another address from the router, pair the other computers again. Reserve the address in your router so that it doesn't happen again.
+5. If the computer that stays offline is the server's own, and it was paired by version 1.0.0 while there was no network, pair it again. It was given `https://localhost`, which has a certificate of its own now.
 
 ## Your domain doesn't work
 
 - The app says whether the name doesn't exist, nothing answers, another program answers or WebSockets are blocked.
 - The tunnel or proxy has to send every path to `http://localhost:<port>` and pass WebSocket upgrades.
-- A computer stays offline behind a sign-in page such as Cloudflare Access: let `/api/enroll` and `/api/host*` through without it.
-- `http://localhost:<port>` on the server's computer works even when the tunnel is down.
+- A computer stays offline behind a sign-in page such as Cloudflare Access, because Remote Connect can't sign in there.
+- `https://localhost:<port>` on the server's computer works even when the tunnel is down.
 
 See [your own domain](configuration.md#your-own-domain).
 
@@ -90,7 +91,7 @@ These are the checks behind Diagnostics and `remote-server diagnose`. Run one fi
 | `data-folder` | The folder can be written to | |
 | `auth-file` | The account data can be read by this version | |
 | `database` | SQLite's quick check of the activity database | |
-| `backups` | There is a recent backup | `create-backup` |
+| `backups` | The last backup date, or whether the backup folder can be read | |
 | `owner` | The owner account exists | |
 
-Every fix asks first except `start-server`, `reissue-certificate` and `create-backup`. `allow-firewall` also needs an administrator. It adds the inbound rule "Remote Server" for the server's own program and port, on private networks and from the local subnet only, and removes older rules.
+Every fix asks first except `start-server` and `reissue-certificate`. `allow-firewall` also needs an administrator. It adds the inbound rule "Remote Server" for the server's own program and port, on private networks and from the local subnet only, and removes older rules.

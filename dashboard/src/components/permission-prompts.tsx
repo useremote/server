@@ -9,7 +9,7 @@ import { Text } from "@cloudflare/kumo/components/text";
 import { ShieldCheckIcon } from "@phosphor-icons/react";
 import { backend } from "../lib/backend";
 import { toasts } from "../lib/store";
-import { pointerTarget, sendInput, virtualKey } from "../lib/stream";
+import { pointerTarget, screenInput, virtualKey } from "../lib/stream";
 import { touchGestures } from "../lib/touch-gestures";
 import type { Device, UacPrompt } from "../lib/types";
 
@@ -26,11 +26,9 @@ export function PromptPicture({ deviceId, id }: { deviceId: string; id: string }
   );
 }
 
-/** The prompt over the picture of an Administrative session. It takes the mouse and keyboard until it is gone. */
-export function PermissionPrompt({ deviceId, prompt }: { deviceId: string; prompt: Required<UacPrompt> }) {
+/** Sends the mouse and keyboard on an element to the prompt or lock screen `id` that it shows. */
+export function usePromptInput(deviceId: string, id: string) {
   const screen = useRef<HTMLDivElement>(null);
-  const [missing, setMissing] = useState(false);
-  const title = useId();
   useEffect(() => {
     const el = screen.current;
     if (!el) return;
@@ -39,7 +37,7 @@ export function PermissionPrompt({ deviceId, prompt }: { deviceId: string; promp
     if (document.pointerLockElement) document.exitPointerLock?.();
     // A phone's keyboard stays up: what is typed there goes to the prompt too.
     if (!typing) el.focus({ preventScroll: true });
-    const send = (line: string) => sendInput(deviceId, [line]);
+    const input = screenInput(deviceId, id), send = (line: string) => input([line]);
     const held = new Set<number>(), buttons = new Set<number>();
     const release = () => {
       for (const key of held) send("up " + key);
@@ -56,8 +54,10 @@ export function PermissionPrompt({ deviceId, prompt }: { deviceId: string; promp
     const touch = touchGestures({ point, send, allowed: () => true, wheel });
     const key = (e: KeyboardEvent) => {
       if (e.keyCode < 8 || e.keyCode > 254 || e.isComposing) return;
+      // The page's own ways out of full screen: Ctrl+Shift+Alt+X, and holding Esc.
+      if (e.code === "KeyX" && e.ctrlKey && e.shiftKey && e.altKey && document.fullscreenElement) return;
       e.preventDefault();
-      e.stopPropagation();
+      if (e.key !== "Escape") e.stopPropagation();
       if (e.repeat) return;
       const vk = virtualKey(e);
       if (e.type === "keydown") held.add(vk);
@@ -91,7 +91,15 @@ export function PermissionPrompt({ deviceId, prompt }: { deviceId: string; promp
       // The device let go of everything with the prompt. The screen takes the keyboard again.
       if (!typing && (document.activeElement === el || document.activeElement === document.body)) (before as HTMLElement | null)?.focus?.({ preventScroll: true });
     };
-  }, [deviceId, prompt.id]);
+  }, [deviceId, id]);
+  return screen;
+}
+
+/** The prompt over the picture of an Administrative session. It takes the mouse and keyboard until it is gone. */
+export function PermissionPrompt({ deviceId, prompt }: { deviceId: string; prompt: Required<UacPrompt> }) {
+  const screen = usePromptInput(deviceId, prompt.id);
+  const [missing, setMissing] = useState(false);
+  const title = useId();
   return (
     <div className="absolute inset-0 z-10 flex overflow-auto bg-black/60 p-3" onClick={e => e.stopPropagation()}>
       <section className="m-auto grid max-w-full gap-3 rounded-xl bg-kumo-base p-4 shadow-lg ring ring-kumo-line" aria-labelledby={title}>

@@ -135,6 +135,3 @@ export const noteVerified = (dataDir: string, origin: string) => writePrivateFil
 export function verified(dataDir: string): string | null {
   try { return (JSON.parse(readFileSync(join(dataDir, VERIFIED), "utf8")) as { origin?: string }).origin ?? null; } catch { return null; }
 }
-
-/** What to let past a sign-in page in front, so Remote Connect on other computers gets through. They prove who they are there. */
-export const HOST_PATHS = "/api/enroll and /api/host*";

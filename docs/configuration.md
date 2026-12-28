@@ -8,11 +8,24 @@ Most people only need the app's **Settings** page. What you set in the dashboard
 
 | Mode | Who | Address | How to choose it |
 | --- | --- | --- | --- |
-| `local` | Only this computer | `http://localhost:<port>` | The default |
-| `lan` | Devices on your home network | `https://<this computer's address>:<port>` | **Let devices on my home network connect directly**, under **Settings > Address** |
-| `proxy` | Anyone who can open your domain | Your domain, and `http://localhost:<port>` on this computer | **Use** beside the link, under **Settings > Address** |
+| `local` | Only this computer | `https://localhost:<port>` | The default |
+| `lan` | Devices on your home network | `https://<this computer's address>:<port>` | **Let devices on my home network connect directly**, under **Address** |
+| `proxy` | Anyone who can open your domain | Your domain | **Use** beside the link, under **Address** |
 
 In a terminal, use `remote-server setup --mode local`, `remote-server setup --mode lan` or `remote-server domain connect <domain>`.
+
+`https://localhost:<port>` works on the server's computer in every mode.
+
+## HTTPS on this computer
+
+The server makes a certificate for `https://localhost`. Browsers warn about it until Windows trusts it, so the app asks before it opens the dashboard there for the first time:
+
+- **Trust and open** asks Windows to trust the certificate for your account. Windows shows its own question: choose **Yes**. You can also choose **Trust** under **Address**, or run `remote-server certificate trust`.
+- **Open without HTTPS** opens `http://localhost:<port>`, which never leaves this computer.
+
+The certificate is valid for `localhost` only and can't vouch for any other site. Its key stays on this computer and is in no backup. A certificate in that file that says anything else is replaced, not used. After about two years the server makes a new one, and the app offers to trust it again. The uninstaller removes it.
+
+The same port also takes plain http from this computer, for tunnels, proxies and Remote Connect. A page you open at `http://localhost:<port>` moves to https by itself once your browser accepts the certificate.
 
 ## Home network
 
@@ -25,22 +38,30 @@ The certificate is valid for two years and renews itself with the same key, so p
 
 ## Your own domain
 
-The server runs at `http://localhost:<port>`. A Cloudflare Tunnel, Tailscale Serve or reverse proxy on the same computer puts your domain in front of it.
+Proxies reach the server at `http://localhost:<port>`. A Cloudflare Tunnel, Tailscale Serve or reverse proxy on the same computer puts your domain in front of it.
 
-1. Point the tunnel or proxy at `http://localhost:<port>`. In a Cloudflare Tunnel that is the service of the public hostname. Send every path there and pass WebSocket upgrades.
-2. The link shows up in the app under **Settings > Address**. Choose **Use**, or run `remote-server domain connect remote.example.com`.
+1. Point the tunnel or proxy at `http://localhost:<port>`. In a Cloudflare Tunnel that is the service of the public hostname. `https://localhost:<port>` works too if the proxy doesn't check the certificate. Send every path there and pass WebSocket upgrades.
+2. The link shows up in the app under **Address**. Choose **Use**, or run `remote-server domain connect remote.example.com`.
 
 The domain is saved only after a request through it reached this server. Otherwise nothing changes and the app says why.
 
-**Before you rely on it,** add a password or a second passkey. A passkey works only at the address it was made at. `http://localhost:<port>` keeps working on this computer, so a broken tunnel locks nobody out.
+**Before you rely on it,** add a password or a second passkey. A passkey works only at the address it was made at. `https://localhost:<port>` keeps working on this computer, so a broken tunnel locks nobody out.
 
 **If the link doesn't show up,** open your domain once in a browser. The app finds Cloudflare Tunnel and Tailscale by itself, and any other proxy when a request comes through it. Anyone who can send a request through a proxy can put a name in it, so use such a link only if it's yours.
 
-**With a sign-in page in front,** such as Cloudflare Access, the app asks you to open the domain and sign in, and then finishes. Remote Connect on other computers can't sign in there, so let `/api/enroll` and `/api/host*` through without it. Both check the computer's own code or credential.
+**The list remembers.** An address that was found or connected before stays in it, marked as not detected now. The refresh button looks again at once. Deleting an address takes it off the list, and disconnects it first if it's in use. It comes back when you refresh, if a tunnel or proxy still leads here.
+
+**With a sign-in page in front,** such as Cloudflare Access, the app asks you to open the domain and sign in, and then finishes. Remote Connect can't sign in to such a page, so pair and connect computers at an address without one, such as your home network's.
 
 **If your proxy answers only from outside your network,** `remote-server domain connect <domain> --skip-check` saves the domain unchecked.
 
 If the proxy adds its own content security policy, it must still allow `script-src 'self'`, `style-src 'self'` and `connect-src 'self'`. The server trusts only the last address in `X-Forwarded-For`.
+
+### A proxy on another computer
+
+A proxy on the server's computer, as above, is simpler and needs no certificate. For one on another computer or in a container, set `REMOTE_HOST` to the address it reaches the server at, and `REMOTE_TRUST_PROXY` to `0`.
+
+The proxy has to use `https://<address>:<port>`. The server refuses plain http from anywhere but its own computer, because passwords and streams would cross the network in the open. It serves the certificate in `tls/server.crt`, which names the computer and its addresses. Copy that file to the proxy and have it check the server against it, or turn the check off for this one target.
 
 ## server.json
 
@@ -58,9 +79,14 @@ The app, `remote-server setup` and `remote-server config set` write this file in
 | `startup.atSignIn` | `false` | Starts Remote Server when you sign in. The app's first setup turns it on unless you switch it off |
 | `startup.minimized` | `true` | At sign-in, starts the app in the notification area |
 | `startup.keepRunningWhenClosed` | `true` | Closing the window keeps the app in the notification area |
-| `backups.daily` | `true` | Makes one backup a day while the server runs |
-| `backups.hour` | `3` | The hour, 0 to 23, after which the day's backup is made |
-| `backups.keepDays` | `14`, or `30` for a new setup | Deletes automatic backups older than this, 1 to 365 days |
+| `backups.daily` | `true` | Enables automatic backups for the chosen schedule |
+| `backups.every` | `1` | The interval, a whole number from 1 to 365 |
+| `backups.unit` | `days` | The interval unit, `hours`, `days` or `weeks` |
+| `backups.hour` | `3` | Local hour from 0 to 23 for day or week schedules |
+| `backups.minute` | `0` | Local minute from 0 to 59 for day or week schedules |
+| `backups.keepDays` | `14`, or `30` for a new setup | Removes older automatic backups after 1 to 365 days and keeps the latest one |
+
+Older releases accept the default daily interval with a whole-hour time. A schedule with a different interval or a custom minute uses keys older releases do not read.
 
 An unknown key or a wrong value stops the server with a message that names it. `remote-server fix reset-settings` goes back to the defaults.
 
@@ -79,6 +105,8 @@ Accounts, settings and backups are in `%LOCALAPPDATA%\Remote\dashboard`, outside
 | `server.json` | The settings above |
 | `backups/*.rsbak` | [Backups](backups.md) |
 | `tls/server.key`, `tls/server.crt` | The certificate for `lan` mode |
+| `tls/localhost.pem` | The certificate for `https://localhost`, with its key |
+| `tls/localhost-trust.json` | The certificates Windows was asked to trust, for removing them again |
 | `setup-secret` | The setup code while there is no owner |
 | `server.log`, `server.log.1` to `.3` | The log, with a new file every 5 MB |
 | `server-start.log` | Errors from the last start, before logging began |
@@ -87,7 +115,8 @@ Accounts, settings and backups are in `%LOCALAPPDATA%\Remote\dashboard`, outside
 | `dashboard.lock`, `maintenance.lock` | Held by the running server, and by a restore |
 | `maintenance.json` | When the database was last checked and compacted |
 | `address.json` | The current and previous address in `lan` mode |
-| `links-seen.json` | Up to five names that proxied requests came for in the last week |
+| `links-seen.json` | Up to five names that proxied requests came for in the last 90 days |
+| `links.json` | Up to 20 addresses that were found or connected before, and up to 50 deleted ones |
 | `resume.json` | Left by an upgrade until the server runs again |
 
 Installed copies are in `%LOCALAPPDATA%\Remote Server`. Its `bin` folder, on your PATH, holds the `remote-server` command.
@@ -102,9 +131,9 @@ An environment variable wins over its part of `server.json`. Installed copies ne
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `REMOTE_ORIGIN` | from `server.json` | Address people open. Must be https except for `localhost`. Passkeys are bound to its name, so set it before making one |
+| `REMOTE_ORIGIN` | from `server.json` | Address people open. Must be https except for `localhost`, where `http://localhost:<port>` keeps browsers on this computer on http. Passkeys are bound to its name, so set it before making one |
 | `REMOTE_PORT` | `PORT`, then `server.json`, then the port in `REMOTE_ORIGIN`, then `5173` | Port to listen on |
-| `REMOTE_HOST` | from the mode | Address to listen on. Replaces both of `lan` mode's |
+| `REMOTE_HOST` | from the mode | Address to listen on. Replaces both of `lan` mode's. Anywhere but on this computer itself the server answers https only: see [a proxy on another computer](#a-proxy-on-another-computer) |
 | `REMOTE_TRUST_PROXY` | on in `proxy` mode | `1` takes the client address from the last `X-Forwarded-For` entry, `0` doesn't. The server refuses to start with it unless it listens on this computer only |
 | `REMOTE_AUTH_FILE` | `auth.json` in the [data folder](#data-folder) | The account file. Its folder becomes the data folder |
 | `REMOTE_SESSION_HOURS` | `24` | How long a sign-in lasts |
@@ -122,5 +151,7 @@ An environment variable wins over its part of `server.json`. Installed copies ne
 The app reads the release public keys when it is built, not when it runs. Never put a private key in these. See [signing keys](releases.md#signing-keys).
 
 ## Update checks
+
+The app and the dashboard each look for updates. The app looks at start and about once a day, unless **Automatically check for updates** is off in its Settings. It keeps that choice and its appearance in `%APPDATA%\dev.remote.server\window.json`, not in `server.json`. The rest of this section is about the dashboard.
 
 The dashboard tells the owner and Admins about new versions, and the app installs them. The dashboard asks GitHub at most every 30 minutes, or 5 minutes after a failed check. Which versions it offers is in [releases](releases.md#channels).

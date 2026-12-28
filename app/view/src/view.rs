@@ -1,25 +1,25 @@
 //! What the window draws for the current state. Class strings follow what Kumo 2.20 rendered for the earlier web
 //! window, so both look the same.
 
+use crate::address::{self, anywhere, target};
+use crate::info::about;
 use crate::*;
 use remote_ui::kumo::components::{input_classes, Button, ButtonVariant, Radio, RadioAppearance, RadioItem, Size};
 use remote_ui::kumo::node::{div, el, icon, span, El, Node};
 use remote_ui::kumo_native::ui::Cx;
 use remote_ui::{
-    appearance_row, banner, banner_action, banner_btn, btn, button, card, control_row, destructive, detail, dialog, dialog_actions, dialog_heading, dot, format_uptime,
-    ghost_icon, icon_button, meter, nav_row, primary, row, section, thirds, title_bar_with, DialogSize, TitleMsgs, Tone,
+    appearance_row, banner, banner_action, banner_btn, btn, button, card, control_row, destructive, dialog, dialog_actions, dialog_heading, dot, format_uptime,
+    ghost_icon, icon_button, nav_row, primary, row, section, title_bar_with, DialogSize, TitleMsgs, Tone, UpdateState, Updates,
 };
 
-const DIALOG: &str = "max-h-[calc(100dvh-4rem)] overflow-y-auto grid gap-6 p-8";
+pub(crate) const DIALOG: &str = "max-h-[calc(100dvh-4rem)] overflow-y-auto grid gap-6 p-8";
 /// Characters of an address that fit beside its label in the smallest window.
 const ADDRESS_LINE: usize = 34;
 const MAIN: &str = "grid min-h-0 flex-1 grid-cols-1 content-start gap-6 overflow-y-auto px-8 pt-6 pb-8";
-/// How the dashboard is reached from outside the home network.
-const ANYWHERE: &str = "To open it from anywhere, point a Cloudflare Tunnel, Tailscale or your own proxy at this address.";
 /// `.settings-width`: one column of at most 800px, centered, with the scrollbar's room on both sides.
 const NARROW: &str = "grid-cols-[minmax(0,800px)] justify-center";
 
-fn text(t: impl Into<String>) -> Node {
+pub(crate) fn text(t: impl Into<String>) -> Node {
     Node::Text(t.into())
 }
 
@@ -48,7 +48,7 @@ fn fact(label: &str, value: Vec<Node>, action: Option<Node>) -> Node {
 }
 
 /// An address in full. The layout breaks lines only at spaces, so a long one is split after a dot, a dash or a slash.
-fn address_text(address: &str) -> Node {
+pub(crate) fn address_text(address: &str) -> Node {
     let mut parts: Vec<Node> = vec![];
     let mut rest = address;
     while let Some((limit, _)) = rest.char_indices().nth(ADDRESS_LINE) {
@@ -74,7 +74,7 @@ fn action_row(cx: &mut Cx<Msg>, label: &str, value: Option<String>, actions: Vec
     row(c)
 }
 
-fn setting_row(cx: &mut Cx<Msg>, key: &str, label: &str, checked: bool, toggle: Msg) -> Node {
+pub(crate) fn setting_row(cx: &mut Cx<Msg>, key: &str, label: &str, checked: bool, toggle: Msg) -> Node {
     remote_ui::setting_row(cx, key, label, None, checked, None, toggle)
 }
 
@@ -82,7 +82,12 @@ fn page_heading(cx: &mut Cx<Msg>, title: &str, meta: Option<String>, back: bool,
     remote_ui::page_heading(cx, title, meta, back.then_some(Msg::Back), actions)
 }
 
-fn copy_button(v: &ServerView, cx: &mut Cx<Msg>, key: &str, copy: &str) -> Node {
+/// A quiet square button with an icon, the same size as the copy button.
+pub(crate) fn action_button(name: &str, label: &str) -> Button {
+    ghost_icon(icon(name), label)
+}
+
+pub(crate) fn copy_button(v: &ServerView, cx: &mut Cx<Msg>, key: &str, copy: &str) -> Node {
     let k = format!("copy-{key}");
     let copied = v.copied.as_deref() == Some(key);
     cx.on_click(&k, Msg::Copy(key.into(), copy.into()));
@@ -108,7 +113,8 @@ fn field(cx: &mut Cx<Msg>, key: &str, label: Option<&str>, value: &str, placehol
     }
     let mut root = div().class("grid gap-2");
     if let Some(l) = label {
-        root = root.child(el("label").class("m-0 text-base font-medium text-kumo-default select-none").child(span().class("inline-flex items-center gap-1").text(l)));
+        input = input.attr("aria-label", l);
+        root = root.child(el("label").class("m-0 text-sm font-medium text-kumo-default select-none").child(span().class("inline-flex items-center gap-1").text(l)));
     }
     root = root.child(input);
     if !error.is_empty() {
@@ -123,7 +129,7 @@ fn segmented(cx: &mut Cx<Msg>, key: &str, legend: Option<&str>, options: &[(Stri
     remote_ui::radio(cx, key, r, |i| pick(&options[i].0))
 }
 
-fn confirm_dialog(cx: &mut Cx<Msg>, key: &str, title: &str, description: Option<String>, confirm: &str, destructive_: bool, ok: Msg, cancel: Msg, body: Option<Node>) -> Node {
+pub(crate) fn confirm_dialog(cx: &mut Cx<Msg>, key: &str, title: &str, description: Option<String>, confirm: &str, destructive_: bool, ok: Msg, cancel: Msg, body: Option<Node>) -> Node {
     let (c, o) = (format!("{key}-cancel"), format!("{key}-ok"));
     cx.on_click(&c, cancel.clone());
     cx.on_click(&o, ok);
@@ -172,7 +178,10 @@ pub fn root(v: &ServerView, cx: &mut Cx<Msg>) -> Node {
                 let key = format!("main-{:?}", v.page).to_lowercase();
                 cx.scroll(&key);
                 let items = match v.page {
-                    Page::Overview => overview(v, cx, s),
+                    Page::Overview => {
+                        let home = overview(v, cx, s);
+                        with_update(v, cx, home)
+                    }
                     Page::Help => help(v, cx),
                     Page::Backups => backups(v, cx, s),
                     Page::Settings => vec![],
@@ -201,6 +210,9 @@ pub fn root(v: &ServerView, cx: &mut Cx<Msg>) -> Node {
             }
             if let Some(list) = &v.confirm {
                 overlays.push(fix_dialog(cx, list));
+            }
+            if let Some(info) = v.info.and_then(info::find) {
+                overlays.push(remote_ui::info_dialog(cx, info, Msg::Info(None)));
             }
             if v.install_open
                 && let Update::Ready(version) = &v.update
@@ -233,12 +245,26 @@ pub fn root(v: &ServerView, cx: &mut Cx<Msg>) -> Node {
                     None,
                 ));
             }
+            if let Some((_, label)) = &v.bk.delete_ask {
+                overlays.push(confirm_dialog(
+                    cx,
+                    "delete-backup-dialog",
+                    "Delete this backup?",
+                    Some(format!("The backup from {label} will be permanently deleted.")),
+                    "Delete backup",
+                    true,
+                    Msg::BackupDeleteConfirm,
+                    Msg::BackupDeleteCancel,
+                    None,
+                ));
+            }
         }
         _ => body = body.child(div().class("flex-1")),
     }
+    overlays.extend(address::dialogs(v, cx));
     let shell = div().class("flex h-full flex-col overflow-hidden bg-kumo-canvas").child(bar).child(body);
     if v.page != Page::Overview {
-        cx.on_escape(Msg::Back);
+        cx.on_escape(if v.page == Page::Backups && v.bk.schedule_open { Msg::BackupScheduleEdit(false) } else { Msg::Back });
     }
     let mut root = div().class("relative h-full w-full bg-kumo-canvas text-kumo-default").child(shell).children(overlays);
     if let Some(t) = remote_ui::toasts(cx, &v.toasts, Msg::CloseToast) {
@@ -247,33 +273,14 @@ pub fn root(v: &ServerView, cx: &mut Cx<Msg>) -> Node {
     root.into()
 }
 
-/// The version, and checking for and installing a newer one.
-fn about(v: &ServerView, cx: &mut Cx<Msg>, version: &str) -> Vec<Node> {
-    let state = match &v.update {
-        Update::Ready(new) => Some(format!("Version {new} is ready")),
-        Update::Installing(new) => Some(format!("Installing version {new}")),
-        Update::Newest => Some("Up to date".into()),
-        _ => None,
-    };
-    let action = match &v.update {
-        Update::Ready(_) => {
-            cx.on_click("update", Msg::InstallAsk);
-            btn("update", primary("Install update"))
-        }
-        Update::Installing(_) => btn("update", primary("Install update").loading(true).disabled(true)),
-        other => {
-            let busy = *other == Update::Checking;
-            if !busy {
-                cx.on_click("update", Msg::CheckUpdate);
-            }
-            btn("update", button("Check for updates").loading(busy).disabled(busy))
-        }
-    };
-    let value = div()
-        .class("grid min-w-0 flex-1 gap-0.5 py-1")
-        .child(span().class("tabular-nums").text(version))
-        .child_opt(state.map(|s| span().attr("role", "status").class("text-kumo-subtle").text(s)));
-    vec![fact("Remote Server", vec![value.into()], Some(action))]
+/// Home with the update that was found below its heading.
+fn with_update(v: &ServerView, cx: &mut Cx<Msg>, mut home: Vec<Node>) -> Vec<Node> {
+    if let Update::Ready(version) = &v.update {
+        cx.on_click("home-update", Msg::InstallAsk);
+        let label = span().class("min-w-0 flex-1 text-sm").text(format!("Remote Server {version} is available"));
+        home.insert(1.min(home.len()), card(vec![row(vec![label.into(), btn("home-update", button("Install update"))])]));
+    }
+    home
 }
 
 // ------------------------------------------------------------------ overview
@@ -358,10 +365,10 @@ fn overview(v: &ServerView, cx: &mut Cx<Msg>, s: &Status) -> Vec<Node> {
             vec![banner_btn("crash-help", Tone::Error, banner_action(Tone::Error, false, "Diagnostics", None, false, false))],
         ));
     }
-    // A tunnel someone already set up. Links only seen in a request wait in Settings.
-    let unused = v.config.as_ref().is_some_and(|c| c.settings.mode != "proxy");
-    if let Some(l) = v.other_links().first().filter(|l| l.sure && unused && running) {
-        cx.on_click("open-links", Msg::Go(Page::Settings));
+    // A tunnel someone already set up. Links only seen in a request wait in the list below.
+    let unused = v.config.as_ref().is_some_and(|c| c.settings.mode != "proxy") && !v.domain.busy && v.domain.error.is_empty();
+    if let Some(l) = v.other_links().first().filter(|l| l.sure && l.detected && unused && running) {
+        cx.on_click("open-links", Msg::Address(address::Do::Show(l.origin.clone())));
         out.push(banner(
             Tone::Alert,
             "link",
@@ -401,21 +408,15 @@ fn overview(v: &ServerView, cx: &mut Cx<Msg>, s: &Status) -> Vec<Node> {
         status.push(dot(running && v.power.is_none()).into());
     }
     status.push(span().attr("role", "status").text(state).into());
-    let mut origin: Vec<Node> = vec![address_text(if s.origin.is_empty() { "No address" } else { &s.origin })];
-    if !s.origin.is_empty() {
-        origin.push(copy_button(v, cx, "origin", &s.origin));
-    }
     let open = btn("open-dashboard", button("Open dashboard").icon("arrow-square-out").disabled(!running));
-    // The button goes under the address where both don't fit.
-    let dashboard = div()
-        .class("flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 text-sm max-sm:py-1.5")
-        .child(div().class("flex max-w-full min-w-0 grow items-center gap-2").children(origin))
-        .child(open);
-    let mut dash = vec![fact("Status", status, None), fact("Dashboard", vec![dashboard.into()], None)];
+    let mut dash = vec![fact("Status", status, Some(open))];
     if let Some(code) = &s.setup_code {
         dash.push(setup_code(v, cx, code));
     }
     out.push(section("Connection", None, dash));
+    if let Some(c) = &v.config {
+        out.extend(address::view(v, cx, s, c));
+    }
 
     let tests = match problems(v) {
         _ if v.checking => "Testing".to_string(),
@@ -429,16 +430,12 @@ fn overview(v: &ServerView, cx: &mut Cx<Msg>, s: &Status) -> Vec<Node> {
         "This computer",
         None,
         vec![
-            thirds(vec![
-                meter("CPU", if running { s.cpu_percent } else { None }, "Not running"),
-                meter("Memory", if running { s.memory_percent } else { None }, "Not running"),
-                meter("Disk", s.disk_percent, "Unknown"),
-            ]),
-            thirds(vec![
-                detail("Connected devices", if running { s.connected.to_string() } else { "0".into() }),
-                detail("Running for", s.uptime_seconds.filter(|_| running).map_or_else(|| "Not running".into(), format_uptime)),
-                detail("Version", s.version.clone()),
-            ]),
+            fact("Connected devices", vec![text(if running { s.connected.to_string() } else { "0".into() })], None),
+            fact("Uptime", vec![text(if running {
+                s.uptime_seconds.map_or_else(|| "Unknown".into(), |n| {
+                    if n < 60 { "Less than a minute".into() } else { format_uptime(n) }
+                })
+            } else if s.state == "starting" { "Starting".into() } else { "Stopped".into() })], None),
             nav_row(cx, "nav-backups", "Backups", &last_backup, None, Msg::Go(Page::Backups)),
             nav_row(cx, "nav-help", "Diagnostics", &tests, problems(v).map(|n| n == 0), Msg::Go(Page::Help)),
         ],
@@ -477,13 +474,13 @@ fn setup(v: &ServerView, cx: &mut Cx<Msg>, c: &ConfigInfo) -> Node {
         }
         items.push(section("Remote Server is running", None, rows));
     } else {
-        let local = format!("http://localhost:{}", c.settings.port);
+        let local = format!("https://localhost:{}", c.settings.port);
         let sign_in = if v.windows() { "Start with Windows" } else { "Start when I sign in" };
         items.push(card(vec![
             action_row(cx, "Runs on this computer at", Some(local), vec![]),
             setting_row(cx, "setup-startup", sign_in, !v.setup.manual_start, Msg::SetupAtSignIn),
         ]));
-        items.push(el("p").class("m-0 text-sm text-kumo-subtle").text(format!("{ANYWHERE} The link shows up in Settings.")).into());
+        items.push(el("p").class("m-0 text-sm text-kumo-subtle").text(format!("{} The link shows up under Address.", anywhere(&target(c)))).into());
         cx.on_click("setup-go", Msg::SetupGo);
         items.push(
             div()
@@ -578,26 +575,87 @@ fn fix_dialog(cx: &mut Cx<Msg>, list: &[Check]) -> Node {
 
 // ------------------------------------------------------------------ backups
 
+fn backup_schedule(v: &ServerView, cx: &mut Cx<Msg>) -> Node {
+    let Some(config) = &v.config else { return card(vec![fact("Automatic backups", vec![text("Loading settings")], None)]) };
+    let saved = &config.settings.backups;
+    let d = &v.bk.schedule;
+    let saving = v.bk.pending_schedules != 0;
+    let mut rows = vec![setting_row(cx, "daily", "Automatic backups", saved.daily, if saving { Msg::None } else { Msg::Daily })];
+    if saved.daily && !v.bk.schedule_open {
+        let every = saved.every.unwrap_or(1);
+        let unit = saved.unit.as_deref().unwrap_or("days");
+        let period = if every == 1 { unit.trim_end_matches('s').into() } else { format!("{every} {unit}") };
+        let summary = if unit == "hours" {
+            format!("Every {period}")
+        } else {
+            format!("Every {period} at {}", fmt::hour_minute(saved.hour, saved.minute))
+        };
+        cx.on_click("backup-schedule-edit", Msg::BackupScheduleEdit(true));
+        rows.push(control_row(vec![
+            span().class("min-w-0 flex-1 text-sm text-kumo-subtle").text(summary).into(),
+            btn("backup-schedule-edit", button("Edit schedule")),
+        ]));
+        let interval_hours = every * match unit { "hours" => 1, "weeks" => 168, _ => 24 };
+        if interval_hours > saved.keep_days * 24 {
+            rows.push(row(vec![span().class("text-sm text-kumo-subtle").text(format!(
+                "Remote Server keeps the latest automatic backup even after {} days.", saved.keep_days
+            )).into()]));
+        }
+    }
+    if saved.daily && v.bk.schedule_open {
+        let options = |items: &[(&str, &str)]| items.iter().map(|(key, label)| (key.to_string(), label.to_string())).collect::<Vec<_>>();
+        let presets = options(&[("six", "6 hours"), ("day", "1 day"), ("week", "1 week"), ("custom", "Custom")]);
+        let mut fields = vec![segmented(cx, "backup-preset", Some("Interval"), &presets, d.choice, |key| {
+            Msg::BackupPreset(match key { "six" => "six", "day" => "day", "week" => "week", _ => "custom" })
+        })];
+        if d.choice == "custom" {
+            let units = options(&[("hours", "Hours"), ("days", "Days"), ("weeks", "Weeks")]);
+            fields.push(div().class("flex flex-wrap items-start gap-3")
+                .child(div().class("w-36").child(field(cx, "backup-every", Some("Repeat every"), &d.every, None, d.interval_error, Msg::BackupEvery)))
+                .child(segmented(cx, "backup-unit", Some("Unit"), &units, d.unit, |key| {
+                    Msg::BackupUnit(match key { "hours" => "hours", "weeks" => "weeks", _ => "days" })
+                })).into());
+        }
+        if d.unit != "hours" {
+            fields.push(div().class("w-52").child(field(cx, "backup-time", Some("Local time"), &d.time,
+                Some("HH:MM"), d.time_error, Msg::BackupTime)).into());
+        }
+        if !saving {
+            cx.on_click("backup-schedule-save", Msg::BackupScheduleSave);
+            cx.on_click("backup-schedule-cancel", Msg::BackupScheduleEdit(false));
+            cx.on_submit("backup-every", Msg::BackupScheduleSave);
+            cx.on_submit("backup-time", Msg::BackupScheduleSave);
+        }
+        fields.push(div().class("flex justify-end gap-2")
+            .child(btn("backup-schedule-cancel", button("Cancel").disabled(saving)))
+            .child(btn("backup-schedule-save", button("Save schedule").loading(saving))).into());
+        rows.push(div().class("grid gap-3 px-4 py-3").children(fields).into());
+    }
+    card(rows)
+}
+
 fn backups(v: &ServerView, cx: &mut Cx<Msg>, s: &Status) -> Vec<Node> {
-    let busy = v.busy();
-    let daily = v.config.as_ref().is_some_and(|c| c.settings.backups.daily);
-    let hour = v.config.as_ref().map_or(3, |c| c.settings.backups.hour);
+    let busy = v.busy() || v.bk.creating || v.bk.deleting;
     if !busy {
         cx.on_click("restore-file", Msg::RestoreAsk(None, "the backup file you choose next".into()));
     }
-    cx.on_click("backup-create", Msg::BackupCreate);
+    if !busy { cx.on_click("backup-create", Msg::BackupCreate); }
+    if !v.bk.refreshing && !v.bk.deleting { cx.on_click("backups-refresh", Msg::BackupsRefresh); }
+    cx.tooltip("backups-refresh", "Refresh backups");
     let mut out = vec![page_heading(
         cx,
         "Backups",
         None,
         true,
         vec![
+            btn("backups-refresh", ghost_icon(icon("arrow-clockwise"), "Refresh backups")
+                .disabled(v.bk.deleting).loading(v.bk.refreshing)),
             btn("restore-file", button("Open a backup").icon("file-arrow-up").disabled(busy)),
-            btn("backup-create", primary("Back up now").icon("download-simple").loading(v.bk.creating)),
+            btn("backup-create", primary("Back up now").icon("download-simple").disabled(busy).loading(v.bk.creating)),
         ],
     )];
 
-    out.push(card(vec![setting_row(cx, "daily", &format!("Back up every day at {}", fmt::hour_minute(hour, 0)), daily, Msg::Daily)]));
+    out.push(backup_schedule(v, cx));
 
     cx.on_click("backups-folder", Msg::OpenBackupsFolder);
     let rows = if v.backups.is_empty() {
@@ -608,9 +666,12 @@ fn backups(v: &ServerView, cx: &mut Cx<Msg>, s: &Status) -> Vec<Node> {
             .map(|bk| {
                 let day = v.day(&bk.created_at);
                 let (ek, rk) = (format!("export-{}", bk.id), format!("restore-{}", bk.id));
+                let dk = format!("delete-{}", bk.id);
+                cx.tooltip(&dk, "Delete backup");
                 cx.on_click(&ek, Msg::ExportBackup(bk.id.clone()));
                 if !busy {
                     cx.on_click(&rk, Msg::RestoreAsk(Some(bk.id.clone()), format!("the backup from {}", fmt::lower_first(&day))));
+                    cx.on_click(&dk, Msg::BackupDeleteAsk(bk.id.clone(), fmt::lower_first(&day)));
                 }
                 row(vec![
                     span()
@@ -620,6 +681,7 @@ fn backups(v: &ServerView, cx: &mut Cx<Msg>, s: &Status) -> Vec<Node> {
                         .into(),
                     btn(&ek, button("Save a copy").icon("download-simple")),
                     btn(&rk, button("Restore").icon("arrow-counter-clockwise").disabled(busy)),
+                    btn(&dk, ghost_icon(icon("trash"), &format!("Delete backup from {}", fmt::lower_first(&day))).disabled(busy)),
                 ])
             })
             .collect()
@@ -648,90 +710,56 @@ fn backups(v: &ServerView, cx: &mut Cx<Msg>, s: &Status) -> Vec<Node> {
 
 // ------------------------------------------------------------------ settings
 
-/// The local address and every link that leads to it. A link counts only once it has reached this server.
-fn address(v: &ServerView, cx: &mut Cx<Msg>, c: &ConfigInfo) -> Vec<Node> {
-    let d = &v.domain;
-    let local = format!("http://localhost:{}", c.settings.port);
-    let connected = c.settings.mode == "proxy";
-    let mut out: Vec<Node> = vec![];
-    if let Some((by, url)) = d.sign_in.as_ref().filter(|_| d.busy) {
-        cx.on_click("domain-open", Msg::OpenDashboard(url.clone()));
-        cx.on_click("domain-cancel", Msg::DomainCancel);
-        out.push(banner(
-            Tone::Alert,
-            "sign-in",
-            &format!("Sign in to {by} to finish"),
-            Some(text("Open the link and sign in. Remote Server connects it when the page arrives here.")),
-            vec![
-                banner_btn("domain-cancel", Tone::Alert, banner_action(Tone::Alert, false, "Cancel", None, false, false)),
-                banner_btn("domain-open", Tone::Alert, banner_action(Tone::Alert, true, "Open", Some("arrow-square-out"), false, false)),
-            ],
-        ));
-    }
-    for note in &d.notes {
-        out.push(banner(Tone::Alert, "warning-circle", "One more step", Some(text(note.clone())), vec![]));
-    }
-    let broken = v.checks.iter().flatten().find(|k| connected && k.id == "public-url" && k.status == "fail").map(|k| format!("{}.", k.detail.trim_end_matches('.')));
-    let wrong = if d.error.is_empty() { broken } else { Some(d.error.clone()) };
-    let failed = wrong.is_some();
-    out.extend(wrong.map(|w| banner(Tone::Error, "warning-circle", "This link doesn't reach Remote Server", Some(text(w)), vec![])));
+/// The section both apps share, with what the last check found.
+fn updates(v: &ServerView, cx: &mut Cx<Msg>, version: &str) -> Node {
+    let u = &v.updates;
+    let state = match (&v.update, &u.error) {
+        (Update::Ready(new), _) => UpdateState::Available(new),
+        (Update::Installing(new), _) => UpdateState::Installing(new),
+        (Update::Newest, None) => UpdateState::Newest,
+        (_, Some(why)) => UpdateState::Problem(why),
+        _ if u.running => UpdateState::Checking,
+        _ => UpdateState::Unchecked,
+    };
+    let section = Updates {
+        version,
+        badge: version.contains("-dev.").then_some("Dev"),
+        state,
+        checked_at: u.at.map(|t| (fmt::time(v.local(t)), std::time::Duration::from_secs_f64((v.now() - t).max(0.0)))),
+        checking: u.running,
+        check: Msg::CheckUpdate,
+        action: ("Install update", Msg::InstallAsk),
+        automatic: v.auto_update,
+        toggle: Msg::AutoUpdate,
+        stopped: None,
+    };
+    remote_ui::updates_section(cx, section, about)
+}
 
-    let copy = copy_button(v, cx, "local-address", &local);
-    let mut rows = vec![action_row(cx, &local, Some("This computer".into()), vec![copy])];
-    if connected {
-        let url = &c.settings.public_url;
-        cx.on_click("domain-off", Msg::DomainOff);
-        let mut actions = vec![btn("domain-off", button("Disconnect").disabled(d.busy))];
-        if failed {
-            cx.on_click("domain-connect", Msg::DomainConnect);
-            actions.push(btn("domain-connect", primary("Try again").loading(d.busy && d.value == *url).disabled(d.busy)));
-        }
-        rows.push(action_row(cx, url, Some(if failed { "Not working" } else { "In use" }.into()), actions));
+/// A row with a number to type. The label names the field.
+fn number_row(cx: &mut Cx<Msg>, key: &str, label: &str, value: &str, error: &str, change: impl Fn(String) -> Msg + 'static) -> Node {
+    let mut input = field(cx, key, None, value, None, error, change);
+    if let Node::El(field) = &mut input
+        && let Some(Node::El(input)) = field.children.first_mut()
+    {
+        input.attrs.push(("aria-label".into(), label.into()));
+        input.class.push_str(" w-28");
+        field.class.push_str(" justify-items-end");
     }
-    let found = v.other_links();
-    for l in &found {
-        let key = format!("use-{}", l.origin);
-        cx.on_click(&key, Msg::DomainUse(l.origin.clone()));
-        let from = if l.sure { format!("Found in {}", l.by) } else { "A request came through it. Use it only if it's yours.".into() };
-        rows.push(action_row(cx, &l.origin, Some(from), vec![btn(&key, button("Use").loading(d.busy && d.value == l.origin).disabled(d.busy))]));
-    }
-    if !connected && found.is_empty() {
-        rows.push(row(vec![span()
-            .class("min-w-0 flex-1 text-sm text-kumo-subtle")
-            .text(format!("{ANYWHERE} The link shows up here."))
-            .into()]));
-    }
-    // A link already decides who reaches the server.
-    if !connected {
-        rows.push(setting_row(cx, "lan-mode", "Let devices on my home network connect directly", v.st.draft.mode == "lan", Msg::DraftLanMode));
-    }
-    out.push(section("Address", None, rows));
-    out
+    let row = control_row(vec![span().class("min-w-0 flex-1 py-1 text-sm").text(label).into(), div().class("py-1").child(input).into()]);
+    about(cx, key, row)
 }
 
 fn settings(v: &ServerView, cx: &mut Cx<Msg>, s: &Status, c: &ConfigInfo) -> Vec<Node> {
-    let d = &v.st.draft;
     cx.scroll("main-settings");
     let mut items = vec![page_heading(cx, "Settings", None, true, vec![])];
     items.extend(restart_banner(v, cx));
 
-    let port: Node = div().class("w-32").child(field(cx, "port", Some("Port"), &d.port, None, &v.st.port_error, Msg::DraftPort)).into();
-    let mut fields = vec![port];
-    // Automatic unless there is more than one network to choose from, or one was chosen before.
-    if d.mode == "lan" && (c.addresses.len() > 1 || !d.lan_address.is_empty()) {
-        let automatic = [(String::new(), "Automatic".to_string())];
-        let chosen = (!d.lan_address.is_empty() && !c.addresses.contains(&d.lan_address)).then(|| d.lan_address.clone());
-        let opts: Vec<(String, String)> = automatic.into_iter().chain(c.addresses.iter().cloned().chain(chosen).map(|a| (a.clone(), a))).collect();
-        fields.push(segmented(cx, "lan", Some("This computer's address"), &opts, &d.lan_address, |a| Msg::DraftLan(a.into())));
-    }
-    items.extend(address(v, cx, c));
-
     let at_sign_in = c.settings.startup.at_sign_in;
     let sign_in = if v.windows() { "Start with Windows" } else { "Start when I sign in" };
-    items.push(section("General", None, vec![
-        setting_row(cx, "startup", sign_in, at_sign_in, Msg::SignIn),
-        appearance_row(cx, v.appearance, Msg::Appearance),
-    ]));
+    let sign_in = setting_row(cx, "startup", sign_in, at_sign_in, Msg::SignIn);
+    let appearance = appearance_row(cx, v.appearance, Msg::Appearance);
+    items.push(section("General", None, vec![about(cx, "startup", sign_in), about(cx, "appearance", appearance)]));
 
     let keep_opts: Vec<(String, String)> =
         [("7", "7 days"), ("14", "14 days"), ("30", "30 days"), ("custom", "Custom")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
@@ -743,30 +771,18 @@ fn settings(v: &ServerView, cx: &mut Cx<Msg>, s: &Status, c: &ConfigInfo) -> Vec
             _ => "14",
         })
     });
-    cx.on_click("data-folder", Msg::OpenDataFolder);
-    cx.tooltip("data-folder", "Open folder");
-    let mut advanced = vec![div().class("grid gap-4 px-4 py-4").children(fields).into()];
-    advanced.push(row(vec![span().class("min-w-0 flex-1 text-sm").text("Keep automatic backups for").into(), keep]));
+    let mut kept = vec![about(cx, "keep", remote_ui::choice_row("Keep automatic backups for", keep))];
     if v.bk.keep == "custom" {
         cx.on_blur("keep-days", Msg::CustomBlur);
         cx.on_submit("keep-days", Msg::CustomBlur);
-        advanced.push(row(vec![
-            span().class("min-w-0 flex-1 text-sm").text("Days to keep").into(),
-            div().class("w-28").child(field(cx, "keep-days", None, &v.bk.custom, None, &v.bk.custom_error, Msg::CustomInput)).into(),
-        ]));
+        kept.push(number_row(cx, "keep-days", "Days to keep", &v.bk.custom, &v.bk.custom_error, Msg::CustomInput));
     }
-    advanced.push(action_row(
-        cx,
-        "Data folder",
-        Some(s.data_dir.clone()),
-        vec![btn(
-            "data-folder",
-            Button::icon_only("folder-open", "Open folder").variant(ButtonVariant::Ghost).icon_el(icon("folder-open").class("size-4")),
-        )],
-    ));
-    items.push(section("Advanced", None, advanced));
-
-    items.push(section("About", None, about(v, cx, &s.version)));
+    items.push(section("Backups", None, kept));
+    items.push(updates(v, cx, &s.version));
+    items.push(remote_ui::advanced_button(cx, v.advanced, Msg::Advanced));
+    if v.advanced {
+        items.extend(advanced(v, cx, s, c));
+    }
 
     let dirty = v.dirty();
     let footer = dirty.then(|| {
@@ -785,4 +801,27 @@ fn settings(v: &ServerView, cx: &mut Cx<Msg>, s: &Status, c: &ConfigInfo) -> Vec
     let mut out: Vec<Node> = vec![main_el("main-settings", items).into()];
     out.extend(footer.map(Node::from));
     out
+}
+
+/// What few people need. The network settings are saved together, as they need a restart.
+fn advanced(v: &ServerView, cx: &mut Cx<Msg>, s: &Status, c: &ConfigInfo) -> Vec<Node> {
+    let d = &v.st.draft;
+    let mut network = vec![number_row(cx, "port", "Port", &d.port, &v.st.port_error, Msg::DraftPort)];
+    // Automatic unless there is more than one network to choose from, or one was chosen before.
+    if d.mode == "lan" && (c.addresses.len() > 1 || !d.lan_address.is_empty()) {
+        let automatic = [(String::new(), "Automatic".to_string())];
+        let chosen = (!d.lan_address.is_empty() && !c.addresses.contains(&d.lan_address)).then(|| d.lan_address.clone());
+        let opts: Vec<(String, String)> = automatic.into_iter().chain(c.addresses.iter().cloned().chain(chosen).map(|a| (a.clone(), a))).collect();
+        let pick = segmented(cx, "lan", None, &opts, &d.lan_address, |a| Msg::DraftLan(a.into()));
+        network.push(about(cx, "lan", remote_ui::choice_row("This computer's address", pick)));
+    }
+
+    cx.on_click("data-folder", Msg::OpenDataFolder);
+    cx.tooltip("status-Data folder", &s.data_dir);
+    let folder = fact(
+        "Data folder",
+        vec![span().attr("data-key", "status-Data folder").class("block min-w-0 truncate").text(s.data_dir.clone()).into()],
+        Some(btn("data-folder", button("Open folder"))),
+    );
+    vec![section("Network", None, network), section("This computer", None, vec![about(cx, "data-folder", folder)])]
 }

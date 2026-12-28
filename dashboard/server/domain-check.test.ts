@@ -77,4 +77,5 @@ test("beside a domain, this computer still signs in at the local address, and no
   assert.equal(await post(LOCAL, LOCAL, { "cf-connecting-ip": "203.0.113.9" }), 403, "through the tunnel, the local origin is a lie");
   assert.equal(await post("http://127.0.0.1:5391", LOCAL), 403, "and so it is under another host name");
   assert.equal(await post(LOCAL, "https://evil.example.com"), 403);
+  assert.equal(await post(LOCAL, LOCAL.replace("http:", "https:")), 403, "https is another origin, and this request came over http");
 });

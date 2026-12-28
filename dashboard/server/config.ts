@@ -1,9 +1,11 @@
 // Settings for the Remote auth server: server.json in the data folder (server-config.ts), then the environment, which
 // wins field by field.
 //   REMOTE_ORIGIN         The address people open in the browser, e.g. https://remote.example.com.
-//                         Passkeys are bound to its hostname. Default http://localhost:5173.
+//                         Passkeys are bound to its hostname. Default https://localhost:5173. With
+//                         http://localhost:<port> the server has no certificate for localhost.
 //   REMOTE_PORT           Port to listen on. Default: the origin's port, or 5173.
 //   REMOTE_HOST           Interface to listen on. Default 127.0.0.1 (the chosen LAN address and 127.0.0.1 in lan mode).
+//                         Anywhere but loopback the server answers https only.
 //   REMOTE_TRUST_PROXY    1 takes client addresses from X-Forwarded-For. Default: on in proxy mode, off otherwise.
 //                         Refused unless the server listens on loopback only.
 //   REMOTE_AUTH_FILE      Where the owner, passkeys and sessions are stored. Default: a per-user folder outside the
@@ -21,7 +23,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
-import { authFilePath, dataDirOf, readSettings, resolveNetwork } from "./server-config.ts";
+import { authFilePath, dataDirOf, localhostOrigin, readSettings, resolveNetwork } from "./server-config.ts";
 import { CHANNELS, PRERELEASE_MLDSA65_KEY, PRERELEASE_SIGNING_KEYS, RELEASE_MLDSA65_KEY, RELEASE_SIGNING_KEYS, isChannel, type BuildChannel, type Channel, type KeySet } from "@remote/shared/releases";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -52,12 +54,17 @@ if (origin.protocol !== "https:" && origin.hostname !== "localhost") {
   throw new Error("REMOTE_ORIGIN must use https, except for http://localhost.");
 }
 
+/** The address in local mode: https once main.ts has its certificate, http until then and in the dev server. */
+const atLocalhost = network.mode === "local" && !network.overridden.includes("REMOTE_ORIGIN");
+
 export const config = {
-  origin: origin.origin,
+  origin: atLocalhost ? localhostOrigin("http", network.port) : origin.origin,
+  /** What `origin` is meant to be. */
+  wantedOrigin: origin.origin,
   rpID: origin.hostname,
   rpName: "Remote",
   /** proxy mode: this computer also opens the dashboard at its local address, so a broken domain locks nobody out. */
-  localOrigin: network.mode === "proxy" && network.host === "127.0.0.1" ? `http://localhost:${network.port}` : null,
+  localOrigin: network.mode === "proxy" && network.host === "127.0.0.1" ? localhostOrigin("http", network.port) : null,
   port: network.port,
   host: network.host,
   /** More addresses the same server listens on (loopback in lan mode). */

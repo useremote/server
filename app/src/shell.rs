@@ -269,7 +269,7 @@ pub fn run(minimized: bool, appearance: Appearance, on_start: impl FnOnce() + 's
         app_id: Some(crate::APP_ID.into()),
         ..Default::default()
     };
-    let view = ServerView::new(Arc::new(Commands), Box::new(Threads)).named(crate::NAME).appearance(appearance).on_close(close);
+    let view = ServerView::new(Arc::new(Commands), Box::new(Threads)).named(crate::NAME).appearance(appearance).auto_update(crate::look::file().is_none_or(|f| crate::look::auto_update(&f))).on_close(close);
     let mut on_start = Some(on_start);
     window::run(
         config,

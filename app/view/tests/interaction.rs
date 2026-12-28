@@ -1,11 +1,27 @@
 mod fixtures;
 use fixtures::Harness;
 use remote_server_view::{Msg, Page, Update};
-use remote_ui::kumo_native::ui::{Effect, Input, Key, KeyPress};
+use remote_ui::kumo::layout::{Kind, Laid};
+use remote_ui::kumo_native::ui::{Button, Effect, Input, Key, KeyPress};
 use remote_ui::Appearance;
 
 fn press(h: &mut Harness, key: Key) {
     h.ui.input(Input::Key(KeyPress { key, ctrl: false, shift: false, alt: false }));
+}
+
+fn center(node: &Laid, key: &str) -> Option<(f32, f32)> {
+    if matches!(&node.kind, Kind::Box(b) if b.key.as_deref() == Some(key)) {
+        let r = node.rect;
+        return Some((r.x + r.w / 2.0, r.y + r.h / 2.0));
+    }
+    node.children.iter().find_map(|child| center(child, key))
+}
+
+fn click_backup_control(h: &mut Harness, key: &str) {
+    let (x, y) = center(h.ui.laid().unwrap(), key).unwrap_or_else(|| panic!("Missing {key}"));
+    h.ui.input(Input::Move(x, y));
+    h.ui.input(Input::Down(Button::Left, x, y));
+    h.ui.input(Input::Up(Button::Left, x, y));
 }
 
 #[test]
@@ -28,6 +44,7 @@ fn custom_enter_then_blur_saves_only_once() {
     let mut h = Harness::new("settings", "custom");
     h.send(Msg::CustomInput("22".into()));
     h.send(Msg::Keep("custom"));
+    press(&mut h, Key::Tab); // what it does
     press(&mut h, Key::Tab); // custom days
     press(&mut h, Key::Enter);
     assert_eq!(h.queue.borrow().len(), 1);
@@ -37,6 +54,51 @@ fn custom_enter_then_blur_saves_only_once() {
     h.ui.send(Msg::CustomInput("23".into()));
     h.ui.send(Msg::CustomBlur);
     assert_eq!(h.queue.borrow().len(), 1);
+}
+
+#[test]
+fn the_backup_schedule_validates_before_it_writes_custom_settings() {
+    let mut h = Harness::new("backups", "");
+    h.png_at(560, 420);
+    click_backup_control(&mut h, "backup-schedule-edit");
+    assert!(h.ui.app.bk.schedule_open);
+    press(&mut h, Key::Escape);
+    assert!(!h.ui.app.bk.schedule_open);
+    h.send(Msg::BackupScheduleEdit(true));
+    h.send(Msg::BackupPreset("custom"));
+    h.send(Msg::BackupEvery("0".into()));
+    h.send(Msg::BackupScheduleSave);
+    assert!(!h.ui.app.bk.schedule.interval_error.is_empty());
+    h.send(Msg::BackupEvery("2".into()));
+    h.send(Msg::BackupUnit("weeks"));
+    h.send(Msg::BackupTime("04:90".into()));
+    h.send(Msg::BackupScheduleSave);
+    assert!(!h.ui.app.bk.schedule.time_error.is_empty());
+    h.send(Msg::BackupTime("04:25".into()));
+    h.send(Msg::BackupScheduleSave);
+    let calls = h.server.calls.lock().unwrap();
+    let writes: Vec<_> = calls.iter().filter(|(_, a)| a["args"][1] == "set").map(|(_, a)| &a["args"]).collect();
+    assert_eq!(writes, [&serde_json::json!(["config", "set", "backups.every", "2", "backups.unit", "weeks", "backups.hour", "4", "backups.minute", "25"])]);
+}
+
+#[test]
+fn backup_delete_waits_for_confirmation_and_refresh_has_a_busy_state() {
+    let mut h = Harness::new("backups", "");
+    let id = h.ui.app.backups[0].id.clone();
+    h.png_at(560, 420);
+    click_backup_control(&mut h, "backups-refresh");
+    assert!(h.ui.app.bk.refreshing);
+    h.settle();
+    assert!(!h.ui.app.bk.refreshing);
+    click_backup_control(&mut h, &format!("delete-{id}"));
+    assert!(h.ui.app.bk.delete_ask.is_some());
+    press(&mut h, Key::Escape);
+    h.send(Msg::BackupDeleteConfirm);
+    assert!(!h.server.calls.lock().unwrap().iter().any(|(_, a)| a["args"][1] == "delete"));
+    click_backup_control(&mut h, &format!("delete-{id}"));
+    click_backup_control(&mut h, "delete-backup-dialog-ok");
+    h.settle();
+    assert!(h.server.calls.lock().unwrap().iter().any(|(_, a)| a["args"] == serde_json::json!(["backup", "delete", id, "--yes"])));
 }
 
 #[test]
@@ -82,20 +144,11 @@ fn unrelated_messages_do_not_rearm_toast_timers() {
 
 #[test]
 fn truncated_values_are_hover_targets_at_both_window_sizes() {
-    use remote_ui::kumo::layout::{Kind, Laid};
-
-    fn center(node: &Laid, key: &str) -> Option<(f32, f32)> {
-        if matches!(&node.kind, Kind::Box(b) if b.key.as_deref() == Some(key)) {
-            let r = node.rect;
-            return Some((r.x + r.w / 2.0, r.y + r.h / 2.0));
-        }
-        node.children.iter().find_map(|child| center(child, key))
-    }
-
     {
         let (page, key) = ("settings", "status-Data folder");
         for (width, height) in [(960.0, 680.0), (560.0, 420.0)] {
             let mut h = Harness::new(page, "");
+            h.send(Msg::Advanced);
             h.ui.resize((width, height), 1.0);
             h.ui.scroll_to("main-settings", 5000.0);
             let (x, y) = center(h.ui.laid().unwrap(), key).unwrap_or_else(|| panic!("Missing {key}"));
@@ -108,7 +161,7 @@ fn truncated_values_are_hover_targets_at_both_window_sizes() {
 
 #[test]
 fn an_update_is_checked_then_confirmed_before_installing() {
-    let mut h = Harness::new("settings", "");
+    let mut h = Harness::new("settings", "update");
     h.send(Msg::CheckUpdate);
     assert_eq!(h.ui.app.update, Update::Ready("0.2.0".into()));
     h.send(Msg::InstallAsk);
@@ -122,7 +175,7 @@ fn an_update_is_checked_then_confirmed_before_installing() {
 #[test]
 fn a_domain_is_connected_only_after_it_reached_the_server() {
     let used = || Msg::DomainUse("https://remote.example.com".into());
-    let mut h = Harness::new("settings", "local+found+refused");
+    let mut h = Harness::new("overview", "local+found+refused");
     let offered: Vec<&str> = h.ui.app.other_links().iter().map(|l| l.origin.as_str()).collect();
     assert_eq!(offered, ["https://remote.example.com", "https://old.example.com"], "what a tunnel names comes first");
     let connects = |h: &Harness| h.server.calls.lock().unwrap().iter().filter(|(_, a)| a["args"][1] == "connect").count();
@@ -132,7 +185,7 @@ fn a_domain_is_connected_only_after_it_reached_the_server() {
     assert!(!h.ui.app.domain.busy);
 
     // A sign-in page in front: the address to open shows at once, while the server waits for it.
-    let mut h = Harness::new("settings", "local+found+guarded");
+    let mut h = Harness::new("overview", "local+found+guarded");
     h.ui.send(used());
     let answer = h.queue.borrow_mut().remove(0);
     h.ui.send(answer);
@@ -140,8 +193,7 @@ fn a_domain_is_connected_only_after_it_reached_the_server() {
     assert!(h.ui.app.domain.busy);
     if let Some(out) = std::env::var_os("REMOTE_PARITY_OUT") {
         std::fs::create_dir_all(&out).unwrap();
-        h.ui.scroll_to("main-settings", 200.0);
-        std::fs::write(std::path::Path::new(&out).join("settings-domain-sign-in.png"), h.png()).unwrap();
+        std::fs::write(std::path::Path::new(&out).join("address-sign-in.png"), h.png()).unwrap();
     }
     h.settle();
     assert!(!h.ui.app.domain.busy && h.ui.app.domain.sign_in.is_none() && h.ui.app.domain.error.is_empty());

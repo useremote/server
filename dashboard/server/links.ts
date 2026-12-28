@@ -5,7 +5,10 @@
 // - Any other proxy shows when it passes a request on: the server notes the name it came for.
 //
 // A link found here is only offered. It counts once someone chooses it and it passes the check in domain-check.ts,
-// because whoever can send a request through a proxy can also put any name in it.
+// because whoever can send a request through a proxy can also put any name in it. Those names have their own short list,
+// so made-up ones never push out what a tunnel named or someone connected.
+//
+// links.json keeps what was found before, so a tunnel that is off now still shows, and what someone deleted.
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
@@ -15,10 +18,14 @@ import { checkPublicUrl, isLoopbackHost } from "./server-config.ts";
 import { FORWARDING } from "./setup-secret.ts";
 
 /** `sure`: a tunnel's own settings name this server. Otherwise a request that came through is all there is. */
-export type Link = { origin: string; by: string; sure: boolean };
+export type Found = { origin: string; by: string; sure: boolean };
+/** `detected`: it leads here now, as far as can be told. Otherwise it did before. */
+export type Link = Found & { detected: boolean };
 
-const FILE = "links-seen.json";
-const KEEP = 5, KEEP_MS = 7 * 24 * 60 * 60_000, WRITE_EVERY_MS = 10_000;
+const FILE = "links-seen.json", KNOWN_FILE = "links.json";
+const DAY = 24 * 60 * 60_000;
+const KEEP = 5, KEEP_MS = 90 * DAY, RECENT_MS = 7 * DAY, WRITE_EVERY_MS = 10_000;
+const KEEP_KNOWN = 20, KEEP_HIDDEN = 50;
 
 /** https://<name>, for a full domain name. Null for wildcards, addresses and anything else. */
 export function linkOrigin(name: string): string | null {
@@ -30,12 +37,14 @@ export function linkOrigin(name: string): string | null {
 export function pointsHere(target: string, port: number): boolean {
   try {
     const u = new URL(target);
-    return u.protocol === "http:" && Number(u.port || 80) === port && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+    // The port takes both (one-port.ts). Tailscale writes https+insecure for a certificate it isn't to check.
+    const standard = { "http:": 80, "https:": 443, "https+insecure:": 443 }[u.protocol];
+    return !!standard && Number(u.port || standard) === port && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
   } catch { return false; }
 }
 
 type Ingress = { config?: { ingress?: { hostname?: string; path?: unknown; service?: string }[] } };
-export function cloudflareLinks(config: unknown, port: number): Link[] {
+export function cloudflareLinks(config: unknown, port: number): Found[] {
   const rules = (config as Ingress | null)?.config?.ingress;
   return (Array.isArray(rules) ? rules : [])
     .filter((r) => !r.path && typeof r.service === "string" && pointsHere(r.service, port))
@@ -45,7 +54,7 @@ export function cloudflareLinks(config: unknown, port: number): Link[] {
 }
 
 type Serve = { Web?: Record<string, { Handlers?: Record<string, { Proxy?: string }> }> };
-export function tailscaleLinks(status: unknown, port: number): Link[] {
+export function tailscaleLinks(status: unknown, port: number): Found[] {
   return Object.entries((status as Serve | null)?.Web ?? {})
     .filter(([, site]) => pointsHere(site?.Handlers?.["/"]?.Proxy ?? "", port))
     .map(([host]) => linkOrigin(host.replace(/:443$/, "")))
@@ -68,7 +77,7 @@ async function tunnelPorts(): Promise<number[]> {
   return [...table.matchAll(/^\s*TCP\s+(?:127\.0\.0\.1|0\.0\.0\.0):(\d+)\s+0\.0\.0\.0:0\s+\S+\s+(\d+)\s*$/gim)].filter((m) => pids.has(m[2])).map((m) => Number(m[1])).slice(0, 10);
 }
 
-async function cloudflare(port: number): Promise<Link[]> {
+async function cloudflare(port: number): Promise<Found[]> {
   const found = await Promise.all((await tunnelPorts()).map(async (p) => {
     try {
       const r = await fetch(`http://127.0.0.1:${p}/config`, { signal: AbortSignal.timeout(1500), redirect: "error" });
@@ -78,7 +87,7 @@ async function cloudflare(port: number): Promise<Link[]> {
   return found.flat();
 }
 
-async function tailscale(port: number): Promise<Link[]> {
+async function tailscale(port: number): Promise<Found[]> {
   const exe = (process.platform === "win32" ? ["C:\\Program Files\\Tailscale\\tailscale.exe"]
     : ["/usr/bin/tailscale", "/usr/local/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"]).find((p) => existsSync(p));
   if (!exe) return [];
@@ -105,8 +114,59 @@ export function noteLink(req: IncomingMessage, dataDir: string, known: string, n
   try { writePrivateFile(join(dataDir, FILE), JSON.stringify(Object.fromEntries(next))); } catch {}
 }
 
-export async function findLinks(dataDir: string, port: number, now = Date.now()): Promise<Link[]> {
-  const noted = Object.keys(seen(dataDir, now)).map((n) => ({ origin: linkOrigin(n)!, by: "", sure: false }));
-  const all = [...(await Promise.all([cloudflare(port), tailscale(port)])).flat(), ...noted];
-  return all.filter((l, i) => all.findIndex((o) => o.origin === l.origin) === i);
+type Known = { found: { origin: string; by: string }[]; hidden: string[] };
+function known(dataDir: string): Known {
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  const own = (o: unknown): o is string => typeof o === "string" && o.startsWith("https://") && linkOrigin(o.slice(8)) === o;
+  try {
+    const k = JSON.parse(readFileSync(join(dataDir, KNOWN_FILE), "utf8")) as { found?: unknown; hidden?: unknown };
+    return {
+      found: (list(k.found) as { origin?: unknown; by?: unknown }[]).filter((l) => own(l?.origin)).map((l) => ({ origin: l.origin as string, by: typeof l.by === "string" ? l.by : "" })),
+      hidden: list(k.hidden).filter(own),
+    };
+  } catch { return { found: [], hidden: [] }; }
+}
+
+/** Writes links.json when it changed. The newest come first and stay. */
+function keep(dataDir: string, before: Known, next: Known) {
+  const now = { found: next.found.slice(0, KEEP_KNOWN), hidden: next.hidden.slice(0, KEEP_HIDDEN) };
+  if (JSON.stringify(now) !== JSON.stringify(before)) writePrivateFile(join(dataDir, KNOWN_FILE), JSON.stringify(now));
+}
+
+const scan = async (port: number) => (await Promise.all([cloudflare(port), tailscale(port)])).flat();
+
+/**
+ * What leads here now, then what did before, without what someone deleted. `refresh` brings deleted ones back when they
+ * still lead here.
+ */
+export async function findLinks(dataDir: string, port: number, { now = Date.now(), refresh = false, look = scan }: { now?: number; refresh?: boolean; look?: (port: number) => Promise<Found[]> } = {}): Promise<Link[]> {
+  const current = await look(port);
+  const before = known(dataDir);
+  const hidden = refresh ? [] : before.hidden;
+  const tunnels = current.filter((l, i) => !hidden.includes(l.origin) && current.findIndex((o) => o.origin === l.origin) === i);
+  const fresh = tunnels.filter((l) => before.found.find((k) => k.origin === l.origin)?.by !== l.by).map(({ origin, by }) => ({ origin, by }));
+  const found = [...fresh, ...before.found.filter((k) => !fresh.some((l) => l.origin === k.origin))];
+  try { keep(dataDir, before, { found, hidden }); } catch { /* Only a list to choose from. */ }
+  const requests = Object.entries(seen(dataDir, now)).map(([name, at]) => ({ origin: linkOrigin(name)!, by: "", sure: false, detected: now - at < RECENT_MS }));
+  const all: Link[] = [
+    ...tunnels.map((l) => ({ ...l, detected: true })), ...requests.filter((l) => l.detected),
+    ...found.map((l) => ({ ...l, sure: false, detected: false })), ...requests,
+  ];
+  return all.filter((l, i) => !hidden.includes(l.origin) && all.findIndex((o) => o.origin === l.origin) === i);
+}
+
+/** Keeps an address someone connected in the list, also after it is disconnected. */
+export function rememberLink(dataDir: string, origin: string) {
+  const before = known(dataDir);
+  if (linkOrigin(origin.slice(8)) !== origin) return;
+  const found = before.found.some((l) => l.origin === origin) ? before.found : [{ origin, by: "" }, ...before.found];
+  keep(dataDir, before, { found, hidden: before.hidden.filter((o) => o !== origin) });
+}
+
+/** Deletes an address from the list. It stays away until `findLinks` refreshes. */
+export function forgetLink(dataDir: string, origin: string) {
+  const before = known(dataDir), requests = seen(dataDir, Date.now());
+  const others = Object.entries(requests).filter(([name]) => linkOrigin(name) !== origin);
+  if (others.length !== Object.keys(requests).length) writePrivateFile(join(dataDir, FILE), JSON.stringify(Object.fromEntries(others)));
+  keep(dataDir, before, { found: before.found.filter((l) => l.origin !== origin), hidden: [origin, ...before.hidden.filter((o) => o !== origin)] });
 }

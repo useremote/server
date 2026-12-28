@@ -10,7 +10,7 @@
 //! updates. The dashboard keeps the same rules for its own update check, and both are tested against protocol/.
 use serde::{Deserialize, Serialize};
 
-/// A release channel a person can follow.
+/// A release channel. Each build follows its own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Channel {
@@ -54,11 +54,6 @@ pub fn build_id() -> &'static str {
         Some(Channel::Dev) => "dev",
         None => "development",
     }
-}
-
-/// The channel followed until the person picks one: the build's own, or stable for a development build.
-pub fn default_channel() -> Channel {
-    build().unwrap_or_default()
 }
 
 /// The channel a release version belongs to: no pre-release part is stable, "dev.N" is Dev.
@@ -144,7 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_spell_channels_in_lowercase() {
+    fn channels_are_spelled_in_lowercase() {
         assert_eq!(serde_json::to_string(&Channel::Dev).unwrap(), "\"dev\"");
         assert_eq!(serde_json::from_str::<Channel>("\"dev\"").unwrap(), Channel::Dev);
         assert!(serde_json::from_str::<Channel>("\"development\"").is_err());

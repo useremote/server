@@ -4,11 +4,14 @@
 
 mod fixtures;
 use fixtures::Harness;
+use remote_server_view::address::Do;
 use remote_server_view::{Check, Msg};
 use remote_ui::kumo::Mode;
 
-const SCENARIOS: [(&str, &str); 28] = [
+const SCENARIOS: &[(&str, &str)] = &[
     ("overview", "overview"),
+    ("overview-update", "overview+update"),
+    ("settings-advanced", "settings+two"),
     ("overview-long-address", "overview+long"),
     ("overview-owner", "overview+owner"),
     ("overview-stopped", "overview+stopped+crash+gaveup"),
@@ -21,21 +24,29 @@ const SCENARIOS: [(&str, &str); 28] = [
     ("help-passed", "help+passed"),
     ("backups", "backups"),
     ("backups-empty", "backups+nobackups+nodb"),
+    ("backups-schedule", "backups"),
+    ("dialog-delete-backup", "backups"),
     ("settings", "settings"),
     ("settings-bottom", "settings+custom"),
     ("settings-proxy", "settings+proxy"),
-    ("settings-domain-refused", "settings+local+found+refused"),
-    ("settings-proxy-broken", "settings+proxy+broken"),
-    ("settings-local", "settings+local"),
-    ("settings-found", "settings+local+found"),
+    ("address-local", "overview+local"),
+    ("address-untrusted", "overview+local+untrusted"),
+    ("address-found", "overview+local+found"),
+    ("address-gone", "overview+gone"),
+    ("address-refused", "overview+local+found+refused"),
+    ("address-proxy", "overview+proxy+found+untrusted"),
+    ("address-broken", "overview+proxy+broken"),
+    ("dialog-forget", "overview+local+found"),
+    ("dialog-forget-used", "overview+proxy"),
+    ("dialog-trust", "overview+local+untrusted+owner"),
     ("settings-two", "settings+two"),
     ("settings-unsaved", "settings"),
     ("dialog-stop", "overview"),
     ("dialog-fix", "help"),
     ("dialog-report", "help"),
     ("dialog-restore", "backups"),
-    ("settings-update", "settings"),
-    ("dialog-update", "settings"),
+    ("settings-update", "settings+update"),
+    ("dialog-update", "settings+update"),
 ];
 
 fn firewall() -> Check {
@@ -49,15 +60,20 @@ fn firewall() -> Check {
 fn harness(name: &str, hash: &str) -> Harness {
     let (page, flags) = hash.split_once('+').unwrap_or((hash, ""));
     let steps: Vec<Msg> = match name {
-        "settings-domain-refused" => vec![Msg::DomainUse("https://remote.example.com".into())],
+        "address-refused" => vec![Msg::DomainUse("https://remote.example.com".into())],
+        "dialog-forget" | "dialog-forget-used" => vec![Msg::Address(Do::ForgetAsk("https://remote.example.com".into()))],
+        "dialog-trust" => vec![Msg::OpenDashboard("https://localhost:5173/#setup=1".into())],
         "setup-done" => vec![Msg::SetupGo, Msg::Tick],
-        "settings-unsaved" => vec![Msg::DraftPort("5200".into())],
+        "settings-advanced" => vec![Msg::Advanced],
+        "settings-unsaved" => vec![Msg::Advanced, Msg::DraftPort("5200".into())],
         "dialog-report" => vec![Msg::CopyReport],
         "settings-update" => vec![Msg::CheckUpdate],
         "dialog-update" => vec![Msg::CheckUpdate, Msg::InstallAsk],
         "dialog-stop" => vec![Msg::StopAsk],
         "dialog-fix" => vec![Msg::FixAsk(vec![firewall()])],
         "dialog-restore" => vec![Msg::RestoreAsk(Some("remote-20261218-030012-automatic".into()), "the backup from today at 11:24 AM".into())],
+        "backups-schedule" => vec![Msg::BackupScheduleEdit(true), Msg::BackupPreset("custom"), Msg::BackupEvery("2".into()), Msg::BackupUnit("weeks")],
+        "dialog-delete-backup" => vec![Msg::BackupDeleteAsk("remote-20261218-030012-automatic".into(), "today at 11:24 AM".into())],
         _ => vec![],
     };
     let mut h = Harness::new(page, flags);
@@ -90,13 +106,17 @@ fn every_screen_draws_in_both_themes() {
     let out = std::env::var_os("REMOTE_PARITY_OUT").map(std::path::PathBuf::from);
     for (mode, theme) in [(Mode::Dark, ""), (Mode::Light, "light")] {
         for (size, w, h) in [("", 960, 680), ("small", 560, 420)] {
-            for (name, hash) in SCENARIOS {
+            for &(name, hash) in SCENARIOS {
                 let mut screen = harness(name, hash);
                 screen.ui.set_mode(mode);
                 let mut png = screen.png_at(w, h);
                 // Laid out at this size once, so the scroll area knows its length.
                 if matches!(name, "settings-bottom" | "settings-update") {
                     screen.ui.scroll_to("main-settings", 5000.0);
+                    png = screen.png_at(w, h);
+                }
+                if name.starts_with("address-") && size == "small" {
+                    screen.ui.scroll_to("main-overview", 170.0);
                     png = screen.png_at(w, h);
                 }
                 assert!(png.len() > 3000, "{name} drew next to nothing at {w}x{h}");
@@ -115,7 +135,7 @@ fn scenarios_match_the_web_window() {
     let out = std::env::var_os("REMOTE_PARITY_OUT").map(std::path::PathBuf::from);
     let reference = std::env::var_os("REMOTE_PARITY_REF").map(std::path::PathBuf::from);
     let mut report = vec![];
-    for (name, hash) in SCENARIOS {
+    for &(name, hash) in SCENARIOS {
         let mut h = harness(name, hash);
         let png = h.png();
         if let Some(o) = &out {

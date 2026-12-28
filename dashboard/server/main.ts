@@ -1,14 +1,16 @@
 // Serves the built dashboard and the auth API. Run `npm run build` first, then `npm start`, or let the remote-server
 // CLI (cli/) run it in the background.
-import type { Server } from "node:https";
 import { config } from "./config.ts";
-import { startServer } from "./app.ts";
+import { startServer, useCertificate } from "./app.ts";
 import { DataError, prepareDataDir } from "./data-dir.ts";
 import { load } from "./store.ts";
 import { buildLabel } from "@remote/shared/releases";
 import { installLogFile, startManaged } from "./managed.ts";
-import { dataDirOf } from "./server-config.ts";
+import { notifyHostsStopping } from "./host-state.ts";
+import { dataDirOf, isLoopbackHost } from "./server-config.ts";
 import { ensureCertificate, namesFor } from "./tls.ts";
+import { ensureLocalhost, localhostContext } from "./localhost-certificate.ts";
+import type { Tls } from "./one-port.ts";
 import { clearSetupSecret, ensureSetupSecret, setupSecretPath } from "./setup-secret.ts";
 import { maintenanceHolder } from "./maintenance.ts";
 import { PrivateFileError } from "./private-files.ts";
@@ -36,10 +38,13 @@ try {
 
 // lan mode: HTTPS with the data folder's self-signed certificate, reissued with the same key when needed (tls.ts). Its
 // names include the origin's host, a DNS name when REMOTE_ORIGIN gives one, and the chosen lan address.
-const extraNames = config.tls ? namesFor(config.origin, config.host) : [];
+//
+// REMOTE_HOST can let other computers in too, in any mode. They get the same certificate: plain http is for this one only.
+const exposed = ![config.host, ...config.extraHosts].every(isLoopbackHost);
+const extraNames = config.tls || exposed ? namesFor(config.origin, config.host) : [];
 let certificate: ReturnType<typeof ensureCertificate> | null = null;
 try {
-  certificate = config.tls ? ensureCertificate(dataDir, { extraNames }) : null;
+  certificate = config.tls || exposed ? ensureCertificate(dataDir, { extraNames }) : null;
 } catch (e) {
   if (!(e instanceof PrivateFileError)) throw e;
   console.error(e.message);
@@ -47,9 +52,21 @@ try {
 }
 if (certificate?.reissued) console.log(`Certificate issued because ${certificate.reissued}.`);
 
-let server;
+// https://localhost, beside plain http from this computer (one-port.ts). An address that asks for http has no certificate for it.
+let tls: Tls | undefined = certificate ? { key: certificate.key, cert: certificate.cert } : undefined;
+if (config.wantedOrigin.startsWith("https:")) {
+  try {
+    const { key, cert } = ensureLocalhost(dataDir);
+    tls = { key, cert, ...tls, localhost: localhostContext(dataDir) };
+    config.origin = config.wantedOrigin;
+  } catch (e) {
+    console.error(`https://localhost has no certificate: ${(e as Error).message}`);
+  }
+}
+
+let server: Awaited<ReturnType<typeof startServer>>;
 try {
-  server = await startServer({ tls: certificate ? { key: certificate.key, cert: certificate.cert } : undefined });
+  server = await startServer({ tls });
 } catch (e) {
   const code = (e as NodeJS.ErrnoException).code;
   console.error(code === "EADDRINUSE" ? `Port ${config.port} is already in use on ${config.host}. Stop the program using it, or choose another port.`
@@ -59,22 +76,23 @@ try {
   process.exit(1);
 }
 // Hosts pin this key when they pair (pairing-pin.ts). No pin when a proxy or nothing terminates TLS here.
-setServerPin(certificate?.pin ?? null);
-const useCertificate = (next: { key: string; cert: string }) => (server as unknown as Server).setSecureContext({ key: next.key, cert: next.cert, minVersion: "TLSv1.2" });
-if (certificate) onCertificateReissued(useCertificate);
+setServerPin(config.tls && certificate ? certificate.pin : null);
+if (certificate) onCertificateReissued((next) => useCertificate(server, next));
 
 startManaged({
+  onStop: notifyHostsStopping,
   dataDir, authFile: config.authFile, server, version: config.version, mode: config.mode, origin: config.origin,
   listen: [config.host, ...config.extraHosts].map((h) => `${h}:${config.port}`).join(", "), pin: serverPin,
   renewCertificate: certificate ? () => {
     const next = ensureCertificate(dataDir, { extraNames });
-    if (next.reissued) useCertificate(next);
+    if (next.reissued) useCertificate(server, next);
     return next.reissued;
   } : undefined,
 });
 
 console.log(`${buildLabel(config.version, config.buildChannel)} on ${config.origin} (listening on ${[config.host, ...config.extraHosts].join(" and ")} port ${config.port}, ${config.mode} mode)`);
 if (certificate) console.log(`Certificate pin ${certificate.pin}, valid until ${certificate.info.notAfter.toISOString().slice(0, 10)}.`);
+if (exposed && !config.tls) console.log("REMOTE_HOST lets other computers in, over https only. A proxy on another computer has to use https:// for this server.");
 // Until the Owner exists, creating it needs the setup code (setup-secret.ts). The code itself is never logged.
 if (load().owner) clearSetupSecret(dataDir);
 else {

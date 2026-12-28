@@ -51,6 +51,7 @@ test("protocol numbers and close codes", () => {
   const { bridge } = protocol;
   assert.equal(releases.BRIDGE_PROTOCOL, bridge.protocol);
   assert.deepEqual([Close.replaced, Close.removed], [bridge.closeCodes.replaced, bridge.closeCodes.removed]);
+  assert.equal(Close.serverStopped, bridge.closeCodes.serverStopped);
   assert.deepEqual([EnrollClose.refused, EnrollClose.update], [bridge.closeCodes.codeRefused, bridge.closeCodes.updateNeeded]);
   assert.match(source("pairing"), new RegExp(`\\bv !== ${bridge.enrollVersion}\\b`), "the enrollment version this server takes");
 });
@@ -114,6 +115,7 @@ test("the permission prompt helper's messages", () => {
   assert.ok(uac.includes(`CHALLENGE = Buffer.from("${challenge}"), KEY = Buffer.from("${key}")`));
   const op = /const OP = \{([^}]+)\}/.exec(uac)![1]!;
   assert.deepEqual(Object.fromEntries([...op.matchAll(/(\w+): (\d+)/g)].map(m => [m[1], Number(m[2])])), messages);
+  assert.ok(uac.includes("LOCK_NOTICE = 0x" + protocol.uac.lockNotice.toString(16)) && uac.includes(`LOCK_PING = ${protocol.uac.lockPing};`));
 });
 
 test("release names, tags and versions", () => {

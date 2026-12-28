@@ -2,11 +2,14 @@
 // CLI (cli/) and the Remote Server app, read by config.ts when the dashboard starts. Environment variables
 // still win over it, field by field (docs/configuration.md).
 //
-// - mode "local": this computer only, http://localhost:<port> on 127.0.0.1.
+// - mode "local": this computer only, https://localhost:<port> on 127.0.0.1 (localhost-certificate.ts).
 // - mode "lan": HTTPS with a self-signed certificate (tls.ts), listening on the chosen LAN address and on loopback only,
 //   origin https://<LAN address>:<port>. Hosts pin the certificate when they pair.
 // - mode "proxy": the user's own reverse proxy, Tailscale Serve or Cloudflare Tunnel in front, publicUrl as the origin,
 //   listening on 127.0.0.1 and trusting the proxy's X-Forwarded-For.
+//
+// In every mode this computer opens https://localhost:<port>, and the same port takes plain http from this computer for
+// proxies, tunnels and Remote Connect here (one-port.ts).
 //
 // The file is validated strictly: an unknown key or a wrong value refuses to start, with a message naming it.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, chmodSync } from "node:fs";
@@ -19,6 +22,7 @@ export type Mode = (typeof MODES)[number];
 export const SERVER_FILE = "server.json";
 export const SETTINGS_SCHEMA = 1;
 export const DEFAULT_PORT = 5173;
+export const BACKUP_UNITS = ["hours", "days", "weeks"] as const;
 
 export type ServerSettings = {
   schema: number;
@@ -41,10 +45,13 @@ export type ServerSettings = {
     keepRunningWhenClosed: boolean;
   };
   backups: {
-    /** One automatic backup a day while the server runs. */
+    /** Enables automatic backups. The key keeps its original name for compatibility. */
     daily: boolean;
-    /** The hour (0 to 23, local time) after which the day's backup runs. */
+    /** Local time for backups scheduled in days or weeks. */
     hour: number;
+    minute: number;
+    every: number;
+    unit: (typeof BACKUP_UNITS)[number];
     /** Automatic backups older than this many days are deleted. */
     keepDays: number;
   };
@@ -62,13 +69,13 @@ export function defaultSettings(mode: Mode = "local"): ServerSettings {
     trustProxy: mode === "proxy",
     discovery: mode === "lan",
     startup: { atSignIn: false, minimized: true, keepRunningWhenClosed: true },
-    backups: { daily: true, hour: 3, keepDays: 14 },
+    backups: { daily: true, hour: 3, keepDays: 14, minute: 0, every: 1, unit: "days" },
   };
 }
 
 const TOP = ["schema", "mode", "port", "publicUrl", "lanAddress", "trustProxy", "discovery", "startup", "backups"];
 const STARTUP = ["atSignIn", "minimized", "keepRunningWhenClosed"];
-const BACKUPS = ["daily", "hour", "keepDays"];
+const BACKUPS = ["daily", "hour", "keepDays", "minute", "every", "unit"];
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -152,6 +159,14 @@ export function validateSettings(raw: unknown): ServerSettings {
       s.backups.daily = bool(raw.backups.daily, "backups.daily", s.backups.daily);
       s.backups.hour = int(raw.backups.hour, "backups.hour", 0, 23, s.backups.hour);
       s.backups.keepDays = int(raw.backups.keepDays, "backups.keepDays", 1, 365, s.backups.keepDays);
+      const minute = int(raw.backups.minute, "backups.minute", 0, 59, 0);
+      const every = int(raw.backups.every, "backups.every", 1, 365, 1);
+      const unit = raw.backups.unit ?? "days";
+      if (!BACKUP_UNITS.includes(unit as (typeof BACKUP_UNITS)[number]) || raw.backups.unit === null)
+        problems.push("backups.unit must be hours, days or weeks");
+      s.backups.unit = unit as (typeof BACKUP_UNITS)[number];
+      s.backups.every = every;
+      s.backups.minute = minute;
     }
   }
   if (s.mode === "proxy" && !s.publicUrl) problems.push("proxy mode needs publicUrl, the https address of your proxy or tunnel");
@@ -201,7 +216,13 @@ export function writeSettings(dataDir: string, settings: ServerSettings) {
   mkdirSync(dataDir, { recursive: true });
   const file = settingsPath(dataDir);
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(clean, null, 2) + "\n", { mode: 0o600 });
+  const { minute, every, unit, ...backups } = clean.backups;
+  writeFileSync(tmp, JSON.stringify({ ...clean, backups: {
+    ...backups,
+    ...(minute !== 0 && unit !== "hours" ? { minute } : {}),
+    ...(every !== 1 ? { every } : {}),
+    ...(unit !== "days" ? { unit } : {}),
+  } }, null, 2) + "\n", { mode: 0o600 });
   if (process.platform !== "win32") chmodSync(tmp, 0o600);
   renameSync(tmp, file);
   return clean;
@@ -275,7 +296,7 @@ export function resolveNetwork(settings: ServerSettings, env: NodeJS.ProcessEnv 
     origin = settings.publicUrl;
   } else {
     host = "127.0.0.1";
-    origin = `http://localhost:${listenPort}`;
+    origin = `https://localhost:${listenPort}`;
   }
   if (env.REMOTE_ORIGIN) {
     origin = env.REMOTE_ORIGIN;
@@ -298,6 +319,9 @@ export function resolveNetwork(settings: ServerSettings, env: NodeJS.ProcessEnv 
     throw new SettingsError(`REMOTE_TRUST_PROXY needs the server to listen on loopback only (127.0.0.1), not ${host}: anyone who can reach it directly could fake their address. Put the proxy on this computer, or turn REMOTE_TRUST_PROXY off.`);
   return { mode: settings.mode, origin: new URL(origin).origin, host, extraHosts, port: finalPort, tls: settings.mode === "lan", trustProxy, overridden };
 }
+
+/** This computer's own address, as a browser writes it: without the scheme's usual port, so 443 for https and 80 for http. */
+export const localhostOrigin = (scheme: "http" | "https", port: number) => new URL(`${scheme}://localhost:${port}`).origin;
 
 /** Whether a listen address is loopback only. */
 export function isLoopbackHost(host: string): boolean {

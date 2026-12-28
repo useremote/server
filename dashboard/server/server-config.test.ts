@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defaultSettings, lanAddresses, primaryLanAddress, readSettings, resolveNetwork, SettingsError, validateSettings, writeSettings } from "./server-config.ts";
+import { defaultSettings, lanAddresses, localhostOrigin, primaryLanAddress, readSettings, resolveNetwork, SettingsError, validateSettings, writeSettings } from "./server-config.ts";
 
 test("missing keys take the mode's defaults", () => {
   const s = validateSettings({ mode: "lan" });
@@ -21,8 +21,24 @@ test("unknown keys and wrong values are refused with their names", () => {
   assert.throws(() => validateSettings({ mode: "public" }), /mode must be one of/);
   assert.throws(() => validateSettings({ discovery: "yes" }), /discovery must be true or false/);
   assert.throws(() => validateSettings({ backups: { keepDays: 400 } }), /keepDays/);
+  assert.throws(() => validateSettings({ backups: { every: 0 } }), /backups.every/);
+  assert.throws(() => validateSettings({ backups: { unit: "months" } }), /backups.unit/);
+  assert.throws(() => validateSettings({ backups: { minute: 60 } }), /backups.minute/);
   assert.throws(() => validateSettings({ schema: 2 }), /schema 2/);
   assert.throws(() => validateSettings([]), SettingsError);
+});
+
+test("backup storage adds only settings that an older schedule couldn't express", () => {
+  const dir = mkdtempSync(join(tmpdir(), "remote-settings-"));
+  const file = join(dir, "server.json");
+  const daily = validateSettings({ backups: { daily: true, hour: 5, keepDays: 30 } });
+  writeSettings(dir, daily);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).backups, { daily: true, hour: 5, keepDays: 30 });
+  const custom = validateSettings({ backups: { daily: true, hour: 5, keepDays: 30, every: 3, unit: "weeks", minute: 15 } });
+  writeSettings(dir, custom);
+  assert.deepEqual(readSettings(dir).settings, custom);
+  writeSettings(dir, daily);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).backups, { daily: true, hour: 5, keepDays: 30 });
 });
 
 test("proxy mode needs an https origin as its public URL, and only proxy mode trusts the proxy", () => {
@@ -61,9 +77,14 @@ test("the home network address is never a public one", () => {
   assert.equal(primaryLanAddress({ Tailscale: [at("100.101.1.1")] }), null);
 });
 
+test("this computer's address is written as a browser writes it", () => {
+  assert.deepEqual([80, 443, 5173].flatMap((p) => [localhostOrigin("http", p), localhostOrigin("https", p)]),
+    ["http://localhost", "https://localhost:80", "http://localhost:443", "https://localhost", "http://localhost:5173", "https://localhost:5173"]);
+});
+
 test("resolveNetwork: each mode's origin and listener, with environment variables on top", () => {
   const lan = () => "192.168.1.20";
-  assert.deepEqual(resolveNetwork(defaultSettings(), {}, lan), { mode: "local", origin: "http://localhost:5173", host: "127.0.0.1", extraHosts: [], port: 5173, tls: false, trustProxy: false, overridden: [] });
+  assert.deepEqual(resolveNetwork(defaultSettings(), {}, lan), { mode: "local", origin: "https://localhost:5173", host: "127.0.0.1", extraHosts: [], port: 5173, tls: false, trustProxy: false, overridden: [] });
   const l = resolveNetwork({ ...defaultSettings("lan"), port: 8443 }, {}, lan);
   assert.equal(l.origin, "https://192.168.1.20:8443");
   // Only the chosen address and loopback, never every interface.
