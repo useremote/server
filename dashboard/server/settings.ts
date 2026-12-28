@@ -10,7 +10,7 @@ import { focusTimingsProblem } from "../src/lib/stream-focus.ts";
 import { presetOf } from "../src/lib/stream-policy.ts";
 
 // Settings of the old Moonlight Web engine. Old clients and saved files may still send them; they are dropped.
-const removedKeys = new Set(["http_port", "https_port", "autostart_enabled", "cert_auth_enabled", "pair_request_internet", "internet_access_enabled", "upnp_enabled", "ice_udp_mux", "stun_server", "transport_mode", "packet_marking", "auto_ip_detection", "lan_http_short_approval", "lan_http_short_hours", "multi_session_enabled", "multi_session_level", "viewer_mic_allowed", "virtual_display_exclusive", "remote_desktop_return", "keyboard_host_layout", "gaming_mode", "debug_mode", "verbose_logs", "quit_app_on_stop", "others_off", "mic_enabled", "mic_quality", "touch_pad_mode", "touch_pad_scale", "touch_pad_opacity", "touch_pad_vibrate", "touch_pad_outside"]);
+const removedKeys = new Set(["instance_name", "http_port", "https_port", "autostart_enabled", "cert_auth_enabled", "pair_request_internet", "internet_access_enabled", "upnp_enabled", "ice_udp_mux", "stun_server", "transport_mode", "packet_marking", "auto_ip_detection", "lan_http_short_approval", "lan_http_short_hours", "multi_session_enabled", "multi_session_level", "viewer_mic_allowed", "virtual_display_exclusive", "remote_desktop_return", "keyboard_host_layout", "gaming_mode", "debug_mode", "verbose_logs", "quit_app_on_stop", "others_off", "mic_enabled", "mic_quality", "touch_pad_mode", "touch_pad_scale", "touch_pad_opacity", "touch_pad_vibrate", "touch_pad_outside"]);
 
 function valid(field: Field, value: unknown) {
   switch (field.control) {

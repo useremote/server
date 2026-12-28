@@ -625,8 +625,8 @@ function register(socket: WebSocket, deviceId: string, owner: string, name: stri
         try { syncIdentity(host, deviceId, identity as DeviceIdentity & { synced: boolean }); }
         catch { return socket.close(1011, "Could not sync device"); }
       }
-      const { os, version, hardware, ...health } = report;
-      if (os || version) systems.set(deviceId, { os, version, hardware });
+      const { os, version, ...health } = report;
+      if (os || version) systems.set(deviceId, { os, version });
       const { secureDesktop = null } = health;
       if (!health.permissionPrompts) uacRemoved(deviceId);
       health.adminInput &&= withoutHelper() || promptsWork(deviceId);
@@ -1334,9 +1334,6 @@ export const deviceRoutes: Routes = {
       const health = !online || !host.health ? undefined : manager ? host.health : { enabled: host.health.enabled, monitors: host.health.monitors, liveTune: host.health.liveTune,
         adminInput: host.health.adminInput, secureDesktop: host.health.secureDesktop } as Health;
       const system = systems.get(dev.id);
-      const hw = manager ? system?.hardware : undefined;
-      const details = [["Processor", hw?.processor], ["Graphics card", hw?.graphics], ["Memory", hw?.ramMiB ? (hw.ramMiB / 1024).toFixed(0) + " GB" : undefined],
-        ["Engine revision", hw?.engine?.slice(0, 12)], ["Connection", online ? "Through Remote Server" : undefined]].filter(([, value]) => value);
       // Fields nobody has reported stay empty, and the pages hide them. Streams always pass through this dashboard.
       return [{ id: dev.id, type: dev.type, name: dev.name,
         owns: dev.ownerId === account.id, manages: manager, owner: manager || server ? view.brief(dev.ownerId) : undefined, people: manager ? devicePeople(d, dev.id) : undefined, expiresAt: dev.expiresAt ? new Date(dev.expiresAt).toISOString() : null, askFirst: host?.health?.askFirst === true,
@@ -1354,7 +1351,7 @@ export const deviceRoutes: Routes = {
         displays: health && host?.health ? viewDisplays(host.health.monitors, host.health.virtualDisplay?.screens).map(d => ({ ...d, resolution: `${d.width} x ${d.height}` })) : undefined,
         os: manager ? system?.os ?? "" : "", host: manager && system?.version ? "Remote Connect " + system.version : "", pinned: false, address: "",
         lastUsed: online ? new Date(host.seen).toISOString() : lastSeen.get(dev.id) ?? "",
-        path: "Relayed", details, activity: events.filter(e => e.deviceId === dev.id).slice(0, 10).map(e => [e.text, e.time]) }];
+        path: "Relayed", activity: events.filter(e => e.deviceId === dev.id).slice(0, 10).map(e => [e.text, e.time]) }];
     });
     // The server Owner may remove any device and end any session, so they see which ones there are. Nothing more.
     const otherDevices = server ? d.devices.filter(dev => !accessFor(d, token, dev.id)).map(dev => ({ id: dev.id, name: dev.name, type: dev.type,

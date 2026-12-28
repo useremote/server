@@ -351,7 +351,7 @@ async function member() {
   const page = await pageFor(1280, memberToken);
   await page.goto(`${origin}/devices/${id}/files`);
   await page.getByRole("heading", { name: name }).waitFor();
-  await page.getByRole("heading", { name: "Details", exact: true }).waitFor();
+  await page.getByText(/^(Ready|In use|Stopped|Not reachable)$/).first().waitFor();
   assert.equal(await page.getByRole("tab").count(), 0, "with only the overview there are no tabs");
   await capture(page, "files-member-refused");
   assert.equal(received.length, before);

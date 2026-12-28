@@ -31,6 +31,7 @@ export function setStepUpHandler(handler: StepUpHandler) {
 
 const LASTING = "This gives someone lasting access.";
 const ADMINISTRATOR = "This decides what can change on the device.";
+const SIGN_IN = "This changes how you sign in.";
 const DELETING = "Deleting an account can't be undone.";
 
 /** Runs an action that may need a recent sign-in. If the server asks for one, the owner confirms and it runs once more. */
@@ -170,7 +171,7 @@ const auth: AuthPart = {
   },
 
   async addPasskey(name, kind) {
-    const body = await register("/api/passkeys", { kind, name }, kind, name);
+    const body = await withStepUp(() => register("/api/passkeys", { kind, name }, kind, name), SIGN_IN);
     await show(call("POST", "/api/passkeys/verify", body));
   },
 
@@ -179,19 +180,19 @@ const auth: AuthPart = {
   },
 
   async deletePasskey(id) {
-    await call<void>("DELETE", `/api/passkeys/${encodeURIComponent(id)}`);
+    await withStepUp(() => call<void>("DELETE", `/api/passkeys/${encodeURIComponent(id)}`), SIGN_IN);
   },
 
   async changePassword(current, next) {
-    if (getState().me?.primaryOwner) await show(call("PUT", "/api/password", { current, next }));
+    if (getState().me?.primaryOwner) await show(withStepUp(() => call("PUT", "/api/password", { current, next }), SIGN_IN));
     else {
-      await call("PUT", "/api/member/password", { current, next });
+      await withStepUp(() => call("PUT", "/api/member/password", { current, next }), SIGN_IN);
       await show(call("GET", "/api/auth/settings"));
     }
   },
 
   async startAuthenticator() {
-    return call<{ qr: string; secret: string }>("POST", "/api/totp/setup", {});
+    return withStepUp(() => call<{ qr: string; secret: string }>("POST", "/api/totp/setup", {}), SIGN_IN);
   },
 
   async confirmAuthenticator(code) {
@@ -199,7 +200,7 @@ const auth: AuthPart = {
   },
 
   async disableAuthenticator() {
-    await show(call("DELETE", "/api/totp"));
+    await show(withStepUp(() => call("DELETE", "/api/totp"), SIGN_IN));
   },
 
   async checkForUpdates() {
@@ -243,7 +244,7 @@ const devices = {
   declineInvite: (id, userId) => change("POST", "/api/grants/" + encodeURIComponent(id) + "/decline", { userId }),
   async changeUsername(username) {
     const result = await withStepUp(() => call<{ username: string }>("PUT", "/api/account/username", { username }),
-      "This changes how you sign in.");
+      SIGN_IN);
     await snapshot.keep(call<{ me: Me | null }>("GET", "/api/auth/session"), ({ me }) => (me ? { me } : {}));
     await snapshot.refresh();
     return result.username;

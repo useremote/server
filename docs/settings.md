@@ -8,7 +8,7 @@ The settings in the dashboard, devices, streaming, people and invitations. How t
 
 - **Preferences** holds the theme (System, Light or Dark) and your streaming defaults for every device. Times follow the browser's locale.
 - **Account** holds your profile, sign-in methods, signed-in browsers and account deletion.
-- **Server** is for the Owner and Admins: the server name, the installed version and, under **Advanced**, the idle timeout and stream limits. The Owner also sets **Admins can add devices**, runs diagnostics and transfers ownership.
+- **Server** is for the Owner and Admins: the installed version and, under **Advanced**, the idle timeout and stream limits. The Owner also sets **Admins can add devices**, runs diagnostics and transfers ownership.
 - A device's **Settings** tab is for people who manage it: name and icon, automatic removal, session approval, muting, removal and, under **Advanced**, video, sound and privacy settings.
 - What a computer allows is set in Remote Connect on that computer. See [its configuration page](https://github.com/useremote/connect/blob/main/docs/configuration.md).
 

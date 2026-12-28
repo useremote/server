@@ -27,7 +27,7 @@ const PROBLEM = /fail|refused|denied|declined|locked|error|couldn't|invalid|bloc
 
 export function dashboardReport(checks: Check[], generatedAt: string) {
   const s = getState();
-  const names = [s.server.instance_name, s.me?.name, s.me?.username,
+  const names = [s.me?.name, s.me?.username,
     ...s.devices.flatMap(d => [d.name, d.owner?.name]), ...s.otherDevices.flatMap(d => [d.name, d.owner?.name]),
     ...s.users.flatMap(u => [u.name, u.username])].filter((n): n is string => !!n);
   const problems = s.events.filter(e => PROBLEM.test(e.text)).slice(0, 15);

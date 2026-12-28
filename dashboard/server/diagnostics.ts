@@ -222,8 +222,8 @@ function checkDisk(ctx: Context): Check {
 async function checkCertificate(ctx: Context): Promise<Check> {
   const { settings } = settingsOf(ctx);
   const base = { id: "certificate", area: "security" as const, title: "HTTPS certificate" };
-  if (settings.mode === "proxy") return { ...base, status: "skip", detail: "Your proxy or tunnel handles HTTPS" };
-  if (settings.mode === "local") {
+  // In proxy mode the tunnel has its own for the public address, tested there. This one is for localhost.
+  if (settings.mode !== "lan") {
     if (!canTrust()) return { ...base, status: "skip", detail: "Only used on this computer" };
     return await localhostTrusted(ctx.dataDir) ? { ...base, status: "pass", detail: "Windows trusts the certificate for localhost" }
       : { ...base, status: "skip", detail: "Browsers warn about localhost until Windows trusts its certificate. You can do that under Address" };

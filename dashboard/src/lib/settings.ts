@@ -104,7 +104,6 @@ export function allows(field: Field, value: unknown) {
 const hiddenTabTip = "A background tab first gets a lighter stream, then a paused one, then lets the device go. Each step must come after the one before.";
 
 export const globalFields: Field[] = [
-  { section: "General", key: "instance_name", label: "Server name", control: "text", maxLength: 32, placeholder: "Computer name" },
   { section: "General", key: "native_host_enabled", label: "Allow desktop streaming", help: "Turning this off ends active streams.", control: "switch" },
   { section: "General", key: "check_updates", label: "Check for updates", control: "switch" },
   { section: "General", key: "reverify_minutes", label: "Ask for passkey again after", help: "Sensitive actions skip the prompt for this long after you confirm.", control: "select",

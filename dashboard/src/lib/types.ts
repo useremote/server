@@ -117,7 +117,6 @@ export interface Device {
   needsApproval?: boolean;
   policy?: DevicePolicy;
   health?: Health;
-  details: [label: string, value: string, tone?: "warning"][];
   activity: [text: string, when: string][];
   displays?: Display[];
   settings: DeviceSettings;
@@ -365,7 +364,6 @@ export type PersonalSettings = SessionSettings & {
  */
 export const defaultGlobalSettings = {
   // Server
-  instance_name: "",
   session_idle_timeout_minutes: 30,
   // A tab that stays in the background gets a lighter stream, then a paused one, then lets the device go (stream-focus.ts).
   focus_throttle_after_seconds: 15,

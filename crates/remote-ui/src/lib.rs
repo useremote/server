@@ -540,8 +540,8 @@ fn test_row(t: Test) -> Node {
         "fail" => icon("x-circle").class("text-kumo-danger"),
         _ => icon("minus-circle").class("text-kumo-subtle"),
     };
-    // What is wrong is the result. A test that passed or didn't run has nothing to add to its name.
-    let says = if matches!(t.status, "warn" | "fail") && !t.detail.is_empty() { format!("{}: {}", t.title, t.detail) } else { t.title.to_string() };
+    // What is wrong is the result, and so is why a test didn't run. One that passed has nothing to add to its name.
+    let says = if t.status != "pass" && !t.detail.is_empty() { format!("{}: {}", t.title, t.detail) } else { t.title.to_string() };
     let mut r = vec![span()
         .class("flex min-w-0 flex-1 items-start gap-2 py-1 text-sm text-kumo-default")
         .child(span().class("flex h-lh items-center").child(ic))

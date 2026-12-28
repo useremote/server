@@ -39,10 +39,11 @@ export function deviceStatus(device: Pick<Device, "status" | "health">) {
   return device.status !== "offline" && device.health?.enabled === false ? "Stopped" : statusLabel[device.status];
 }
 
-export function StatusBadge({ device }: { device: Pick<Device, "status" | "health"> }) {
+/** A dot and a word in a list. `pill` puts it in a badge, beside a page's title. */
+export function StatusBadge({ device, pill }: { device: Pick<Device, "status" | "health">; pill?: boolean }) {
   const label = deviceStatus(device);
   return (
-    <Badge appearance="dot" variant={device.health?.enabled === false || device.status === "offline" ? "error" : "success"} className="px-0 text-base font-normal ring-0">
+    <Badge appearance="dot" variant={device.health?.enabled === false || device.status === "offline" ? "error" : "success"} className={pill ? "shrink-0" : "px-0 text-base font-normal ring-0"}>
       {label}
     </Badge>
   );

@@ -7,7 +7,7 @@ import { config } from "./config.ts";
 import { HttpError, cookies, jsonBody, send, text, type Routes } from "./http.ts";
 import { checkNewPassword, hashPassword, verifyPassword } from "./password.ts";
 import { countFailure, reserve } from "./reverify.ts";
-import { hashToken, identity, load, memberAccount, recentlyVerified, update, type AuthData, type MemberAccount } from "./store.ts";
+import { hashToken, identity, load, memberAccount, requireStepUp, update, type AuthData, type MemberAccount } from "./store.ts";
 
 /** The signed-in member's account id and session token. The Owner has no member account. */
 function signedInMember(req: IncomingMessage, d: AuthData) {
@@ -61,10 +61,7 @@ export const memberRoutes: Routes = {
       } finally {
         release();
       }
-    } else if (!recentlyVerified(d0, token)) {
-      // A first password needs a fresh sign-in, as the Owner's sign-in changes do.
-      throw new HttpError(403, "Sign out and sign in again before changing your sign-in details.");
-    }
+    } else requireStepUp(d0, token); // A first password needs a recent confirmation, as the Owner's sign-in changes do.
     const hash = await hashPassword(checkNewPassword(body.next));
     const result = update(d => {
       if (signedInMember(req, d).id !== id) throw new HttpError(401, "Sign in again.");

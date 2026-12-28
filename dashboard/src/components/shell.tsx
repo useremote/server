@@ -179,7 +179,6 @@ function AccountMenu({ collapsed }: { collapsed: boolean }) {
 const Label = ({ children }: { children: ReactNode }) => <span className={cx("block w-[calc(var(--sidebar-width)-5rem)] shrink-0 truncate", FADE)}>{children}</span>;
 
 function AppSidebar() {
-  const name = useStore(s => s.server.instance_name);
   const { path } = useLocation();
   const devices = useStore((s) => s.devices);
   const collapsed = useCollapsed();
@@ -187,26 +186,25 @@ function AppSidebar() {
   const admin = useStore((s) => isAdmin(s.me));
   const pinned = devices.filter((d) => d.pinned);
   const onSettings = path.startsWith("/settings");
-  const brand = name || BRAND;
   // The update check is the owner's. The server refuses it for members.
   return (
     <Sidebar data-icons={collapsed ? "" : undefined}>
       <Sidebar.Header className="h-[58px] border-b border-kumo-line px-4">
         <Tooltip
-          content={brand}
+          content={BRAND}
           side="right"
           disabled={!collapsed}
           render={
             <a
               href="/devices"
-              aria-label={collapsed ? brand : undefined}
+              aria-label={collapsed ? BRAND : undefined}
               onClick={(e) => (e.preventDefault(), navigate("/devices"))}
               className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-md text-base font-semibold text-kumo-default focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none"
             >
               <BrandMark />
               {/* 64px is the 16px of padding on both sides, the mark and the gap after it. */}
               <span className={cx("flex w-[calc(var(--sidebar-width)-64px)] shrink-0 items-center gap-2", FADE)}>
-                <span className="truncate">{brand}</span>
+                <span className="truncate">{BRAND}</span>
                 <BuildChannelBadge />
               </span>
             </a>
@@ -303,7 +301,6 @@ function StaleBanner() {
 }
 
 export function AppShell({ crumbs, children }: { crumbs: Crumb[]; children: ReactNode }) {
-  const name = useStore(s => s.server.instance_name);
   const endsAt = useStore(s => s.me?.expiresAt);
   const title = crumbs[crumbs.length - 1]?.label;
   const { path } = useLocation();
@@ -334,9 +331,9 @@ export function AppShell({ crumbs, children }: { crumbs: Crumb[]; children: Reac
           onClick={(e) => { e.preventDefault(); const main = document.getElementById("main"); main?.focus(); }}>Skip to content</a>
         <header className="flex h-[58px] shrink-0 items-center gap-1 border-b border-kumo-line px-3">
           <SidebarToggle />
-          {/* On a phone the server's name gives way to the page's place when there is more than one crumb. */}
+          {/* On a phone the app's name gives way to the page's place when there is more than one crumb. */}
           <div className={cx("min-w-0 items-center gap-2 md:hidden", crumbs.length > 1 ? "hidden" : "flex")}>
-            <span className="truncate text-sm font-medium">{name || BRAND}</span>
+            <span className="truncate text-sm font-medium">{BRAND}</span>
             <BuildChannelBadge />
           </div>
           <LinkProvider component={BreadcrumbAnchor}>

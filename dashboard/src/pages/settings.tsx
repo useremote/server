@@ -9,7 +9,7 @@ import { isOwnerAccount } from "../lib/owner";
 import { automaticReset, changeSetting, globalFields, personalFields, QUALITY, sessionFields } from "../lib/settings";
 import { backend } from "../lib/backend";
 import { navigate, Redirect } from "../lib/router";
-import { AdvancedSection, PageHeader, SaveBar, SettingRow } from "../components/common";
+import { AdvancedSection, PageHeader, SaveBar, SettingRow, SettingsSection } from "../components/common";
 import { ScopeSettings } from "../components/scope-settings";
 import { VersionRow } from "../components/update";
 import { TransferOwnership } from "../components/transfer-ownership";
@@ -84,18 +84,19 @@ function Server() {
   const dirty = (Object.keys(draft) as (keyof ServerSettings)[]).some(k => draft[k] !== saved[k]);
   const change = (key: string, value: SettingValue) => setDraft(d => changeSetting(d, key, value));
   // Desktop streaming is on unless an older version turned it off: only then is there anything to choose.
-  const general = [...pick("instance_name", "General"), ...(saved.native_host_enabled ? [] : pick("native_host_enabled", "General"))];
+  const general = saved.native_host_enabled ? [] : pick("native_host_enabled", "General");
   const settings = { values: draft, onChange: change, defaults: defaultGlobalSettings,
     onResetMany: (entries: Record<string, SettingValue>) => setDraft(d => ({ ...d, ...entries })) };
+  const rows = <>
+    {owner && <AdminsAddDevices />}
+    {owner && <SettingRow label="Diagnostics">
+      <Button onClick={() => navigate("/settings/diagnostics")}>Run tests</Button>
+    </SettingRow>}
+    <VersionRow />
+  </>;
   return (
     <>
-      <ScopeSettings fields={general} {...settings} extraRows={{ General: <>
-        {owner && <AdminsAddDevices />}
-        {owner && <SettingRow label="Diagnostics">
-          <Button onClick={() => navigate("/settings/diagnostics")}>Run tests</Button>
-        </SettingRow>}
-        <VersionRow />
-      </> }} />
+      {general.length > 0 ? <ScopeSettings fields={general} {...settings} extraRows={{ General: rows }} /> : <SettingsSection title="General">{rows}</SettingsSection>}
       <AdvancedSection>
         <ScopeSettings fields={advancedFields} {...settings} />
         {owner && <div className="flex justify-end border-t border-kumo-line pt-4"><TransferOwnership /></div>}

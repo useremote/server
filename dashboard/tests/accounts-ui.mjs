@@ -230,6 +230,36 @@ try {
     assert.ok(load().members.some(m => m.id === "account-ray"), "cancelling keeps the account");
     await p.close();
   }
+  // A passkey that stopped working: an old sign-in asks for the password in a popup, then deletes it.
+  {
+    const { p, dialog } = await sessionFor("kim", "Kim Lee", "password", { password: real, passkeys: [{ id: "k2", name: "Broken key", kind: "manager", publicKey: "x", counter: 0, createdAt: new Date().toISOString() }] });
+    await button("Cancel", dialog).click();
+    update(d => { for (const s of Object.values(d.sessions)) if (s.member === "account-kim") s.verifiedAt = Date.now() - 3600_000; });
+    const kim = () => load().members.find(m => m.id === "account-kim");
+    const askToDelete = async () => {
+      await button("More for Broken key", p).click();
+      await p.getByRole("menuitem", { name: "Delete" }).click();
+      await button("Delete", p.getByRole("alertdialog").or(p.getByRole("dialog")).filter({ hasText: "Delete Broken key?" })).click();
+      await confirmDialog(p).waitFor();
+    };
+    await askToDelete();
+    await button("Cancel", confirmDialog(p)).click();
+    await confirmDialog(p).waitFor({ state: "hidden" });
+    assert.equal(kim().passkeys.length, 1, "cancelling keeps the passkey");
+    await askToDelete();
+    if (process.env.REMOTE_EVIDENCE) await p.screenshot({ path: join(process.env.REMOTE_EVIDENCE, "passkey-delete-confirm.png") });
+    await confirmDialog(p).getByLabel("Password").fill("test-password-1");
+    await button("Confirm", confirmDialog(p)).click();
+    await p.getByText("Passkey deleted").first().waitFor();
+    assert.equal(kim().passkeys.length, 0);
+    // Setting up the authenticator app from an old sign-in asks the same way, over its own dialog.
+    update(d => { for (const s of Object.values(d.sessions)) if (s.member === "account-kim") s.verifiedAt = Date.now() - 3600_000; });
+    await button("Set up", p).click();
+    await confirmDialog(p).getByLabel("Password").fill("test-password-1");
+    await button("Confirm", confirmDialog(p)).click();
+    await p.getByAltText("QR code for your authenticator app").waitFor();
+    await p.close();
+  }
   // No password, passkey or authenticator app: the typed username is all it takes after a recent sign-in.
   {
     const { p, dialog } = await sessionFor("nia", "Nia Orr", "password", {}, false);

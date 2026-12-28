@@ -276,7 +276,7 @@ fn overview(v: &ServerView, cx: &mut Cx<Msg>, s: &Status, c: &ConfigInfo) -> Vec
         btn("power", button(v.power.map_or("Starting", |p| p.label())).loading(true).disabled(true))
     } else if running {
         cx.on_click("power", Msg::StopAsk);
-        btn("power", ends("Stop"))
+        btn("power", destructive("Stop"))
     } else {
         cx.on_click("power", Msg::StartServer);
         btn("power", primary("Start"))
@@ -397,8 +397,8 @@ fn overview(v: &ServerView, cx: &mut Cx<Msg>, s: &Status, c: &ConfigInfo) -> Vec
         nav_row(cx, "nav-backups", "Backups", &last_backup, None, Msg::Go(Page::Backups)),
         nav_row(cx, "nav-help", "Diagnostics", &tests, Some(mark), Msg::Go(Page::Help)),
     ]);
-    out.push(section("This computer", None, computer));
     out.extend(address::view(v, cx, s, c));
+    out.push(section("This computer", None, computer));
     out
 }
 

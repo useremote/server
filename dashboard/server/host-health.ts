@@ -78,7 +78,7 @@ function readVirtualDisplay(raw: unknown): VirtualDisplay | undefined {
     driver: VIRTUAL_DRIVERS.find(d => d === v.driver) };
 }
 /** What the host app says about itself. Kept after it disconnects, until the dashboard restarts. */
-export type System = { os?: string; version?: string; hardware?: { processor?: string; graphics?: string; ramMiB?: number; engine?: string } };
+export type System = { os?: string; version?: string };
 
 export function healthReport(message: HostMessage): (Health & System) | undefined {
   const h = message as unknown as Health & System & { files?: { restricted?: boolean } };
@@ -97,8 +97,6 @@ export function healthReport(message: HostMessage): (Health & System) | undefine
   return { level, localAllow, enabled: h.enabled, uptime: h.uptime, engineUptime: h.enabled ? seconds(h.engineUptime) : undefined, appUptime: seconds(h.appUptime),
     cpu: percent(h.cpu), memory: percent(h.memory), monitors: h.monitors.map(({id, name, hdr, primary}) => ({id, name,
       hdr: typeof hdr === "boolean" ? hdr : undefined, primary: primary === true ? true : undefined })),
-    hardware: { processor: label(h.hardware?.processor, 160), graphics: label(h.hardware?.graphics, 512),
-      ramMiB: seconds(h.hardware?.ramMiB), engine: label(h.hardware?.engine, 40)?.match(/^[a-f0-9]{40}$/i)?.[0] },
     os: label(h.os, 100), version: label(h.version, 32), codecs: readEncoders(h.codecs),
     restrictedFiles: h.files?.restricted === true,
     liveAccess: h.liveAccess === true,

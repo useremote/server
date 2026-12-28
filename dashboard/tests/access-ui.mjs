@@ -352,10 +352,10 @@ try {
   assert.equal(load().owner.name, "Owner Renamed");
   await shot("account-settings");
   await page.goto(origin + "/settings/server", { waitUntil: "networkidle" });
-  await page.getByLabel("Server name", { exact: true }).first().fill("Lab");
+  await page.getByRole("heading", { name: "General", exact: true }).waitFor();
+  await button("Run tests").waitFor();
+  assert.equal(await page.getByLabel("Server name", { exact: true }).count(), 0);
   await shot("global-mobile");
-  await Promise.all([page.waitForResponse(r => r.url().endsWith("/api/dashboard")), button("Save changes").click()]);
-  assert.equal(load().server.instance_name, "Lab");
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.goto(origin + "/devices/" + "a".repeat(32) + "/settings");
   await page.getByRole("heading", { name: "General", exact: true }).waitFor();
@@ -402,13 +402,11 @@ try {
   await page.goto(origin + "/devices/" + id);
   await page.getByRole("heading", { name: "Test desktop" }).waitFor();
   await shot("device-owner");
-  // Device tabs sit between Overview and Settings. Health and details are one Details section.
+  // Device tabs sit between Overview and Settings.
   // The computer is offline, so the dashboard cannot tell whether it allows a terminal and keeps the tab.
   await page.getByRole("tab", { name: "Settings" }).waitFor();
   await page.waitForTimeout(800);
   assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Files", "Terminal", "Settings"]);
-  assert.equal(await page.getByRole("heading", { name: "Health", exact: true }).count(), 0, "Health is part of Details");
-  // This computer never reported anything, so there is no empty Details section.
   assert.equal(await page.getByRole("heading", { name: "Details", exact: true }).count(), 0);
   await page.getByRole("tab", { name: "Files" }).click();
   await page.getByText("Files aren't available", { exact: true }).waitFor();
@@ -459,7 +457,6 @@ try {
   await member.goto(origin + "/settings");
   await member.getByRole("tab", { name: "Preferences", exact: true }).waitFor();
   // Server settings are for Admins and the Owner: a User doesn't see them, and the server doesn't send them.
-  assert.equal(await member.getByLabel("Server name", { exact: true }).count(), 0);
   assert.equal(await member.getByLabel("End idle sessions after", { exact: true }).count(), 0);
   assert.equal(await member.getByRole("tab", { name: "Server", exact: true }).count(), 0);
   assert.equal(await member.evaluate(() => fetch("/api/dashboard").then(r => r.json()).then(j => "server" in j)), false);

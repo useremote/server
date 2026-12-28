@@ -324,10 +324,15 @@ const accepts: Record<Kind, { yes: ("passkey" | "2fa" | "password")[]; no: ("pas
   nothing: { yes: [], no: [] },
 };
 
-test("a password alone can't remove the passkey or authenticator app, then delete the account", async () => {
+test("a password alone can't remove the authenticator app, nor a passkey of an account without a password, then delete the account", async () => {
   for (const kind of ["passkey", "2fa"] as const) {
     const me = seed(`strip-${kind}`);
     withMethods(me.id, kind);
+    if (kind === "passkey") update(d => {
+      const auth = d.members!.find(m => m.id === me.id)!;
+      auth.password = null as never;
+      auth.passkeys!.push(stubPasskey(me.id + "-spare")); // the last way in can't be removed at all
+    });
     confirmedAs(me.cookie, "password");
     const strip = kind === "passkey"
       ? await api(`/api/passkeys/${encodeURIComponent(me.id + "-key")}`, "DELETE", undefined, me.cookie)
@@ -341,6 +346,35 @@ test("a password alone can't remove the passkey or authenticator app, then delet
       : await api("/api/totp", "DELETE", undefined, me.cookie);
     assert.ok(again.status < 300, `a ${kind} confirmation may remove it (got ${again.status})`);
   }
+});
+
+test("a passkey that stopped working can be deleted with the password", async () => {
+  const setUp = (name: string, totp = false) => {
+    const me = seed(name);
+    withMethods(me.id, "passkey");
+    update(d => {
+      const auth = d.members!.find(m => m.id === me.id)!;
+      auth.password = { hash, changedAt: new Date().toISOString() };
+      if (totp) auth.totp = { secret: "JBSWY3DPEHPK3PXP", enabledAt: new Date().toISOString(), lastStep: 0 };
+    });
+    return { me, remove: () => api(`/api/passkeys/${encodeURIComponent(me.id + "-key")}`, "DELETE", undefined, me.cookie) };
+  };
+  const { me, remove } = setUp("broken-key");
+  for (const [how, age] of [["password", OLD], [undefined, 0]] as const) {
+    confirmedAs(me.cookie, how, age);
+    const asked = await remove();
+    assert.equal(asked.status, 403);
+    assert.equal(((await asked.json()) as { reverify?: boolean }).reverify, true, "the dashboard asks instead of sending the person to sign in again");
+  }
+  confirmedAs(me.cookie, "password");
+  assert.equal((await remove()).status, 204);
+  assert.deepEqual(load().members!.find(m => m.id === me.id)!.passkeys, []);
+
+  const second = setUp("broken-key-2fa", true);
+  confirmedAs(second.me.cookie, "password");
+  assert.equal((await second.remove()).status, 403, "with an authenticator app the password needs its code");
+  confirmedAs(second.me.cookie, "2fa");
+  assert.equal((await second.remove()).status, 204);
 });
 
 test("deleting your own account asks for what you have set up, and nothing more", async () => {

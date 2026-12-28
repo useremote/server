@@ -50,7 +50,7 @@ import { clearSetupSecret, ensureSetupSecret, setupSecretMatches, trustedLocalSe
 import { dataDirOf } from "./server-config.ts";
 import {
   accessEnd, accountByUsername, changeCredentials, createSession, requireRevision, endOtherSessions, endSession, load, identity, memberAccount, memberSession, newAccountId,
-  ownerUserId, pendingApproval, recentlyVerified, requireStrongStepUp, roleOf, sessionIsValid, update, usernameOf,
+  hashToken, ownerUserId, pendingApproval, requireStepUp, requireStrongStepUp, roleOf, sessionIsValid, update, usernameOf,
   type AuthData, type MemberAccount, type Owner, type Person, type Role, type StoredPasskey, type Verified,
 } from "./store.ts";
 
@@ -454,23 +454,28 @@ function keepsAWayIn(d: AuthData) {
 
 // A stale session must not be able to enroll its own sign-in method or disable the second factor.
 function requireRecent(req: IncomingMessage, data = load()) {
-  const token = cookies(req)[config.sessionCookie];
-  if (!token || !recentlyVerified(data, token)) throw new HttpError(403, "Sign out and sign in again before changing your sign-in details.");
+  requireStepUp(data, cookies(req)[config.sessionCookie]);
   return data;
 }
 
 /**
  * Removing a passkey or the authenticator app weakens how the account confirms itself, and account deletion asks only
- * for what the account has left. So an account with a passkey, or a password and authenticator app, removes either only
- * after confirming with one of them: a password alone can't strip the second factor and then delete the account.
+ * for what the account has left. So an account with an authenticator app, or without a password, removes either only
+ * after confirming with a passkey or a password and code: a password alone can't strip the second factor and then
+ * delete the account. Without an authenticator app the password signs in by itself, and can add a passkey to confirm
+ * with, so it may also remove one. Otherwise nobody could delete a passkey that stopped working.
  */
-function requireStrongToWeaken(req: IncomingMessage, auth: AuthData | MemberAccount, d: AuthData) {
-  if (auth.passkeys?.length || (auth.password && auth.totp)) requireStrongStepUp(d, cookies(req)[config.sessionCookie]);
+function requireProofToWeaken(req: IncomingMessage, auth: AuthData | MemberAccount, d: AuthData) {
+  const token = cookies(req)[config.sessionCookie];
+  if (auth.totp || !auth.password) return requireStrongStepUp(d, token);
+  requireStepUp(d, token);
+  if (!d.sessions[hashToken(token!)]?.verifiedWith) throw new HttpError(403, "Confirm it's you to continue.", { reverify: true });
 }
 
-function changeFactors(req: IncomingMessage, revision: string, change: (auth: AuthData | MemberAccount, d: AuthData) => void) {
+/** `started`: this session proved who it is when it began this change, and the browser's prompt or the app's code took a while. */
+function changeFactors(req: IncomingMessage, revision: string, change: (auth: AuthData | MemberAccount, d: AuthData) => void, started = false) {
   return changeCredentials(revision, d => {
-    requireRecent(req, d);
+    if (!started) requireRecent(req, d);
     const token = cookies(req)[config.sessionCookie];
     const { member } = currentAccount(req, d);
     if (pendingApproval(d, token)) throw new HttpError(403, "Waiting for approval.");
@@ -552,7 +557,7 @@ export const protectedRoutes: Routes = {
       if (d.passkeys.some(x => x.id === passkey.id) || d.members?.some(m => m.passkeys?.some(x => x.id === passkey.id)))
         throw new HttpError(409, "That passkey is already added.");
       (auth.passkeys ??= []).push(passkey);
-    });
+    }, true);
     send(res, 200, next, [clearPending]);
   },
 
@@ -574,7 +579,7 @@ export const protectedRoutes: Routes = {
   "DELETE /api/passkeys/:id": async (req, res, { id }) => {
     changeFactors(req, load().revision, (auth, d) => {
       if (!auth.passkeys?.some((p) => p.id === id)) throw new HttpError(404, "That passkey doesn't exist any more.");
-      requireStrongToWeaken(req, auth, d);
+      requireProofToWeaken(req, auth, d);
       auth.passkeys = auth.passkeys.filter((p) => p.id !== id);
       if (auth === d) keepsAWayIn(d);
       else if (!auth.passkeys.length && !auth.password)
@@ -585,16 +590,20 @@ export const protectedRoutes: Routes = {
 
   "PUT /api/password": async (req, res) => {
     const body = await jsonBody<{ current: string; next: string }>(req);
-    const d0 = requireRecent(req);
+    const d0 = load();
     const { person, member } = currentAccount(req, d0);
     // Checked before the password: nobody else may use this to guess it.
     if (member !== undefined) throw new HttpError(403, "Only the Owner can change this password.");
     const { password, revision } = d0;
+    // The current password is the same proof the dashboard would ask for, unless a code belongs to it.
+    const proven = !!password && !d0.totp;
+    if (!proven) requireRecent(req, d0);
     if (password) {
       const release = reserve("Password", person.id);
       try {
         if (!(await verifyPassword(typeof body.current === "string" ? body.current : "", password.hash))) {
           countFailure("Password", person.id);
+          failedSignIn(d0.owner!.id, person.username, "Password change refused", clientAddress(req));
           throw new HttpError(401, "Your current password isn't right.");
         }
       } finally {
@@ -606,7 +615,7 @@ export const protectedRoutes: Routes = {
       endOtherSessions(d, token);
       d.password = { hash, changedAt: new Date().toISOString() };
       return d;
-    });
+    }, !proven);
     send(res, 200, settings(d));
   },
 
@@ -629,13 +638,13 @@ export const protectedRoutes: Routes = {
     const next = changeFactors(req, step.p.revision, auth => {
       if (auth.password?.hash !== step.p.passwordHash) throw new HttpError(409, "Your password changed. Start again.");
       auth.totp = { secret: step.p.secret!, enabledAt: new Date().toISOString(), lastStep: used! };
-    });
+    }, true);
     send(res, 200, next, [clearPending]);
   },
 
   "DELETE /api/totp": async (req, res) => {
     const next = changeFactors(req, load().revision, (auth, d) => {
-      requireStrongToWeaken(req, auth, d);
+      requireProofToWeaken(req, auth, d);
       if (auth === d) d.totp = null;
       else delete (auth as MemberAccount).totp;
     });

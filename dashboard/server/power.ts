@@ -5,8 +5,8 @@
 // (Remote Connect's src/power.rs). A request needs, in order:
 // - the person's own sign-in session, and that they manage the device and can control it (access.ts);
 // - the device's current host connection, with the credential the device is registered with;
-// - an action the host offers now: it offers only what was allowed on the computer itself, and nothing under its
-//   emergency lock;
+// - an action the host offers now: it offers only what was allowed on the computer itself, and nothing while
+//   its connections are stopped;
 // - a confirmation they gave in a dialog: a single-use intent, bound to the session, device, action and host
 //   connection, that expires;
 // - no other power request waiting for that computer, and at most a few per device in ten minutes.
@@ -85,7 +85,7 @@ function target(d: AuthData, deviceId: string) {
 function unavailable(d: AuthData, deviceId: string, action: PowerAction) {
   try {
     const { link } = target(d, deviceId);
-    return link.power.actions.includes(action) ? undefined : "Turned off or blocked in Remote Connect on this device.";
+    return link.power.actions.includes(action) ? undefined : "Turned off in Remote Connect on this device.";
   } catch (e) {
     return e instanceof HttpError ? e.message : "Unavailable.";
   }

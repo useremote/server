@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Empty } from "@cloudflare/kumo/components/empty";
 import { Switch } from "@cloudflare/kumo/components/switch";
-import { Meter } from "@cloudflare/kumo/components/meter";
 import { Tabs } from "@cloudflare/kumo/components/tabs";
 import { Text } from "@cloudflare/kumo/components/text";
 import { call } from "../lib/remote-backend";
@@ -14,7 +13,7 @@ import { deviceFields, type Field } from "../lib/settings";
 import { navigate } from "../lib/router";
 import { actions, openDialog, toasts, useStore } from "../lib/store";
 import { deviceIcon } from "../lib/icons";
-import { AdvancedSection, Card, DashboardRefreshButton, LocalTimestamp, Meta, PinToggle, Row, SaveBar, SettingRow, SettingsSection, StatusBadge, deviceStatus } from "../components/common";
+import { AdvancedSection, Card, DashboardRefreshButton, LocalTimestamp, Meta, PinToggle, Row, SaveBar, SettingRow, SettingsSection, StatusBadge } from "../components/common";
 import { DeviceMenu } from "../components/dialogs";
 import { ScopeSettings } from "../components/scope-settings";
 import { AppShell } from "../components/shell";
@@ -25,8 +24,6 @@ import { DevicePolicySettings, policyFrom, policyValues, type PolicyKey, type Po
 import { DeviceExpiry } from "../components/device-expiry";
 import { PermissionPromptCode } from "../components/permission-prompts";
 import { FileManager } from "./files";
-import { connectUnavailable } from "./connect";
-import { InfoTip } from "../components/tip";
 
 type DeviceTab = "overview" | "files" | "terminal" | "settings";
 
@@ -56,7 +53,6 @@ export function DeviceHeader({ device, tab }: { device: Device; tab: DeviceTab }
   const files = !!device.manages || device.fileTransfer === true;
   const terminal = useTerminalTab(device.id, device.terminal === true);
   const Icon = deviceIcon(device.type);
-  const unavailable = connectUnavailable(device);
   // A tab appears only when it is allowed, except the one you are on.
   const tabs = [
     { value: "overview", label: "Overview" },
@@ -70,17 +66,14 @@ export function DeviceHeader({ device, tab }: { device: Device; tab: DeviceTab }
     <>
       {/* On a phone the state goes under the name and Connect under the tabs, so the tabs stay put from one tab to the next. */}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-        <div className="flex min-h-9 min-w-0 items-center gap-x-2 max-sm:flex-wrap">
+        <div className="flex min-h-9 min-w-0 items-center gap-2 max-sm:flex-wrap">
           <span className="flex min-w-0 items-center gap-2 max-sm:basis-full">
             <Icon size={24} className="shrink-0 text-kumo-default" aria-hidden />
             <Text as="h1" variant="heading" size="lg" truncate DANGEROUS_className="text-2xl leading-8">
               {device.name}
             </Text>
           </span>
-          <span className="flex shrink-0 items-center gap-2">
-            <StatusBadge device={device} />
-            {unavailable && <InfoTip about={`About ${deviceStatus(device)}`} tip={unavailable} />}
-          </span>
+          <StatusBadge device={device} pill />
         </div>
         <div className="ml-2 flex items-center gap-2">
           {tab === "overview" && <span className="flex max-sm:hidden"><DashboardRefreshButton /></span>}
@@ -91,6 +84,7 @@ export function DeviceHeader({ device, tab }: { device: Device; tab: DeviceTab }
           <DeviceAction device={device} />
         </div>}
         <Meta className="col-span-full">
+          {device.status === "offline" && Number.isFinite(Date.parse(device.lastUsed)) && <>Last seen <LocalTimestamp timestamp={device.lastUsed} inline /></>}
           {device.os}
           {device.address}
           {device.host}
@@ -115,86 +109,16 @@ function NotFound() {
   );
 }
 
-function HealthMeter({ label, value }: { label: string; value: number }) {
-  return (
-    <Meter
-      label={label}
-      value={value}
-      customValue={`${value}%`}
-      indicatorClassName={value >= 85 ? "from-kumo-warning via-kumo-warning to-kumo-warning" : undefined}
-    />
-  );
-}
-
-function percentage(value: number | undefined) {
-  return typeof value === "number" && value >= 0 && value <= 100 ? value : undefined;
-}
-
-function formatUptime(seconds: number | undefined) {
-  if (seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return;
-  const days = Math.floor(seconds / 86400);
-  const hours = Math.floor((seconds % 86400) / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  if (days > 0) return `${days} ${days === 1 ? "day" : "days"}${hours ? ` ${hours} h` : ""}`;
-  if (hours > 0) return `${hours} h${minutes ? ` ${minutes} min` : ""}`;
-  if (minutes > 0) return `${minutes} min`;
-  return `${Math.floor(seconds)} s`;
-}
-
-function Detail({ label, children, stacked }: { label: string; children: React.ReactNode; stacked?: boolean }) {
-  return (
-    <Row className={stacked ? "flex-col items-start gap-1 text-base" : "flex-wrap justify-between gap-y-1 text-base"}>
-      <span className="text-kumo-subtle">{label}</span>
-      <span className="min-w-0 break-words">{children}</span>
-    </Row>
-  );
-}
-
 export function DeviceOverviewPage({ id }: { id: string }) {
   const device = useStore((s) => s.devices.find((d) => d.id === id));
   const terminals = useTerminals(!!device?.terminal);
   if (!device) return <NotFound />;
-  const offline = device.status === "offline";
-  const health = offline ? undefined : device.health;
-  const cpu = percentage(health?.cpu);
-  const memory = percentage(health?.memory);
-  const running = formatUptime(health?.uptime);
-  const hasMeters = cpu !== undefined || memory !== undefined;
-  const hasLastSeen = Number.isFinite(Date.parse(device.lastUsed));
-  const displays = device.displays ?? [];
-  const hasDetails = hasMeters || device.details.length > 0 || !!running || displays.length > 0 || (offline && hasLastSeen);
   return (
     <AppShell crumbs={[{ label: "Devices", href: "/devices" }, { label: device.name }]}>
       <DeviceHeader device={device} tab="overview" />
       <PermissionPromptCode device={device} />
       <DeviceActivity device={device} terminals={terminals} />
       {device.manages && <PeopleWithAccess device={device} />}
-      {hasDetails && <section className="grid min-w-0 content-start gap-2.5">
-        <Text as="h2" variant="heading">Details</Text>
-        <Card>
-          {hasMeters && (
-            <div className="grid gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-2">
-              {cpu !== undefined && <HealthMeter label="Processor in use" value={cpu} />}
-              {memory !== undefined && <HealthMeter label="Memory in use" value={memory} />}
-            </div>
-          )}
-          {offline && hasLastSeen && <Detail label="Last seen"><LocalTimestamp timestamp={device.lastUsed} /></Detail>}
-          {device.details.map(([key, value]) => <Detail key={key} label={key}>{value}</Detail>)}
-          {running && <Detail label="Running for">{running}</Detail>}
-          {displays.length > 0 && (
-            <Detail label="Displays">
-              <ul className="space-y-1.5 text-right">
-                {displays.map(display => (
-                  <li key={display.id}>
-                    {display.label}
-                    {display.resolution && <span className="text-kumo-subtle">, {display.resolution}</span>}
-                  </li>
-                ))}
-              </ul>
-            </Detail>
-          )}
-        </Card>
-      </section>}
       {device.activity.length > 0 && (
         <section className="grid min-w-0 content-start gap-2.5">
           <Text as="h2" variant="heading">Recent activity</Text>

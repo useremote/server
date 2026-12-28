@@ -66,7 +66,7 @@ async function dashboard() {
   const sleep = page.getByRole("menuitem", { name: "Sleep", exact: true });
   assert.equal(await sleep.innerText(), "Sleep");
   assert.equal(await sleep.isDisabled(), true);
-  const hint = page.getByText("Turned off or blocked in Remote Connect on this device.", { exact: true });
+  const hint = page.getByText("Turned off in Remote Connect on this device.", { exact: true });
   for (let step = 0; step < 8 && !(await sleep.evaluate(el => el === document.activeElement)); step++) await page.keyboard.press("ArrowDown");
   assert.ok(await sleep.evaluate(el => el === document.activeElement), "Arrow keys reach disabled Sleep");
   await hint.waitFor();
