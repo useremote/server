@@ -91,11 +91,13 @@ The certificate is self-signed (ECDSA P-256). It names the computer's hostname, 
 
 ## Diagnostics
 
-`diagnostics.ts` holds the [checks and fixes](troubleshooting.md#checks-and-fixes) for the command, the app and the dashboard. Each check is `{ id, area, title, status, detail, fix? }`, with `pass`, `warn`, `fail` or `skip` as the status and `{ id, label, needsConfirmation, needsAdmin }` as the fix.
+`diagnostics.ts` holds the [checks and fixes](troubleshooting.md#checks-and-fixes) for the command, the app and the dashboard. Each check is `{ id, area, title, status, detail, log?, fix? }`, with `pass`, `warn`, `fail` or `skip` as the status and `{ id, label, needsConfirmation, needsAdmin }` as the fix.
+
+`log` is what the check did, for **View log**: one line for each step or command, then `Result:`. A line that starts with two spaces answers the one above it. `steps.ts` collects the lines while a check runs, so a new step calls `step` or `note` there. A command's output of up to 3 lines is shown, a longer one is only counted. Each finished line goes through `scrub.ts`, which also serves Copy report, and is cut only after that.
 
 `GET /api/diagnostics` answers `{ generatedAt, checks }` to the Owner, and 403 to anyone else. `POST /api/diagnostics/fix` with `{ "id": "reissue-certificate" }` reissues the certificate. The request requires a recent identity confirmation (403 with `reverify: true` otherwise), records "Server repair" in the activity journal and answers `{ message, checks }`. Fixes that need administrator rights, a restart or a new address run only on the server's computer. Inside the server the `process` and `lock` checks are left out.
 
-Exports and reports have passwords, hashes, tokens, sessions, authenticator secrets, cookies, private keys, the setup code and long random strings removed. The certificate pin is public and stays.
+Exports, reports and logs of the tests have passwords, hashes, tokens, sessions, authenticator secrets, cookies, private keys, the setup code and long random strings removed. The certificate pin is public and stays.
 
 ## Shared sessions
 
@@ -181,7 +183,7 @@ Dashboard server (`dashboard/server`), beyond sign-in, the device relay in `devi
 - `history.ts`: the Owner's removal of ended sessions and ordinary activity. `activity.ts` holds the journal and its retention.
 - `browsers.ts`: a signed-in person's own browser sessions, which they can sign out.
 - `one-port.ts`, `localhost-certificate.ts`: http and https on one port, and the certificate for `https://localhost`. See [above](#http-and-https-on-one-port).
-- `server-config.ts`, `tls.ts`, `backup.ts`, `managed.ts`, `diagnostics.ts`, `diagnostics-routes.ts`: Remote Server's `server.json`, the `lan` mode certificate, `.rsbak` backups, what a running server does for the CLI (log file, status file, stop request, scheduled backups), and the checks and repairs shared with the CLI and the owner's `/api/diagnostics`.
+- `server-config.ts`, `tls.ts`, `backup.ts`, `managed.ts`, `diagnostics.ts`, `diagnostics-routes.ts`, `steps.ts`, `scrub.ts`: Remote Server's `server.json`, the `lan` mode certificate, `.rsbak` backups, what a running server does for the CLI (log file, status file, stop request, scheduled backups), and the checks and repairs, with their log, shared with the CLI and the owner's `/api/diagnostics`.
 
 Dashboard page (`dashboard/src`): `pages/` for devices, sessions, the connect and session pages, history, files, terminal, users, settings and account; `lib/stream.ts` and `lib/stream-adapt.ts` for the viewer and its adaptation; `lib/shortcuts.ts` (custom shortcuts), `lib/native-touch.ts`, `lib/preferences.ts` (viewer settings backup) and `lib/vt.ts` (the terminal's small VT emulator).
 

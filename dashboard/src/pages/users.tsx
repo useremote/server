@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { Badge } from "@cloudflare/kumo/components/badge";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Empty } from "@cloudflare/kumo/components/empty";
@@ -16,7 +16,6 @@ import { Avatar, Card, ConfirmDialog, copyText, DismissibleBanner, LocalTimestam
 import { AppShell } from "../components/shell";
 import { RoleBadge } from "../components/role-badge";
 import { AppLink } from "../lib/router";
-import { deviceIcon } from "../lib/icons";
 import { UserPermissions } from "../components/access-permissions";
 import { AccessPill, useNow } from "../components/access-countdown";
 import { DeleteAccountDialog, UsernameDialog } from "../components/account-dialogs";
@@ -28,43 +27,32 @@ function liveGrants(person: User) {
   return live.length ? live : grants;
 }
 
-const OWNED_SHOWN = 3;
-
-/** The devices a non-Owner owns, as icons beside their role: name on hover and focus, a link to each, and the rest on request. */
-function OwnedDevices({ person }: { person: User }) {
-  const [all, setAll] = useState(false);
-  const owned = person.role === "Owner" ? [] : person.owns ?? [];
-  const reachable = useStore((s) => s.devices);
-  if (!owned.length) return null;
-  return (
-    <span className={all ? "flex max-w-36 flex-wrap items-center gap-0.5" : "flex shrink-0 items-center gap-0.5"}>
-      {(all ? owned : owned.slice(0, OWNED_SHOWN)).map((d) => {
-        const Icon = deviceIcon(d.type);
-        const label = `${d.name}, owned by ${person.name}`;
-        // Only a device you can open is a link.
-        const icon = reachable.some((x) => x.id === d.id)
-          ? <AppLink href={`/devices/${d.id}`} aria-label={label} className="inline-flex size-6 items-center justify-center rounded-md text-kumo-default hover:bg-kumo-tint focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none"><Icon size={16} /></AppLink>
-          : <span tabIndex={0} role="img" aria-label={label} className="inline-flex size-6 items-center justify-center rounded-md text-kumo-subtle focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none"><Icon size={16} /></span>;
-        return <Tooltip key={d.id} content={d.name} render={icon} />;
-      })}
-      {!all && owned.length > OWNED_SHOWN && (
-        <Button size="sm" variant="ghost" shape="square" aria-label={`Show all ${owned.length} devices ${person.name} owns`} icon={<DotsThreeIcon />} onClick={() => setAll(true)} />
-      )}
-    </span>
-  );
-}
-
-/** The devices shared with a person, with View only said where that is all. */
+/** The devices a person can use, with "owner" or "View only" said where that is so. One you can open is a link. */
 function DevicesCell({ person }: { person: User }) {
-  // The Owner has no icons beside their role, so what they own is listed here too.
   const mine = useStore((s) => s.devices);
   // Only the Owner is told about every device. Anyone else may be looking at someone with devices they can't see.
   const all = useStore((s) => isOwner(s.me));
-  const owned = person.role === "Owner" ? (person.you ? mine.filter((d) => d.owns) : []).map((d) => d.name) : [];
-  const shared = liveGrants(person).filter((g) => g.device).map((g) => g.access === "view" ? `${g.device} (View only)` : g.device!);
-  const names = [...new Set([...owned, ...shared])];
-  if (!names.length) return <span className="text-kumo-subtle">{person.owns?.length ? "Nothing shared with them" : all || person.you ? "No devices" : "None you can see"}</span>;
-  return <span className="[overflow-wrap:anywhere]">{names.join(", ")}</span>;
+  // The server lists what everyone else owns. Your own as the Owner come from your devices.
+  const owned = person.role === "Owner" ? (person.you ? mine.filter((d) => d.owns) : []) : person.owns ?? [];
+  const shared = liveGrants(person).filter((g) => g.device && !owned.some((d) => d.id === g.deviceId));
+  const devices = [
+    ...owned.map((d) => ({ id: d.id, name: d.name, note: person.role === "Owner" ? "" : " (owner)" })),
+    ...shared.map((g) => ({ id: g.deviceId, name: g.device!, note: g.access === "view" ? " (View only)" : "" })),
+  ];
+  if (!devices.length) return <span className="text-kumo-subtle">{all || person.you ? "No devices" : "None you can see"}</span>;
+  return (
+    <span className="[overflow-wrap:anywhere]">
+      {devices.map((d, i) => (
+        <Fragment key={d.id}>
+          {i > 0 && ", "}
+          {mine.some((x) => x.id === d.id)
+            ? <AppLink href={`/devices/${d.id}`} className="rounded-sm hover:underline focus-visible:ring-2 focus-visible:ring-kumo-brand focus-visible:outline-none">{d.name}</AppLink>
+            : d.name}
+          {d.note}
+        </Fragment>
+      ))}
+    </span>
+  );
 }
 
 /** Awaiting approval, Invited or Expired, beside the name. The link's end is on hover, so the row stays free of dates. */
@@ -105,7 +93,7 @@ function LinkCountdown({ expiresAt, now }: { expiresAt: string; now: number }) {
   );
 }
 
-const invitationName = (i: OutgoingInvitation) => (i.role === "Admin" ? "Admin invitation" : "Invitation");
+const invitationDevices = (i: OutgoingInvitation) => i.devices.join(", ") || "No devices";
 
 /**
  * Invitations nobody has used yet, below the people. Nothing shows while there are none. The Owner sees every one, an Admin only their own; the server
@@ -160,7 +148,7 @@ function OutgoingInvitations() {
               <Table>
                 <Table.Header className="@max-2xl:hidden">
                   <Table.Row>
-                    <Table.Head>Invitation</Table.Head>
+                    <Table.Head>Devices</Table.Head>
                     <Table.Head className="whitespace-nowrap">Created by</Table.Head>
                     <Table.Head className="whitespace-nowrap">Expires in</Table.Head>
                     <Table.Head className="w-px"><span className="sr-only">Actions</span></Table.Head>
@@ -168,18 +156,17 @@ function OutgoingInvitations() {
                 </Table.Header>
                 <Table.Body data-motion-list="">
                   {live.map((i) => {
-                    const name = invitationName(i);
-                    const devices = i.devices.join(", ") || "No devices";
+                    const name = invitationDevices(i);
+                    const about = i.devices.length ? name : "the invitation without devices";
                     return (
                       <Table.Row key={i.id} data-testid="invitation-row" className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 @max-2xl:px-3 @max-2xl:py-3 @2xl:table-row">
                         <Table.Cell className="col-start-1 row-start-1 min-w-0 @max-2xl:p-0! @2xl:w-full @2xl:max-w-0 @2xl:align-middle">
                           <div className="grid min-w-0">
                             <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                               <span className="wrap-anywhere text-base text-kumo-default">{name}</span>
+                              {i.role === "Admin" && <RoleBadge role="Admin" />}
                             </span>
-                            <span className="truncate text-base text-kumo-subtle">
-                              {devices}{i.pinTries > 0 && `, ${i.pinTries} wrong ${i.pinTries === 1 ? "PIN" : "PINs"}`}
-                            </span>
+                            {i.pinTries > 0 && <span className="text-base text-kumo-subtle">{i.pinTries} wrong {i.pinTries === 1 ? "PIN" : "PINs"}</span>}
                           </div>
                         </Table.Cell>
                         <Table.Cell className="col-start-1 row-start-2 text-base @max-2xl:p-0! @max-2xl:text-kumo-subtle @2xl:align-middle @2xl:whitespace-nowrap">
@@ -192,14 +179,14 @@ function OutgoingInvitations() {
                           <div className="flex flex-wrap items-center gap-2 @2xl:flex-nowrap @2xl:justify-end">
                             {i.copyable ? (
                               <>
-                                <Button size="sm" loading={copying === i.id + "link"} aria-label={`Copy link for ${name}`} onClick={() => void copy(i, "link")}>Copy link</Button>
-                                <Button size="sm" loading={copying === i.id + "pin"} aria-label={`Copy PIN for ${name}`} onClick={() => void copy(i, "pin")}>Copy PIN</Button>
+                                <Button size="sm" loading={copying === i.id + "link"} aria-label={`Copy link for ${about}`} onClick={() => void copy(i, "link")}>Copy link</Button>
+                                <Button size="sm" loading={copying === i.id + "pin"} aria-label={`Copy PIN for ${about}`} onClick={() => void copy(i, "pin")}>Copy PIN</Button>
                               </>
                             ) : (
                               <Tooltip content="Made before invitations could be copied again. Delete it and create a new one if you need the link."
                                 render={<span tabIndex={0} className="text-base whitespace-nowrap text-kumo-subtle">Can't copy</span>} />
                             )}
-                            <RowAction label={`Delete ${name}`} tip="Delete invitation" icon={<TrashIcon className="text-kumo-danger" />}
+                            <RowAction label={`Delete the invitation for ${i.devices.length ? name : "no devices"}`} tip="Delete invitation" icon={<TrashIcon className="text-kumo-danger" />}
                               onClick={() => { setDeleting(i); setDeleteOpen(true); }} />
                           </div>
                         </Table.Cell>
@@ -216,7 +203,7 @@ function OutgoingInvitations() {
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title="Delete invitation?"
-        description={deleting ? `The link and PIN for ${invitationName(deleting)} stop working now.` : ""}
+        description="Its link and PIN stop working now."
         confirm="Delete invitation"
         onConfirm={async () => {
           if (deleting) await run(() => backend.deleteInvitation(deleting.id), "Couldn't delete the invitation", "Invitation deleted");
@@ -301,7 +288,7 @@ export function UsersPage() {
                   const mine = admin && manages(u);
                   const canPermit = mine && !u.you && !u.pendingApproval;
                   const canRemove = !u.you && !u.pendingApproval && managedGrants(u).length > 0;
-                  const canRename = mine && !!u.accountId && !!u.username;
+                  const canRename = mine && !u.pendingApproval && !!u.accountId && !!u.username;
                   const canApprove = waitingFor(u);
                   const hasMenu = canPermit || canRemove || canRename;
                   return (
@@ -325,7 +312,6 @@ export function UsersPage() {
                         <span className="flex flex-wrap items-center gap-1.5 @3xl:flex-nowrap">
                           <RoleBadge role={u.primaryOwner ? "Owner" : u.role} />
                           {!u.primaryOwner && <AccessPill expiresAt={u.expiresAt} />}
-                          <OwnedDevices person={u} />
                         </span>
                       </Table.Cell>
                       <Table.Cell className="col-start-2 row-start-2 min-w-0 @max-3xl:p-0! @max-3xl:text-kumo-subtle @3xl:w-full @3xl:max-w-0 @3xl:min-w-32 @3xl:align-middle">

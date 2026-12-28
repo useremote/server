@@ -136,6 +136,15 @@ impl Reads {
     }
 }
 
+/// A change that needs a restart, waiting for the person to agree to cutting off who is connected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Apply {
+    /// The network settings on Settings.
+    Settings,
+    /// The home network switch on Home.
+    Lan,
+}
+
 /// What an answer belongs to. The numbers are those of [`Reads`].
 #[derive(Clone, Debug)]
 pub enum Op {
@@ -164,6 +173,7 @@ pub enum Op {
     Trust(Option<String>),
     BackupCreate,
     BackupDelete,
+    PickBackup,
     Restore(String),
     ExportBackup,
     OpenDatabase,
@@ -212,13 +222,14 @@ pub enum Msg {
     FixAsk(Vec<Check>),
     FixConfirm,
     FixCancel,
+    TestLog(bool),
+    TestLogCopy,
     CopyReport,
     ReportCopy,
     ReportClose,
     DbShow,
     DbOpen,
     BackupCreate,
-    BackupsRefresh,
     BackupDeleteAsk(String, String),
     BackupDeleteCancel,
     BackupDeleteConfirm,
@@ -228,6 +239,8 @@ pub enum Msg {
     BackupUnit(&'static str),
     BackupTime(String),
     BackupScheduleSave,
+    /// Picks a backup file, then asks about it.
+    RestoreFile,
     RestoreAsk(Option<String>, String),
     RestoreConfirm,
     RestoreCancel,
@@ -246,6 +259,8 @@ pub enum Msg {
     Appearance(Appearance),
     Discard,
     SaveSettings,
+    ApplyConfirm,
+    ApplyCancel,
     OpenDataFolder,
     CheckUpdate,
     UpdateTick,
@@ -286,13 +301,12 @@ pub struct SetupState {
 #[derive(Default)]
 pub struct BackupState {
     pub creating: bool,
-    pub refreshing: bool,
     list_request: u64,
     pub deleting: bool,
     pub delete_ask: Option<(String, String)>,
     pub schedule: backup_schedule::Draft,
     pub schedule_open: bool,
-    /// A backup id, or None for a file picked after confirming; and how the dialog names it.
+    /// A backup id, or None for the file that was picked, whose path only the app knows; and how the dialog names it.
     pub restoring: Option<(Option<String>, String)>,
     pub keep: String,
     pub custom: String,
@@ -316,6 +330,10 @@ pub struct SettingsState {
     pub saved: Draft,
     pub port_error: String,
     pub saving: bool,
+    /// Waits for an answer, as people are connected.
+    pub apply: Option<Apply>,
+    /// They agreed to the restart after this save.
+    agreed: bool,
     reset_on_config: bool,
 }
 
@@ -350,6 +368,8 @@ pub struct ServerView {
     pub checks: Option<Vec<Check>>,
     pub checked_at: Option<f64>,
     pub checking: bool,
+    /// View log: what the tests did.
+    pub test_log: bool,
     pub backups: Vec<Backup>,
     /// The report shown before copying it.
     pub report: Option<String>,
@@ -422,6 +442,7 @@ impl ServerView {
             checks: None,
             checked_at: None,
             checking: false,
+            test_log: false,
             backups: vec![],
             report: None,
             reporting: false,
@@ -533,7 +554,7 @@ impl ServerView {
     pub fn closable(&self) -> Vec<String> {
         let running = self.running();
         let mut out = vec![];
-        if self.restart_needed && running {
+        if self.restart_needed && running && self.power.is_none() {
             out.push("restart".to_string());
         }
         if self.checks.iter().flatten().any(|c| c.id == "firewall" && view::fixable(c)) {
@@ -559,6 +580,17 @@ impl ServerView {
 
     pub fn dirty(&self) -> bool {
         self.st.draft != self.st.saved
+    }
+
+    /// Whether a restart cuts someone off, so it asks first.
+    pub(crate) fn cuts_off(&self) -> bool {
+        self.running() && self.status.as_ref().is_some_and(|s| s.connected > 0)
+    }
+
+    /// Whether saving the network settings asks first: it cuts people off, or Windows may ask to let the home network in.
+    /// That question never comes unannounced, and without it Windows asks on its own terms and allows far more.
+    pub(crate) fn asks_to_restart(&self, mode: &str) -> bool {
+        self.cuts_off() || self.running() && self.windows() && mode == "lan"
     }
 
     // ------------------------------------------------------------ calls
@@ -678,10 +710,13 @@ impl ServerView {
         if next != before {
             self.confirm = None;
             self.report = None;
+            self.test_log = false;
             self.info = None;
+            self.st.apply = None;
             self.bk.restoring = None;
             self.bk.creating = false;
             if next == Page::Backups {
+                self.refresh_backups();
                 if let Some(c) = &self.config {
                     self.bk.reset_retention(c.settings.backups.keep_days);
                 }
@@ -729,19 +764,29 @@ impl ServerView {
         self.cli_owned(op, args);
     }
 
-    fn save_settings(&mut self) {
-        let d = self.st.draft.clone();
-        let saved = self.st.saved.clone();
+    /// The port as typed, or an error beside the field.
+    fn typed_port(&mut self) -> Option<u32> {
         self.st.port_error.clear();
-        let port = d.port.trim().parse::<u32>().ok().filter(|p| (1..=65535).contains(p) && d.port.trim() == p.to_string());
+        let typed = self.st.draft.port.trim();
+        let port = typed.parse::<u32>().ok().filter(|p| (1..=65535).contains(p) && typed == p.to_string());
         if port.is_none() {
             self.st.port_error = "Enter a port from 1 to 65535.".into();
             self.advanced = true;
         }
-        if !self.st.port_error.is_empty() {
-            return;
-        }
-        let port = port.unwrap_or_default();
+        port
+    }
+
+    /// Saves the home network switch the other way round.
+    fn save_lan(&mut self) {
+        self.st.draft.mode = if self.st.saved.mode == "lan" { "local" } else { "lan" }.into();
+        self.st.saving = true;
+        self.cli_owned(Op::SaveSettings, vec!["config".into(), "set".into(), "mode".into(), self.st.draft.mode.clone()]);
+    }
+
+    fn save_settings(&mut self) {
+        let Some(port) = self.typed_port() else { return };
+        let d = self.st.draft.clone();
+        let saved = self.st.saved.clone();
         // Order matters: a mode switch resets the address, discovery and proxy trust, so later pairs override it.
         let mut args = vec!["config".to_string(), "set".into()];
         let mut pair = |k: &str, v: String| {
@@ -804,12 +849,8 @@ impl ServerView {
                 self.address_landed(n);
             }
             Op::Backups(request) => {
-                if request != self.bk.list_request { return; }
-                let requested = std::mem::take(&mut self.bk.refreshing);
-                match r {
-                    Ok(v) => self.backups = serde_json::from_value(v["backups"].clone()).unwrap_or_default(),
-                    Err(e) if requested => self.fail("The backups list couldn't be refreshed", e),
-                    Err(_) => {}
+                if request == self.bk.list_request && let Ok(v) = r {
+                    self.backups = serde_json::from_value(v["backups"].clone()).unwrap_or_default();
                 }
             }
             Op::Checks => {
@@ -835,6 +876,10 @@ impl ServerView {
                     Ok(_) => {
                         if kind != Power::Stopping {
                             self.restart_needed = false;
+                        }
+                        // The firewall may still keep other devices from the port or address it uses now.
+                        if kind == Power::Restarting {
+                            self.run_checks();
                         }
                     }
                     Err(e) => {
@@ -892,19 +937,30 @@ impl ServerView {
             }
             Op::SaveSettings => {
                 self.st.saving = false;
+                let agreed = std::mem::take(&mut self.st.agreed);
                 match r {
                     Ok(v) => {
-                        let restart = v["restartNeeded"].as_bool() == Some(true);
+                        let needed = v["restartNeeded"].as_bool() == Some(true);
+                        // Whoever connected meanwhile isn't cut off without a question: the banner offers the restart.
+                        let now = needed && self.running() && !self.busy() && (agreed || !self.asks_to_restart(&self.st.draft.mode));
                         self.st.reset_on_config = true;
                         // The switch on Home shows it.
                         if self.page == Page::Settings {
-                            self.tell("Settings saved", None);
+                            self.tell("Settings saved", now.then(|| "The server restarts to use them.".into()));
                         }
                         self.refresh_config();
                         self.refresh_status();
-                        if restart {
+                        if needed {
                             self.restart_needed = true;
                             self.hidden.retain(|h| h != "restart");
+                        }
+                        if now {
+                            // The dialog before this said that Windows may ask (`asks_to_restart`).
+                            let mut args = vec!["restart"];
+                            if agreed && self.st.draft.mode == "lan" {
+                                args.push("--firewall");
+                            }
+                            self.act(Power::Restarting, &args, "The server didn't restart");
                         }
                     }
                     Err(e) => {
@@ -998,6 +1054,14 @@ impl ServerView {
                 }
                 self.refresh_backups();
             }
+            Op::PickBackup => match r {
+                Ok(v) => {
+                    if let Some(name) = v.as_str().filter(|_| self.page == Page::Backups && !self.busy()) {
+                        self.bk.restoring = Some((None, fmt::short(name)));
+                    }
+                }
+                Err(e) => self.fail("The file didn't open", e),
+            },
             Op::Restore(label) => {
                 match r {
                     Ok(Value::Null) => {}
@@ -1013,8 +1077,8 @@ impl ServerView {
             }
             Op::ExportBackup => match r {
                 Ok(Value::Null) => {}
-                Ok(_) => self.tell("Backup exported", Some("It holds passwords and keys, so keep it private.".into())),
-                Err(e) => self.fail("The backup wasn't exported", e),
+                Ok(_) => self.tell("Copy saved", Some("It holds passwords and keys, so keep it private.".into())),
+                Err(e) => self.fail("The copy wasn't saved", e),
             },
             Op::OpenDatabase => match r {
                 Ok(v) if v.as_str() == Some("open-with") => {
@@ -1059,6 +1123,9 @@ impl ServerView {
                 self.ticks = self.ticks.wrapping_add(1);
                 if self.page == Page::Overview && self.ticks.is_multiple_of(20) {
                     self.find_links();
+                }
+                if self.page == Page::Backups && self.ticks.is_multiple_of(20) {
+                    self.refresh_backups(); // A terminal or the schedule may have made one.
                 }
                 ctl.after(POLL, Msg::Tick);
             }
@@ -1155,6 +1222,14 @@ impl ServerView {
                 }
             }
             Msg::FixCancel => self.confirm = None,
+            Msg::TestLog(open) => self.test_log = open,
+            Msg::TestLogCopy => {
+                if let Some(text) = view::test_log_text(self) {
+                    ctl.copy(text);
+                    self.test_log = false;
+                    self.tell("Log copied", None);
+                }
+            }
             Msg::CopyReport => {
                 if !self.reporting {
                     self.reporting = true;
@@ -1210,12 +1285,6 @@ impl ServerView {
                     self.cli(Op::BackupCreate, &["backup", "create"]);
                 }
             }
-            Msg::BackupsRefresh => {
-                if !self.bk.refreshing && !self.bk.deleting {
-                    self.bk.refreshing = true;
-                    self.refresh_backups();
-                }
-            }
             Msg::BackupDeleteAsk(id, label) => {
                 if !self.busy() && !self.bk.creating && !self.bk.deleting {
                     self.bk.delete_ask = Some((id, label));
@@ -1253,6 +1322,7 @@ impl ServerView {
                     self.save_config_keys(pairs, Op::BackupSchedule);
                 }
             }
+            Msg::RestoreFile => self.call(Op::PickBackup, "pick_backup_file", json!({})),
             Msg::RestoreAsk(source, label) => self.bk.restoring = Some((source, label)),
             Msg::RestoreCancel => self.bk.restoring = None,
             Msg::RestoreConfirm => {
@@ -1327,8 +1397,24 @@ impl ServerView {
                 self.clear_errors();
             }
             Msg::SaveSettings => {
-                if self.dirty() && !self.st.saving {
+                if !self.dirty() || self.st.saving {
+                    return;
+                }
+                let Some(port) = self.typed_port() else { return };
+                let same = self.st.saved == Draft { port: port.to_string(), ..self.st.draft.clone() };
+                if self.asks_to_restart(&self.st.draft.mode) && !same {
+                    self.st.apply = Some(Apply::Settings);
+                } else {
                     self.save_settings();
+                }
+            }
+            Msg::ApplyCancel => self.st.apply = None,
+            Msg::ApplyConfirm => {
+                let Some(what) = self.st.apply.take().filter(|_| !self.st.saving) else { return };
+                self.st.agreed = true;
+                match what {
+                    Apply::Settings => self.save_settings(),
+                    Apply::Lan => self.save_lan(),
                 }
             }
             Msg::OpenDataFolder => self.call(Op::Open("The folder didn't open"), "open_data_folder", json!({})),

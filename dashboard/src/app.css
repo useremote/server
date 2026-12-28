@@ -127,12 +127,14 @@ nav[data-sidebar="sidebar"],
 }
 
 /*
- * The owner's terminal (pages/terminal.tsx). The theme maps font-mono to Inter, so the terminal names Kumo's own
- * monospace stack. Colours come from Kumo tokens; the 16 ANSI colours are tuned per theme so each one reads on the
+ * The owner's terminal (pages/terminal.tsx). The theme maps font-mono to Inter, so the terminal and the test log
+ * (pages/diagnostics.tsx) name Kumo's own monospace stack. Colours come from Kumo tokens; the 16 ANSI colours are tuned per theme so each one reads on the
  * panel (light: darker, dark: lighter). 256-colour and true-colour output keeps the exact colour a program asks for.
  */
-.terminal-screen {
+.terminal-screen, .terminal-font {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+.terminal-screen {
   font-size: 13px;
   line-height: 1.5;
   font-variant-ligatures: none;

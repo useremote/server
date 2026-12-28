@@ -44,7 +44,6 @@ fn custom_enter_then_blur_saves_only_once() {
     let mut h = Harness::new("backups", "custom");
     h.send(Msg::CustomInput("22".into()));
     h.send(Msg::Keep("custom"));
-    press(&mut h, Key::Tab); // what it does
     press(&mut h, Key::Tab); // custom days
     press(&mut h, Key::Enter);
     assert_eq!(h.queue.borrow().len(), 1);
@@ -82,15 +81,11 @@ fn the_backup_schedule_validates_before_it_writes_custom_settings() {
 }
 
 #[test]
-fn backup_delete_waits_for_confirmation_and_refresh_has_a_busy_state() {
+fn backup_delete_waits_for_confirmation() {
     let mut h = Harness::new("backups", "");
     let id = h.ui.app.backups[0].id.clone();
     h.png_at(560, 420);
     h.ui.scroll_to("main-backups", 5000.0);
-    click_backup_control(&mut h, "backups-refresh");
-    assert!(h.ui.app.bk.refreshing);
-    h.settle();
-    assert!(!h.ui.app.bk.refreshing);
     click_backup_control(&mut h, &format!("delete-{id}"));
     assert!(h.ui.app.bk.delete_ask.is_some());
     press(&mut h, Key::Escape);
@@ -100,6 +95,112 @@ fn backup_delete_waits_for_confirmation_and_refresh_has_a_busy_state() {
     click_backup_control(&mut h, "delete-backup-dialog-ok");
     h.settle();
     assert!(h.server.calls.lock().unwrap().iter().any(|(_, a)| a["args"] == serde_json::json!(["backup", "delete", id, "--yes"])));
+}
+
+/// Opening the page reads the list again, and so does a minute on it. Other pages leave it alone.
+#[test]
+fn backups_are_read_when_they_are_looked_at() {
+    let reads = |h: &Harness| h.server.calls.lock().unwrap().iter().filter(|(_, a)| a["args"] == serde_json::json!(["backup", "list"])).count();
+    let mut h = Harness::new("overview", "");
+    assert_eq!(reads(&h), 1, "Home says when the last one was made");
+    (0..20).for_each(|_| h.send(Msg::Tick));
+    assert_eq!(reads(&h), 1);
+    h.send(Msg::Go(Page::Backups));
+    assert_eq!(reads(&h), 2);
+    (0..20).for_each(|_| h.send(Msg::Tick));
+    assert_eq!(reads(&h), 3);
+}
+
+#[test]
+fn a_backup_file_is_chosen_before_the_question() {
+    let sent = |h: &Harness| -> Vec<String> { h.server.calls.lock().unwrap().iter().filter(|(c, _)| c.ends_with("_backup_file")).map(|(c, _)| c.clone()).collect() };
+    let mut h = Harness::new("backups", "");
+    h.png();
+    click_backup_control(&mut h, "restore-file");
+    h.settle();
+    assert_eq!(sent(&h), ["pick_backup_file"]);
+    h.png();
+    let mut text = String::new();
+    words(find(h.ui.laid().unwrap(), "restore-dialog").unwrap(), &mut text);
+    assert!(text.split_whitespace().collect::<String>().contains("remote-20261216-141530-manual.rsbak"), "{text}");
+    h.send(Msg::RestoreConfirm);
+    assert_eq!(sent(&h), ["pick_backup_file", "restore_backup_file"]);
+
+    // Cancel in Windows' dialog: nothing is asked.
+    let mut h = Harness::new("backups", "cancelled");
+    h.send(Msg::RestoreFile);
+    assert!(h.ui.app.bk.restoring.is_none());
+}
+
+#[test]
+fn a_new_port_restarts_by_itself_or_asks_who_is_connected() {
+    let changed = |flags: &str| {
+        let mut h = Harness::new("settings", flags);
+        h.send(Msg::Advanced);
+        h.send(Msg::DraftPort("5200".into()));
+        h
+    };
+    let count = |h: &Harness, args: serde_json::Value| h.server.calls.lock().unwrap().iter().filter(|(_, a)| a["args"] == args).count();
+    let set = serde_json::json!(["config", "set", "port", "5200"]);
+
+    // Open to the home network: Windows may ask about the new port, so this asks first.
+    let mut h = changed("nobody");
+    h.send(Msg::SaveSettings);
+    assert_eq!(sent(&h, "restart") + count(&h, set.clone()), 0);
+    h.send(Msg::ApplyConfirm);
+    assert_eq!((count(&h, set.clone()), count(&h, serde_json::json!(["restart", "--firewall"]))), (1, 1));
+
+    let mut h = changed("nobody+local");
+    let tests = sent(&h, "diagnose");
+    h.send(Msg::SaveSettings);
+    assert_eq!((count(&h, set.clone()), count(&h, serde_json::json!(["restart"]))), (1, 1), "nobody is cut off, and Windows has nothing to ask");
+    assert_eq!(sent(&h, "diagnose"), tests + 1, "the firewall may block the new port");
+    assert!(!h.ui.app.restart_needed && h.ui.app.power.is_none());
+
+    let mut h = changed("");
+    h.send(Msg::SaveSettings);
+    assert_eq!(sent(&h, "restart") + count(&h, set.clone()), 0, "asked first");
+    h.send(Msg::ApplyCancel);
+    assert!(h.ui.app.dirty(), "what was typed stays");
+    h.send(Msg::ApplyConfirm);
+    assert_eq!(count(&h, set.clone()), 0, "only an open question can be answered");
+    h.send(Msg::SaveSettings);
+    h.send(Msg::ApplyConfirm);
+    assert_eq!((count(&h, set.clone()), count(&h, serde_json::json!(["restart", "--firewall"]))), (1, 1));
+
+    // Stopped: it uses the new port when it starts.
+    let mut h = changed("stopped");
+    h.send(Msg::SaveSettings);
+    assert_eq!((count(&h, set), sent(&h, "restart")), (1, 0));
+
+    // It didn't restart: the banner still offers it.
+    let mut h = changed("nobody+local");
+    *h.server.refuse.lock().unwrap() = Some("Port 5200 is in use.".into());
+    h.send(Msg::SaveSettings);
+    assert_eq!(h.ui.app.toasts.last().unwrap().title, "The server didn't restart");
+    assert!(h.ui.app.closable().contains(&"restart".to_string()));
+}
+
+#[test]
+fn one_fix_says_what_it_does_on_a_button_of_its_own() {
+    for (id, label, says) in [
+        ("reset-settings", "Reset settings", "A copy of the old file is kept."),
+        ("clear-stale-lock", "Clear", "It stopped while it was starting"),
+        ("restart-server", "Restart", "Connected devices disconnect for a moment."),
+        ("use-current-address", "Use new address", "pair your devices again"),
+    ] {
+        let check: remote_server_view::Check = serde_json::from_value(serde_json::json!({ "id": "x", "area": "server", "title": "A test", "status": "fail", "detail": "",
+            "fix": { "id": id, "label": label, "needsConfirmation": true, "needsAdmin": false } })).unwrap();
+        let mut h = Harness::new("help", "");
+        h.send(Msg::FixAsk(vec![check]));
+        h.png();
+        let (mut text, mut button) = (String::new(), String::new());
+        words(find(h.ui.laid().unwrap(), "fix-dialog").unwrap(), &mut text);
+        words(find(h.ui.laid().unwrap(), "fix-dialog-ok").unwrap(), &mut button);
+        assert_eq!(button.trim(), label);
+        let plain = |s: &str| s.split_whitespace().collect::<String>();
+        assert!(plain(&text).contains(&plain(says)) && !text.contains("A test"), "{text}");
+    }
 }
 
 #[test]
@@ -130,6 +231,55 @@ fn the_report_is_shown_before_it_is_copied() {
     h.send(Msg::ReportCopy);
     assert!(h.ui.app.report.is_none());
     assert_eq!(h.ui.app.toasts.last().unwrap().title, "Report copied");
+}
+
+#[test]
+fn the_test_log_shows_what_it_copies() {
+    let mut h = Harness::new("help", "");
+    let found = h.ui.app.checks.take();
+    h.send(Msg::None);
+    let (x, y) = center(h.ui.laid().unwrap(), "view-log").unwrap();
+    h.ui.input(Input::Down(Button::Left, x, y));
+    h.ui.input(Input::Up(Button::Left, x, y));
+    assert!(!h.ui.app.test_log, "off before the first run");
+    h.ui.app.checks = found;
+    h.send(Msg::None);
+    let (x, y) = center(h.ui.laid().unwrap(), "view-log").unwrap();
+    for end in ["test-log-copy", "escape"] {
+        h.ui.input(Input::Move(x, y));
+        h.ui.input(Input::Down(Button::Left, x, y));
+        h.ui.input(Input::Up(Button::Left, x, y));
+        assert!(h.ui.app.test_log);
+        if end == "escape" {
+            press(&mut h, Key::Escape);
+            assert!(!h.ui.app.test_log);
+            break;
+        }
+        let mut shown = String::new();
+        words(h.ui.laid().unwrap(), &mut shown);
+        let bare = |s: &str| s.split_whitespace().collect::<String>();
+        let shown = bare(&shown);
+        h.ui.take_effects();
+        click_backup_control(&mut h, end);
+        let copied = h.ui.take_effects().into_iter().find_map(|e| if let Effect::Copy(t) = e { Some(t) } else { None }).expect("copied");
+        assert!(copied.starts_with("Remote Server 0.1.0, tests at "), "{copied}");
+        assert!(copied.contains("\nWindows Firewall: Needs attention\n  Read server.json: 317 bytes\n  $ powershell.exe"), "{copied}");
+        assert!(copied.find("Windows Firewall: ").unwrap() < copied.find("Settings file: Passed").unwrap(), "failures first");
+        for line in copied.lines().skip(1).filter(|l| l.starts_with("  ")) {
+            assert!(shown.contains(&bare(line)), "{line} isn't shown");
+        }
+        assert_eq!(h.ui.app.toasts.last().unwrap().title, "Log copied");
+        assert!(!h.ui.app.test_log);
+    }
+    // Focus is back on the button, so Enter opens it again.
+    press(&mut h, Key::Enter);
+    assert!(h.ui.app.test_log);
+    // In the smallest window Copy can be reached, and no line runs out of the dialog.
+    h.png_at(560, 420);
+    h.ui.input(Input::Move(280.0, 80.0));
+    h.ui.scroll_to("test-log-dialog", 5000.0);
+    let (_, y) = center(h.ui.laid().unwrap(), "test-log-copy").unwrap();
+    assert!(y < 400.0, "Copy is out of reach at {y}");
 }
 
 #[test]

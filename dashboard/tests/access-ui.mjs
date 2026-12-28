@@ -48,8 +48,8 @@ try {
     await button("Add device").click();
     const add = page.getByRole("dialog");
     await add.getByRole("link", { name: "Download Remote Connect" }).waitFor();
-    await add.getByRole("link", { name: "Pair on this device" }).waitFor();
-    const link = await add.getByRole("link", { name: "Pair on this device" }).getAttribute("href");
+    await add.getByRole("link", { name: "Pair this computer" }).waitFor();
+    const link = await add.getByRole("link", { name: "Pair this computer" }).getAttribute("href");
     assert.match(link, /^remote-host:\/\/pair\?k=RMT1-[A-Za-z0-9_-]+$/);
     assert.equal(await add.getByRole("textbox").count(), 0, "no field to type a code into");
     assert.equal(await add.getByRole("combobox").count(), 0);
@@ -69,12 +69,12 @@ try {
   await shot("add-device-confirm");
   await confirm.getByRole("button", { name: "Confirm" }).click();
   const pairing = page.getByRole("dialog", { name: "Add device" });
-  const pairLink = await pairing.getByRole("link", { name: "Pair on this device" }).getAttribute("href");
+  const pairLink = await pairing.getByRole("link", { name: "Pair this computer" }).getAttribute("href");
   const code = new URL(pairLink).searchParams.get("k");
   assert.match(code, /^RMT1-/);
   const enrolled = await redeem(origin.replace("http:", "ws:"), code, { name: "Studio laptop", type: "laptop" });
   assert.equal(enrolled.expiresAt, undefined);
-  await pairing.getByText(/^(Device added|Ready)$/).waitFor();
+  await pairing.getByText(/^(Device added|Online)$/).waitFor();
   await pairing.getByText("Studio laptop").waitFor();
   await shot("add-device-added");
   const added = load().devices.find(d => d.name === "Studio laptop");
@@ -116,21 +116,35 @@ try {
   assert.ok((await dialog.locator("label, [id$='-label']").allInnerTexts()).some(text => /^Access/.test(text)));
   assert.match(await accessSelect.innerText(), /^Control/, "invitations start with Control");
   assert.equal(await dialog.getByLabel("Email").count(), 0, "invitations have no email");
-  // Role, extra permissions and the duration wait under Advanced.
-  assert.equal(await dialog.getByLabel("Access duration").count(), 0, "Advanced starts closed");
+  // Role, extra permissions and the end wait under Advanced.
+  const ends = dialog.getByRole("combobox", { name: "Access ends" });
+  assert.equal(await ends.count(), 0, "Advanced starts closed");
   await button("Advanced").click();
   const labels = await dialog.locator("label, [id$='-label']").allInnerTexts();
   assert.ok(labels.some(text => /^Role/.test(text)), "the Owner chooses a role");
   assert.equal(await dialog.getByRole("checkbox", { name: /added later/ }).count(), 0, "devices are chosen one by one");
-  const duration = dialog.getByLabel("Access duration");
-  assert.equal(await duration.getAttribute("inputmode"), "numeric");
+  assert.equal(await ends.innerText(), "No end");
   await shot("invite-empty");
+  // An end that can't be used stays when Advanced closes, and creating the invitation opens it again.
+  await ends.click();
+  await page.getByRole("option", { name: "Custom", exact: true }).click();
+  await dialog.getByTestId("end-amount").fill("");
+  await button("Advanced").click();
+  await ends.waitFor({ state: "hidden" });
+  await button("Create invitation").click();
+  await dialog.getByText("Enter a whole number, 1 or more.").waitFor();
+  await dialog.getByRole("combobox", { name: "Unit of time" }).click();
+  await page.getByRole("option", { name: "Hours", exact: true }).waitFor();
+  assert.deepEqual(await page.getByRole("option").allInnerTexts(), ["Hours", "Days"], "an invitation counts whole hours");
+  await page.keyboard.press("Escape");
+  await ends.click();
+  await page.getByRole("option", { name: "No end", exact: true }).click();
   await accessSelect.click();
   await page.getByRole("option", { name: "Control", exact: true }).waitFor();
   assert.deepEqual(await page.getByRole("option").allInnerTexts(), ["Control", "View only"]);
   await shot("invite-access-open");
   await page.getByRole("option", { name: "Control", exact: true }).click();
-  assert.equal(await dialog.getByRole("checkbox", { name: "Clipboard sync" }).isChecked(), false, "clipboard is opt-in");
+  assert.equal(await dialog.getByRole("checkbox", { name: "Copy and paste" }).isChecked(), false, "clipboard is opt-in");
   // Remote generates the PIN.
   const devicesButton = dialog.getByRole("button", { name: /^Devices/ });
   assert.match(await devicesButton.innerText(), /No devices/);
@@ -152,11 +166,15 @@ try {
   await dialog.getByText(/A chosen device is no longer available/).first().waitFor({ state: "hidden", timeout: 15000 });
   assert.match(await devicesButton.innerText(), /2 devices/);
   assert.equal(await dialog.getByLabel("PIN").count(), 0);
-  await duration.fill("0");
-  await dialog.getByText("1 to 8760 hours.", { exact: true }).waitFor();
-  assert.ok(await button("Create invitation").isDisabled());
-  await shot("invite-duration-error");
-  await duration.fill("2");
+  await ends.click();
+  await page.getByRole("option", { name: "Custom", exact: true }).click();
+  const inviteAmount = dialog.getByTestId("end-amount");
+  await inviteAmount.fill("0");
+  await dialog.getByText("Enter a whole number, 1 or more.", { exact: true }).waitFor();
+  await button("Create invitation").click();
+  assert.equal(await page.getByText("Invitation ready", { exact: true }).count(), 0, "an end that can't be used sends nothing");
+  await shot("invite-end-error");
+  await inviteAmount.fill("2");
   await shot("invite");
   await page.setViewportSize({ width: 390, height: 844 });
   await shot("invite-mobile");
@@ -242,7 +260,8 @@ try {
     await page.getByRole("option", { name: "View only", exact: true }).click();
     await button("Advanced").click();
     assert.equal(await dialog.getByRole("checkbox", { name: "Terminal" }).isDisabled(), true, "View only has no terminal");
-    await dialog.getByLabel("Access duration").fill("24");
+    await dialog.getByRole("combobox", { name: "Access ends" }).click();
+    await page.getByRole("option", { name: "In 1 day", exact: true }).click();
     await shot("invite-filled-" + width);
     await button("Create invitation").scrollIntoViewIfNeeded();
     assert.ok(await button("Create invitation").isVisible());
@@ -251,6 +270,7 @@ try {
     assert.ok(await button("Copy link").isVisible());
     await shot("invite-link-ready-" + width);
     assert.equal(invitationBody.access, "view");
+    assert.equal(invitationBody.hours, 24);
     assert.equal(invitationBody.permissions.terminal, false);
     assert.deepEqual(invitationBody.deviceIds, []);
     await page.keyboard.press("Escape");
@@ -282,13 +302,13 @@ try {
   assert.deepEqual(await page.getByRole("option").allInnerTexts(), ["Control", "View only"]);
   await page.getByRole("option", { name: "View only", exact: true }).click();
   // File transfers, elevated keys and the terminal need Control, so View only doesn't show them at all.
-  for (const name of ["File transfers", "Elevated keys", "Terminal"]) assert.equal(await permissionDialog.getByRole("checkbox", { name }).count(), 0, name + " is hidden for View only");
-  await permissionDialog.getByRole("checkbox", { name: "Clipboard sync" }).waitFor();
+  for (const name of ["Send and receive files", /protected keys/, "Terminal"]) assert.equal(await permissionDialog.getByRole("checkbox", { name }).count(), 0, name + " is hidden for View only");
+  await permissionDialog.getByRole("checkbox", { name: "Copy and paste" }).waitFor();
   await permissionDialog.getByRole("combobox", { name: "Access on these devices" }).click();
   await page.getByRole("option", { name: "Control", exact: true }).click();
-  assert.equal(await permissionDialog.getByRole("checkbox", { name: "Elevated keys" }).count(), 0);
-  for (const name of ["File transfers", "Terminal"]) await permissionDialog.getByRole("checkbox", { name }).waitFor();
-  await permissionDialog.getByRole("checkbox", { name: "File transfers" }).click();
+  assert.equal(await permissionDialog.getByRole("checkbox", { name: /protected keys/ }).count(), 0);
+  for (const name of ["Send and receive files", "Terminal"]) await permissionDialog.getByRole("checkbox", { name }).waitFor();
+  await permissionDialog.getByRole("checkbox", { name: "Send and receive files" }).click();
   await shot("permissions-dialog");
   await permissionDialog.getByRole("button", { name: "Save permissions" }).click();
   await permissionDialog.waitFor({ state: "hidden" });
@@ -298,6 +318,27 @@ try {
   assert.equal(editedGrant.permissions.files, true);
   assert.equal(editedGrant.permissions.clipboard, false);
   assert.ok(load().grants.filter(g => g.userId === idOf("friend")).every(g => g.access === "user" && g.permissions.files), "one set for all of a User's grants");
+  // A device's own page can give something else on one device. The dialog says so, and any choice then counts as a change.
+  const theirs = load().grants.filter(g => g.userId === idOf("friend"));
+  if (theirs.length > 1) {
+    const before = structuredClone(theirs);
+    update(d => { const g = d.grants.find(x => x.id === theirs[1].id); g.access = "view"; g.permissions = { ...g.permissions, files: false, terminal: false }; });
+    await page.reload();
+    await openPermissions("Invited Friend");
+    const access = permissionDialog.getByRole("combobox", { name: "Access on these devices" });
+    assert.equal(await access.innerText(), "Different per device");
+    assert.equal(await permissionDialog.getByRole("checkbox", { name: "Send and receive files" }).count(), 0, "waits until every device has Control");
+    assert.ok(await permissionDialog.getByRole("button", { name: "Save permissions" }).isDisabled());
+    await shot("permissions-mixed");
+    await access.click();
+    await page.getByRole("option", { name: "Control", exact: true }).click();
+    assert.equal(await permissionDialog.getByRole("checkbox", { name: "Send and receive files" }).getAttribute("aria-checked"), "mixed");
+    await permissionDialog.getByRole("button", { name: "Save permissions" }).click();
+    await permissionDialog.waitFor({ state: "hidden" });
+    assert.ok(load().grants.filter(g => g.userId === idOf("friend")).every(g => g.access === "user"));
+    assert.equal(load().grants.find(g => g.id === theirs[1].id).permissions.files, false, "an untouched permission stays as it is on each device");
+    update(d => { for (const g of before) Object.assign(d.grants.find(x => x.id === g.id), g); });
+  } else throw new Error("the friend needs two devices here");
   // Any person except the Owner can have an end time. It shows as a countdown.
   // The save toast sits over the lowest options of the next list, so let it go first.
   await page.getByText("Permissions saved", { exact: true }).first().waitFor({ state: "hidden", timeout: 9000 });
@@ -344,15 +385,41 @@ try {
   await page.getByRole("heading", { name: "Settings", level: 1 }).waitFor();
   await page.getByRole("heading", { name: "Profile" }).waitFor();
   await page.getByRole("heading", { name: "Sign-in methods" }).waitFor();
-  await button("Edit profile").click();
-  const profile = page.getByRole("dialog", { name: "Edit profile" });
+  await button("Change name").click();
+  const profile = page.getByRole("dialog", { name: "Change name" });
   await profile.getByLabel(/^Name\*?$/).fill("Owner Renamed");
   await profile.getByRole("button", { name: "Save" }).click();
-  await page.getByText("Profile saved").first().waitFor();
+  await page.getByText("Name changed").first().waitFor();
   assert.equal(load().owner.name, "Owner Renamed");
   await shot("account-settings");
   await page.goto(origin + "/settings/server", { waitUntil: "networkidle" });
   await page.getByRole("heading", { name: "General", exact: true }).waitFor();
+  // Diagnostics: one card, what needs attention first, and the log of what the tests did.
+  const checks = [
+    { id: "disk", title: "Disk space", status: "pass", detail: "182 GB free", log: ["Ask for the free space: 182 GB", "Result: 182 GB free"] },
+    { id: "firewall", title: "Windows Firewall", status: "warn", detail: "Your other devices are blocked from port 5173", log: ["$ powershell.exe", "  Exit code 0", "Result: Blocked"] },
+    { id: "certificate", title: "HTTPS certificate", status: "fail", detail: "Expired on 1/1/2026", log: ["Read tls/server.crt", "Result: Expired"], fix: { id: "reissue-certificate", label: "Reissue" } },
+    { id: "public-url", title: "Public address", status: "skip", detail: "Not used", log: ["Nothing was run", "Result: Not used"] },
+  ];
+  await page.route("**/api/diagnostics", route => route.fulfill({ json: { generatedAt: new Date().toISOString(), checks } }));
+  await button("Run tests").click();
+  await page.getByRole("heading", { name: "Needs attention" }).waitFor();
+  assert.deepEqual(await page.locator("#main h2").allInnerTexts(), ["Needs attention", "Passed", "Not tested"]);
+  assert.equal(await page.getByText("182 GB free").count(), 0, "a passed test has nothing to add");
+  for (const width of [1280, 390]) { await page.setViewportSize({ width, height: 800 }); await shot("diagnostics-" + width); }
+  await button("Renew").click();
+  await page.getByRole("dialog", { name: "Renew the HTTPS certificate?" }).getByRole("button", { name: "Cancel" }).click();
+  await button("View log").click();
+  const testLog = page.getByRole("dialog", { name: "Test log" });
+  assert.deepEqual(await testLog.getByRole("heading", { level: 3 }).allInnerTexts(),
+    ["HTTPS certificate Needs attention", "Windows Firewall Needs attention", "Disk space Passed", "Public address Not tested"]);
+  await shot("test-log-390");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await shot("test-log-1280");
+  await page.keyboard.press("Escape");
+  await testLog.waitFor({ state: "hidden" });
+  await page.unroute("**/api/diagnostics");
+  await page.goto(origin + "/settings/server", { waitUntil: "networkidle" });
   await button("Run tests").waitFor();
   assert.equal(await page.getByLabel("Server name", { exact: true }).count(), 0);
   await shot("global-mobile");
@@ -363,7 +430,7 @@ try {
   // Update dialog: a newer release the dashboard cannot install is information only.
   const id = "a".repeat(32);
   const newer = { version: "0.2.0", name: "Remote 0.2.0", notes: "## Changes\n- Faster pairing", url: "https://github.com/example/remote/releases/tag/v0.2.0", publishedAt: "2026-12-01T00:00:00Z", verified: true };
-  const reply = releases => route => route.fulfill({ json: { current: "0.1.0", channel: "stable", checkedAt: Date.now(), releases, blocked: "Update the deployment to the new release tag and restart the dashboard server." } });
+  const reply = releases => route => route.fulfill({ json: { current: "0.1.0", channel: "stable", checkedAt: Date.now(), releases, blocked: "Open Remote Server on the server computer and choose Update." } });
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 800 });
     for (const [name, releases] of [["none", []], ["newer", [newer]]]) {
@@ -371,18 +438,22 @@ try {
       await page.unroute("**/api/update/check");
       await page.route("**/api/update", reply(releases));
       await page.route("**/api/update/check", reply(releases));
-      await page.goto(origin + "/devices");
+      // The sidebar says when an update is out. Without one, the check is in Settings.
       const trigger = page.getByRole("button", { name: releases.length ? "Update available: 0.2.0" : "Check for updates", exact: true });
-      // The sidebar is a drawer on narrow screens; its trigger sits in the top bar.
-      await page.getByText("Test desktop").first().waitFor();
-      if (width < 768) await page.mouse.click(32, 29);
+      if (releases.length) {
+        await page.goto(origin + "/devices");
+        // The sidebar is a drawer on narrow screens; its trigger sits in the top bar.
+        await page.getByText("Test desktop").first().waitFor();
+        if (width < 768) await page.mouse.click(32, 29);
+      } else await page.goto(origin + "/settings/server");
       await trigger.click();
       const updates = page.getByRole("dialog");
       await updates.waitFor();
       await updates.getByText("Installed", { exact: true }).waitFor();
       assert.equal(await updates.getByRole("button", { name: "Update", exact: true }).count(), 0, "no install action");
       assert.equal(await updates.getByText("Settings and devices stay").count(), 0);
-      assert.equal(await updates.getByText("Update the deployment", { exact: true }).count(), releases.length);
+      await updates.getByText(releases.length ? "Open Remote Server on the server computer and choose Update." : "Remote is up to date.", { exact: true }).waitFor();
+      assert.equal(await updates.getByRole("button", { name: "Check again" }).count(), 1 - releases.length);
       assert.equal(await updates.getByRole("link", { name: "View on GitHub" }).count(), releases.length);
       await shot(`update-${name}-${width}`);
       await page.keyboard.press("Escape");
@@ -391,9 +462,9 @@ try {
     // Features Remote lacks stay disabled and explain themselves on hover and focus.
     await page.goto(origin + "/devices/" + id);
     await button("More actions for Test desktop").click();
-    // The Terminal and Files shortcuts open the corresponding device tabs.
-    assert.equal(await page.getByRole("menuitem", { name: "Terminal" }).isDisabled(), false);
-    assert.equal(await page.getByRole("menuitem", { name: "Files" }).isDisabled(), false);
+    // Files and Terminal are tabs on this page, so its menu leaves them out.
+    await page.getByRole("menuitem").first().waitFor();
+    assert.equal(await page.getByRole("menuitem", { name: /^(Files|Terminal)$/ }).count(), 0);
     await shot("device-menu-" + width);
     await page.keyboard.press("Escape");
   }
@@ -409,9 +480,9 @@ try {
   assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Files", "Terminal", "Settings"]);
   assert.equal(await page.getByRole("heading", { name: "Details", exact: true }).count(), 0);
   await page.getByRole("tab", { name: "Files" }).click();
-  await page.getByText("Files aren't available", { exact: true }).waitFor();
+  await page.getByText("Turn this device on and start Remote Connect on it.", { exact: true }).waitFor();
   await page.goto(origin + "/devices/" + id + "/terminal");
-  await page.getByRole("heading", { name: "PowerShell", exact: true }).waitFor();
+  await page.getByText("Turn this device on and start Remote Connect on it.", { exact: true }).waitFor();
   assert.equal(await page.getByRole("tab", { name: "Terminal" }).getAttribute("aria-selected"), "true", "the page you are on keeps its tab");
   // The account tab shows every option, with no Advanced section and no single sign-on.
   await page.goto(origin + "/account");
@@ -535,7 +606,7 @@ try {
   assert.equal(await waiting.evaluate(() => fetch("/api/auth/session").then(r => r.json()).then(s => s.me)), null);
   await waiting.close();
   assert.deepEqual(errors, []);
-  console.log("Two step invite, access select, duration field, copied invitation, keyboard dismissal, mobile and desktop settings passed");
+  console.log("Two step invite, access select, access end, copied invitation, keyboard dismissal, mobile and desktop settings passed");
 } catch (e) {
   console.error(errors, (await page.locator("body").innerText()).replace(/#[\w-]{30,}/g, "#?").slice(-800));
   throw e;

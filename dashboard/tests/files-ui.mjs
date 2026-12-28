@@ -351,7 +351,7 @@ async function member() {
   const page = await pageFor(1280, memberToken);
   await page.goto(`${origin}/devices/${id}/files`);
   await page.getByRole("heading", { name: name }).waitFor();
-  await page.getByText(/^(Ready|In use|Stopped|Not reachable)$/).first().waitFor();
+  await page.getByText(/^(Online|In use|Stopped|Offline)$/).first().waitFor();
   assert.equal(await page.getByRole("tab").count(), 0, "with only the overview there are no tabs");
   await capture(page, "files-member-refused");
   assert.equal(received.length, before);
@@ -371,7 +371,7 @@ async function switchedOff() {
   host.send(JSON.stringify({ op: "health", enabled: false, uptime: 1, monitors: [], files: { read: false, write: false } }));
   const page = await pageFor(1280, ownerToken);
   await page.goto(`${origin}/devices/${id}/files`);
-  await page.getByText("File access is turned off on the computer").waitFor();
+  await page.getByText("Turn on Send and receive files in Remote Connect on this device.").waitFor();
   await capture(page, "files-switched-off");
   await page.close();
 }
@@ -391,7 +391,7 @@ async function recoverAfterDisconnect() {
   const conflict = page.getByRole("dialog", { name: "notes.txt is already in Documents" });
   await conflict.waitFor();
   host.send(JSON.stringify({ op: "health", enabled: false, uptime: 1, monitors: [], files: { read: false, write: false } }));
-  await page.getByText("Files aren't available", { exact: true }).waitFor();
+  await page.getByText("Turn on Send and receive files in Remote Connect on this device.").waitFor();
   await conflict.waitFor({ state: "hidden" });
 
   host.send(JSON.stringify({ op: "health", enabled: false, uptime: 1, monitors: [], files: { read: true, write: true } }));

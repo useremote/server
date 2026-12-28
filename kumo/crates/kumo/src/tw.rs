@@ -182,6 +182,8 @@ pub struct Style {
     pub weight: Option<u16>,
     pub mono: Option<bool>,
     pub nowrap: Option<bool>,
+    /// Break a word that is wider than its box.
+    pub break_long: Option<bool>,
     pub text_align: Option<Align>,
     pub tabular: Option<bool>,
     pub underline: Option<bool>,
@@ -262,6 +264,7 @@ impl Default for Style {
             weight: None,
             mono: None,
             nowrap: None,
+            break_long: None,
             text_align: None,
             tabular: None,
             underline: None,
@@ -966,9 +969,15 @@ pub fn apply(st: &mut Style, u: &str, cx: &Ctx) {
             st.clip = true
         }
         "whitespace-nowrap" | "text-nowrap" => st.nowrap = Some(true),
-        "whitespace-normal" | "text-wrap" | "text-pretty" | "text-balance" | "whitespace-pre-wrap" | "break-words" | "break-all" => st.nowrap = Some(false),
+        "whitespace-normal" | "text-wrap" | "text-pretty" | "text-balance" | "whitespace-pre-wrap" => st.nowrap = Some(false),
+        "break-words" | "break-all" => {
+            st.nowrap = Some(false);
+            st.break_long = Some(true)
+        }
         "whitespace-pre" => st.nowrap = Some(true),
-        "font-mono" => st.mono = Some(true),
+        "font-mono" => st.mono = Some(!crate::text::mono_is_sans()),
+        // Always monospace, also where the app draws `font-mono` in its sans face: for a log or a command.
+        "font-terminal" => st.mono = Some(true),
         "font-sans" => st.mono = Some(false),
         "tabular-nums" => st.tabular = Some(true),
         "underline" => st.underline = Some(true),

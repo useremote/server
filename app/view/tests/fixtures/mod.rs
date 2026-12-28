@@ -69,14 +69,14 @@ impl Fixture {
         ])
     }
     fn checks(&self) -> Value {
-        json!([
+        let mut checks = json!([
             { "id": "settings", "area": "server", "title": "Settings file", "status": "pass", "detail": "server.json is valid" },
             { "id": "process", "area": "server", "title": "Server process", "status": "pass", "detail": "Process 8124, running since 9:12 AM" },
             { "id": "lock", "area": "server", "title": "Data folder lock", "status": "pass", "detail": "Held by the running server" },
             { "id": "disk", "area": "server", "title": "Disk space", "status": "pass", "detail": "182.4 GB free" },
             { "id": "port", "area": "network", "title": "Port 5173", "status": "pass", "detail": "Remote Server is listening on 192.168.1.20:5173" },
             { "id": "origin", "area": "network", "title": "Dashboard address", "status": "pass", "detail": "https://192.168.1.20:5173" },
-            { "id": "firewall", "area": "network", "title": "Windows Firewall", "status": if self.has("passed") { "pass" } else { "warn" }, "detail": "Other devices may be blocked from port 5173",
+            { "id": "firewall", "area": "network", "title": "Windows Firewall", "status": if self.has("passed") { "pass" } else { "warn" }, "detail": "Your other devices are blocked from port 5173",
               "fix": { "id": "allow-firewall", "label": "Allow", "needsConfirmation": true, "needsAdmin": true } },
             { "id": "public-url", "area": "network", "title": "Public address", "status": if self.has("broken") { "fail" } else { "skip" }, "detail": if self.has("broken") { "remote.example.com opens something else, not this Remote Server" } else { "Not used" } },
             { "id": "certificate", "area": "security", "title": "HTTPS certificate", "status": "pass", "detail": "Valid until 12/17/2028, self-signed, pinned by paired devices" },
@@ -85,7 +85,17 @@ impl Fixture {
             { "id": "database", "area": "data", "title": "Database", "status": if self.has("dbfail") { "fail" } else { "pass" }, "detail": "1.2 MB, no problems found" },
             { "id": "backups", "area": "data", "title": "Backups", "status": "pass", "detail": "Last backup today at 3:00 AM" },
             { "id": "owner", "area": "security", "title": "Owner account", "status": "pass", "detail": "Created" },
-        ])
+        ]);
+        for c in checks.as_array_mut().unwrap() {
+            let result = format!("Result: {}", c["detail"].as_str().unwrap());
+            c["log"] = match c["id"].as_str().unwrap() {
+                "firewall" => json!(["Read server.json: 317 bytes", FIREWALL_QUERY, "  {\"rules\":[],\"categories\":[\"Private\",\"Public\"]}", "  Exit code 0, 1224 ms", result]),
+                "data-folder" => json!([format!("Write a test file in {}", "C:\\a-folder-without-spaces".repeat(9)), result]),
+                "public-url" => json!(["Read server.json: 317 bytes", result]),
+                _ => json!(["Nothing was run", result]),
+            };
+        }
+        checks
     }
     fn status(&self) -> Value {
         let stopped = self.stopped.load(Ordering::Relaxed) || self.has("stopped") || (self.has("setup") && !self.started.load(Ordering::Relaxed));
@@ -172,6 +182,9 @@ impl Fixture {
     }
 }
 
+/// A command as long as the real one.
+pub const FIREWALL_QUERY: &str = "$ powershell.exe -NoProfile -NonInteractive -Command \"$ErrorActionPreference='SilentlyContinue'; $r = @(Get-NetFirewallRule -DisplayName 'Remote Server' | Where-Object { $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' } | ForEach-Object { $p = $_ | Get-NetFirewallPortFilter; $a = $_ | Get-NetFirewallAddressFilter; @{ ports = @($p.LocalPort | ForEach-Object { [string]$_ }); remote = @($a.RemoteAddress | ForEach-Object { [string]$_ }) } }); ConvertTo-Json -Compress -Depth 4 @{ rules = $r }\"";
+
 pub const SECOND: &str = "https://home.example.com";
 pub const LONG: &str = "https://living-room-pc-basement.home.example.com";
 const OTHER: &str = "remote.example.com opens something else, not this Remote Server.";
@@ -180,7 +193,7 @@ const PASSKEYS: &str = "You have no password, and passkeys only work at the addr
 impl Server for Fixture {
     fn invoke(&self, cmd: &str, args: Value) -> Result<Value, String> {
         self.calls.lock().unwrap().push((cmd.to_string(), args.clone()));
-        if cmd == "set_appearance" || cmd == "set_auto_update" || matches!(args["args"][0].as_str(), Some("start" | "stop")) {
+        if cmd == "set_appearance" || cmd == "set_auto_update" || matches!(args["args"][0].as_str(), Some("start" | "stop" | "restart")) {
             if let Some(why) = &*self.refuse.lock().unwrap() {
                 return Err(why.clone());
             }
@@ -193,6 +206,9 @@ impl Server for Fixture {
         }
         if cmd == "check_update" {
             return Ok(json!({ "version": self.has("update").then_some("0.2.0") }));
+        }
+        if cmd == "pick_backup_file" {
+            return Ok(if self.has("cancelled") { Value::Null } else { json!("remote-20261216-141530-manual.rsbak") });
         }
         if cmd != "cli" {
             return Ok(Value::Null);
@@ -210,7 +226,11 @@ impl Server for Fixture {
                 json!({ "ok": true })
             }
             "diagnose" => json!({ "checks": self.checks() }),
-            "diagnose report" => json!({ "markdown": "# Remote Server report\n\nWhat I was trying to do: \n\n- Version: 0.1.0 (stable)\n- Server: running\n- Reached by: other devices at home, port 5173, https://[address]:5173\n\n## Tests that didn't pass\n\n- Windows Firewall (warn): Other devices may be blocked from port 5173\n" }),
+            _ if joined.starts_with("config set ") => {
+                let network = ["mode ", "lanAddress ", "port "].iter().any(|k| joined.contains(k)) && joined != "config set port 5173";
+                json!({ "ok": true, "restartNeeded": network })
+            }
+            "diagnose report" => json!({ "markdown": "# Remote Server report\n\nWhat I was trying to do: \n\n- Version: 0.1.0 (stable)\n- Server: running\n- Reached by: other devices at home, port 5173, https://[address]:5173\n\n## Tests that didn't pass\n\n- Windows Firewall (warn): Your other devices are blocked from port 5173\n" }),
             "backup list" => json!({ "backups": self.backups(), "dir": "backups" }),
             _ if a.first().is_some_and(|arg| arg == "setup") => {
                 self.started.store(a.iter().any(|arg| arg == "--start"), Ordering::Relaxed);

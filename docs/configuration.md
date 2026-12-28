@@ -21,7 +21,7 @@ In a terminal, use `remote-server setup --mode local`, `remote-server setup --mo
 The server makes a certificate for `https://localhost`. Browsers warn about it until Windows trusts it, so the app asks before it opens the dashboard there for the first time:
 
 - **Trust and open** asks Windows to trust the certificate for your account. Windows shows its own question: choose **Yes**. You can also choose **Trust** under **Address**, or run `remote-server certificate trust`.
-- **Open without HTTPS** opens `http://localhost:<port>`, which never leaves this computer.
+- **Open anyway** opens `http://localhost:<port>`, which never leaves this computer.
 
 The certificate is valid for `localhost` only and can't vouch for any other site. Its key stays on this computer and is in no backup. A certificate in that file that says anything else is replaced, not used. After about two years the server makes a new one, and the app offers to trust it again. The uninstaller removes it.
 

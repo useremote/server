@@ -63,13 +63,25 @@ try {
   await page.getByRole("link", { name: "History", exact: true }).waitFor();
   const sidebar = page.locator("aside[data-sidebar=sidebar]");
   const iconActions = sidebar.locator('[data-sidebar="footer"] button[aria-label]:not([aria-label="Account menu"])');
-  assert.equal(await iconActions.count(), 2);
+  assert.equal(await iconActions.count(), 1, "nothing about updates while there is none");
   await assertSquare(iconActions);
   await screenshot(page, "sidebar-expanded");
 
   const ownerAccount = await page.getByRole("button", { name: "Account menu" }).boundingBox();
-  const ownerUpdates = await page.getByRole("button", { name: "Check for updates" }).boundingBox();
   await captureFooter(page, "owner");
+  // An update adds its button at the end of the row, and the account makes room for it.
+  const updateRoute = releases => route => route.fulfill({ json: { current: "0.1.0", channel: "stable", buildChannel: "stable", releases } });
+  await page.unroute("**/api/update");
+  await page.route("**/api/update", updateRoute([{ version: "0.2.0", name: "Remote 0.2.0", notes: "", url: "https://example.test", publishedAt: "2026-12-01T00:00:00Z" }]));
+  await page.reload();
+  const updateButton = page.getByRole("button", { name: "Update available: 0.2.0" });
+  await updateButton.waitFor();
+  assert.equal(await iconActions.count(), 2);
+  await assertSquare(iconActions);
+  const updateBox = await updateButton.boundingBox();
+  const besideUpdate = await page.getByRole("button", { name: "Account menu" }).boundingBox();
+  assert.equal(besideUpdate.width + updateBox.width + 4, ownerAccount.width);
+  await captureFooter(page, "owner-update");
 
   update(d => {
     (d.members ??= []).push({ id: "member", username: "member", name: "Regular User", createdAt: new Date().toISOString() });
@@ -85,14 +97,14 @@ try {
   await member.page.goto(origin + "/devices");
   const memberAccount = footer(member.page).getByRole("button", { name: "Account menu" });
   await memberAccount.getByText("Regular User").waitFor();
-  assert.equal(await footer(member.page).getByRole("button", { name: "Check for updates" }).count(), 0);
+  assert.equal(await footer(member.page).getByRole("button", { name: /updates?/i }).count(), 0);
   const memberSettings = footer(member.page).getByRole("button", { name: "Settings" });
   await assertSquare(memberSettings);
   const accountBox = await memberAccount.boundingBox();
   const settingsBox = await memberSettings.boundingBox();
-  assert.equal(accountBox.width, ownerAccount.width + ownerUpdates.width + 4, "the account takes the missing update button's space");
+  assert.equal(accountBox.width, ownerAccount.width, "the same room as an Owner without an update");
   assert.equal(accountBox.x + accountBox.width + 4, settingsBox.x, "the account sits 4px from Settings");
-  assert.equal(settingsBox.x + settingsBox.width, ownerUpdates.x + ownerUpdates.width, "Settings reaches the end of the row");
+  assert.equal(settingsBox.x + settingsBox.width, updateBox.x + updateBox.width, "Settings reaches the end of the row");
   await captureFooter(member.page, "user");
   await member.context.close();
 
@@ -108,7 +120,7 @@ try {
   await assertSquare(collapsedControls);
   await screenshot(page, "sidebar-collapsed");
   const spot = async name => { const box = await page.getByRole("button", { name, exact: true }).boundingBox(); return { x: Math.round(box.x), y: box.y }; };
-  const [account, settings, updates] = [await spot("Account menu"), await spot("Settings"), await spot("Check for updates")];
+  const [account, settings, updates] = [await spot("Account menu"), await spot("Settings"), await spot("Update available: 0.2.0")];
   assert.ok(account.y < settings.y && settings.y < updates.y, "account, settings and updates are stacked");
   assert.ok(Math.abs(account.x - settings.x) <= 2 && Math.abs(settings.x - updates.x) <= 2, "in one column");
   // Every item still has its name for a screen reader, and shows it in a tooltip.

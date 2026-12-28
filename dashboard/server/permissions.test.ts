@@ -651,6 +651,23 @@ test("a device paired later is its owner's alone, whatever role or list of devic
   for (const { host, id } of [first, second]) { host.terminate(); await api("/api/devices/" + id, "DELETE"); }
 });
 
+test("a device added to someone whose devices differ gets only what they all have in common", { timeout: 20000 }, async () => {
+  const [a, b, c] = [await pair("Common A"), await pair("Common B"), await pair("Common C")];
+  const user = grant("mixed", a.id, "view");
+  const path = "/api/users/mixed/permissions";
+  assert.equal((await api(path, "PUT", { devices: [a.id, b.id] })).status, 204);
+  const rows = () => load().grants.filter(g => g.userId === load().members!.find(m => m.username === "mixed")!.id);
+  const of = (id: string) => rows().find(g => g.deviceId === id)!;
+  assert.equal(of(b.id).access, "view");
+  assert.equal((await api(path, "PUT", { grants: [{ id: of(b.id).id, access: "user", permissions: { clipboard: true, files: true, terminal: true } }] })).status, 204);
+  assert.deepEqual([of(b.id).access, of(b.id).permissions?.terminal], ["user", true]);
+  assert.equal((await api(path, "PUT", { devices: [a.id, b.id, c.id] })).status, 204);
+  assert.deepEqual([of(c.id).access, !!of(c.id).permissions?.files, !!of(c.id).permissions?.terminal], ["view", false, false], "whichever grant comes first");
+  assert.deepEqual([of(b.id).access, of(b.id).permissions?.terminal], ["user", true], "and the others keep theirs");
+  assert.ok(user);
+  for (const { host, id } of [a, b, c]) { host.terminate(); await api("/api/devices/" + id, "DELETE"); }
+});
+
 test("a stream ends the moment its account is deleted or its access ends, and the page can ask first", { timeout: 15000 }, async () => {
   const { host, id, take } = await pair("Revocation");
   const ask = (as: string, action?: string) => api("/api/devices/" + id + "/allowed" + (action ? "?action=" + action : ""), "GET", undefined, as);

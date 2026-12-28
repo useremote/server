@@ -310,6 +310,13 @@ function TerminalView({ id, name }: { id: string; name: string }) {
     void refresh();
   };
 
+  const s = screen.current;
+  const other = info?.active && phase !== "opening" && phase !== "open" ? info.active : undefined;
+  const running = phase === "opening" || phase === "open";
+  const canOpen = (phase === "idle" || phase === "ended") && !!info?.available && !other;
+  // While no terminal can be opened, only the reason shows, and what the last one printed.
+  const boxed = phase === "checking" || running || canOpen || !!s;
+
   // Follow the page's size.
   useEffect(() => {
     const el = area.current;
@@ -324,7 +331,7 @@ function TerminalView({ id, name }: { id: string; name: string }) {
       observer.disconnect();
       clearTimeout(timer);
     };
-  }, []);
+  }, [boxed]);
 
   const live = phase === "open";
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -358,24 +365,15 @@ function TerminalView({ id, name }: { id: string; name: string }) {
     send(screen.current?.bracketedPaste ? `\u001b[200~${text}\u001b[201~` : text, true);
   };
 
-  const s = screen.current;
-  const other = info?.active && phase !== "opening" && phase !== "open" ? info.active : undefined;
-  const canOpen = phase === "idle" || phase === "ended";
+  const openButton = <Button variant="primary" onClick={() => void open()}>Open terminal</Button>;
 
   return (
     <>
-      <SectionHeading
-        title="PowerShell"
-        actions={
-          phase === "open" || phase === "opening" ? (
-            <Button variant="destructive" onClick={end}>End terminal</Button>
-          ) : (
-            <Button variant="primary" disabled={!canOpen || !info?.available || !!other} onClick={() => void open()}>
-              Open terminal
-            </Button>
-          )
-        }
-      />
+      {/* Before the first terminal, the box itself has the button. */}
+      {(running || s) && (
+        <SectionHeading title="PowerShell"
+          actions={running ? <Button variant="destructive" onClick={end}>End terminal</Button> : canOpen && openButton} />
+      )}
       <ConfirmIdentity methods={methods} description={`To open a terminal on ${name}.`}
         cancel={() => setMethods(undefined)} retry={() => { setMethods(undefined); void open(); }} />
       <DismissibleBanner show={!!problem} variant="error" title="Couldn't check this device" description={problem} />
@@ -387,9 +385,9 @@ function TerminalView({ id, name }: { id: string; name: string }) {
           action={<Banner.Action variant="secondary" onClick={() => void endOther(other)}>End terminal</Banner.Action>}
         />
       )}
-      {!other && info && !info.available && canOpen && <Banner variant="alert" title="The terminal is unavailable" description={info.reason} />}
+      {!other && info && !info.available && (phase === "idle" || phase === "ended") && <Banner variant="alert" title={info.reason} />}
       <DismissibleBanner show={phase === "ended" && !!ended} variant="secondary" title="Terminal ended" description={ended} />
-      <div
+      {boxed && <div
         ref={area}
         className="relative h-[max(18rem,calc(100svh-30rem))] overflow-hidden rounded-lg bg-kumo-recessed ring ring-kumo-line terminal-screen"
         onMouseUp={() => { if (!document.getSelection()?.toString()) input.current?.focus(); }}
@@ -399,7 +397,7 @@ function TerminalView({ id, name }: { id: string; name: string }) {
         <textarea
           ref={input}
           aria-label={`Terminal input for ${name}`}
-          aria-describedby="terminal-help"
+          aria-describedby={running ? "terminal-help" : undefined}
           className="absolute top-0 left-0 size-px resize-none overflow-hidden opacity-0"
           autoCapitalize="off" autoComplete="off" autoCorrect="off" spellCheck={false}
           disabled={!live}
@@ -425,12 +423,10 @@ function TerminalView({ id, name }: { id: string; name: string }) {
             </div>
           </div>
         ) : (
-          <div className="absolute inset-0 grid place-items-center p-6 text-center font-sans text-base text-kumo-subtle">
-            No terminal open
-          </div>
+          <div className="absolute inset-0 grid place-items-center p-6 font-sans">{openButton}</div>
         )}
-      </div>
-      <div id="terminal-help" className="flex flex-wrap items-center gap-x-6 gap-y-1.5 text-base text-kumo-subtle">
+      </div>}
+      {running && <div id="terminal-help" className="flex flex-wrap items-center gap-x-6 gap-y-1.5 text-base text-kumo-subtle">
         {/* A phone or tablet without a mouse has no Ctrl key to press. */}
         <ul className="mr-auto flex flex-wrap gap-x-6 gap-y-1.5 not-any-pointer-fine:hidden">
           <li className="flex items-center gap-x-2"><Keys keys="Ctrl+C" /> <span>Interrupt or copy</span></li>
@@ -438,7 +434,7 @@ function TerminalView({ id, name }: { id: string; name: string }) {
           <li className="flex items-center gap-x-2"><Keys keys={LEAVE_KEY} /> <span>Leave the terminal</span></li>
         </ul>
         {info?.active && phase === "open" && <p>Ends by <LocalTimestamp timestamp={info.active.endsAt} /></p>}
-      </div>
+      </div>}
     </>
   );
 }

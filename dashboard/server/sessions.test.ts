@@ -163,6 +163,11 @@ test("viewers share the controller's stream, start at a keyframe, and send no in
     assert.deepEqual((listed.list as { name: string; seat: string; access: string }[]).map(p => [p.name, p.seat, p.access]), [["ctl", "control", "control"], ["watch", "view", "view"]]);
     const seen = await view.take(m => Array.isArray(m.participants));
     assert.equal((seen.participants as { you?: boolean; seat: string }[]).find(p => p.you)?.seat, "view");
+    assert.equal(seen.event, undefined, "nobody is told about themselves");
+    assert.equal((await ctl.take(m => (m.participants as unknown[] | undefined)?.length === 2)).event, "watch joined as a viewer");
+    const shown = (await (await api("/api/dashboard")).json() as { devices: { id: string; activity: [string, string][] }[] }).devices.find(d => d.id === device.id)!.activity.map(a => a[0]);
+    assert.ok(shown.some(text => text.startsWith("ctl: Session started")), "Recent activity names the person: " + shown.join(" | "));
+    assert.ok(!shown.some(text => /(^|: )(Connected|Disconnected)$/.test(text)), "the computer coming online is left out");
     await wait(50);
     device.host.send(record(id, 2, 0xb0));
     await wait(1150);

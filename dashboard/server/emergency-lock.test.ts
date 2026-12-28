@@ -77,7 +77,7 @@ test("lock and unlock keep their original times and survive retries and clear ac
   assert.equal(clearActivity("owner", { user: "Owner", ip: "127.0.0.1" }), 1);
   const events = records("owner").events.filter(entry => entry.tag === "Power");
   assert.deepEqual(events.map(({ text, kind, time, target, deviceId }) => ({ text, kind, time, target, deviceId })), [
-    { text: "Emergency lock turned off", kind: "security", time: new Date(event.at + 1).toISOString(), target: "Office PC", deviceId },
-    { text: "Emergency lock turned on", kind: "security", time: new Date(event.at).toISOString(), target: "Office PC", deviceId },
+    { text: "Remote Connect started", kind: "security", time: new Date(event.at + 1).toISOString(), target: "Office PC", deviceId },
+    { text: "Remote Connect stopped", kind: "security", time: new Date(event.at).toISOString(), target: "Office PC", deviceId },
   ]);
 });

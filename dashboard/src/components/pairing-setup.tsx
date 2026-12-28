@@ -1,5 +1,5 @@
-// Add device: one pairing code at a time, for Remote Connect on the computer being added. For this computer, "Pair on this
-// device" opens it with a remote-host://pair link; for another one, the code is copied and pasted into Remote Connect. The code carries this dashboard's address and a one-time secret, works once for ten minutes, and
+// Add device: one pairing code at a time, for Remote Connect on the computer being added. For this computer, "Pair this
+// computer" opens it with a remote-host://pair link; for another one, the code is copied and pasted into Remote Connect. The code carries this dashboard's address and a one-time secret, works once for ten minutes, and
 // is withdrawn when the dialog closes. It is never stored in the page beyond this dialog.
 import { useEffect, useState } from "react";
 import { Badge } from "@cloudflare/kumo/components/badge";
@@ -19,7 +19,7 @@ type SetupStatus = { status: "waiting"; expiresIn: number } | { status: "expired
 
 /** The newest Remote Connect installer. */
 export const HOST_DOWNLOAD = "https://github.com/useremote/connect/releases/latest/download/Remote-Connect-Setup-x64.exe";
-/** How long "Pair on this device" waits for Remote Connect before offering the other ways. */
+/** How long "Pair this computer" waits for Remote Connect before offering the other ways. */
 const OPEN_WAIT_MS = 4000;
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -54,7 +54,7 @@ export function PairingSetupProgress({ open, where: start, onClose }: { open: bo
   const [status, setStatus] = useState<SetupStatus>();
   const [error, setError] = useState("");
   const [unreachable, setUnreachable] = useState(false);
-  // Pair on this device was chosen, and when Remote Connect didn't answer in time, the other ways show.
+  // Pair this computer was chosen, and when Remote Connect didn't answer in time, the other ways show.
   const [opened, setOpened] = useState(false);
   const [notOpened, setNotOpened] = useState(false);
   const device = useStore(s => status?.status === "added" ? s.devices.find(d => d.id === status.deviceId) : undefined);
@@ -129,8 +129,12 @@ export function PairingSetupProgress({ open, where: start, onClose }: { open: bo
   const waiting = status?.status === "waiting";
   const added = status?.status === "added";
   const progress = !status ? "" : waiting ? opened ? "Pairing" : "Waiting"
-    : added ? online ? unavailable ? "Stopped" : "Ready" : "Device added"
+    : added ? online ? unavailable ? "Stopped" : "Online" : "Device added"
     : status.status === "expired" ? "Code expired or replaced" : "Pairing failed";
+
+  // This tab shows no code, so its state and its end say nothing until the link was used or no longer works.
+  const here = where === "this" && !error && (!status || waiting);
+  const again = !!error || status?.status === "expired" || status?.status === "failed" || (waiting && !here);
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
@@ -144,17 +148,17 @@ export function PairingSetupProgress({ open, where: start, onClose }: { open: bo
           <p className="text-base text-kumo-subtle">Install Remote Connect, then pair. Check the address before you confirm.</p>
           <Download />
           {/* A link, so the browser hands it to Remote Connect. Nothing about it is sent anywhere else. */}
+          {!status && !error && (
+            <Button variant="primary" className="justify-self-start" icon={<ArrowSquareOutIcon />} disabled>Pair this computer</Button>
+          )}
           {waiting && setup && (
             <LinkButton variant="primary" className="justify-self-start" icon={<ArrowSquareOutIcon />} href={setup.link}
               onClick={() => { setNotOpened(false); setOpened(true); }}>
-              Pair on this device
+              Pair this computer
             </LinkButton>
           )}
           {waiting && notOpened && (
-            <div className="grid gap-1" data-testid="setup-fallback">
-              <p className="text-base font-medium">Remote Connect didn't open?</p>
-              <p className="text-base text-kumo-subtle">Install it, then try pairing again.</p>
-            </div>
+            <p className="text-base" data-testid="setup-fallback">If Remote Connect didn't open, download it above and try again.</p>
           )}
         </div>
       )}
@@ -167,31 +171,31 @@ export function PairingSetupProgress({ open, where: start, onClose }: { open: bo
           )}
         </div>
       )}
-      {!blocked && <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      {!blocked && <div className={(here && !opened && !unreachable) || (error && !status) ? "sr-only" : "flex flex-wrap items-center justify-between gap-x-3 gap-y-1"}>
         <div role="status" className="grid gap-1.5">
-          {progress && <div className="flex flex-wrap items-center gap-2">
+          {progress && (!here || opened) && <div className="flex flex-wrap items-center gap-2">
             <Badge appearance="dot" variant={online ? unavailable ? "error" : "success" : waiting || added ? "neutral" : "error"} className="px-0 text-base font-normal ring-0">{progress}</Badge>
-            {added && device && <span className="min-w-0 break-all font-medium">{device.name}</span>}
+            {added && device && <span className="min-w-0 break-all text-base font-medium">{device.name}</span>}
           </div>}
-          {!setup && !error && <p className="text-base text-kumo-subtle">Getting a pairing code</p>}
+          {!here && !setup && !error && <p className="text-base text-kumo-subtle">Getting a pairing code</p>}
           {added && !online && <p className="text-base text-kumo-subtle">Keep Remote Connect open until the device is online.</p>}
           {online && unavailable && <p className="text-base text-kumo-subtle">{unavailable}</p>}
           {waiting && unreachable && <p className="text-base text-kumo-subtle">Can't check pairing. Retrying…</p>}
         </div>
-        {waiting && <span role="timer" className="text-base tabular-nums text-kumo-subtle" data-testid="setup-expires">Code expires in {clock(status.expiresIn)}</span>}
+        {waiting && !here && <span role="timer" className="text-base tabular-nums text-kumo-subtle" data-testid="setup-expires">Code expires in {clock(status.expiresIn)}</span>}
       </div>}
       {added && device && (
         <div className="flex flex-wrap items-center gap-2">
           {online && !unavailable && access && (
             <Button variant="primary" onClick={() => { onClose(); startConnect(device.id, access); }}>Connect</Button>
           )}
-          {shareable && <Button onClick={() => openDialog("share", { deviceId: device.id })}>Share with...</Button>}
+          {shareable && <Button onClick={() => openDialog("share", { deviceId: device.id })}>Share</Button>}
         </div>
       )}
       {!blocked && error && <p role="alert" className="text-base text-kumo-danger">{error}</p>}
-      {!blocked && (waiting || error || status?.status === "expired" || status?.status === "failed") && (
+      {!blocked && (again || (waiting && unreachable)) && (
         <div className="flex flex-wrap items-center gap-3">
-          <Button variant="secondary" onClick={() => setRequest(value => value + 1)}>Get a new code</Button>
+          {again && <Button variant="secondary" onClick={() => setRequest(value => value + 1)}>Get a new code</Button>}
           {owner && (error || status?.status !== "waiting" || unreachable) && (
             <AppLink className="text-base text-kumo-link hover:underline" href="/settings/diagnostics" onClick={onClose}>Troubleshoot</AppLink>
           )}

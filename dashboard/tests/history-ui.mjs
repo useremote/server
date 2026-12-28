@@ -56,12 +56,12 @@ try {
   assert.equal(await rowsShown(), 0);
   await page.reload();
   await page.getByRole("tab", { name: "Security" }).waitFor();
-  // Filters: mode, then person.
-  await page.getByRole("combobox", { name: "Mode" }).click();
+  // Filters: access, then person.
+  await page.getByRole("combobox", { name: "Access" }).click();
   await page.getByRole("option", { name: "View only" }).click();
   assert.equal(await rowsShown(), 1);
-  await page.getByRole("combobox", { name: "Mode" }).click();
-  await page.getByRole("option", { name: "All modes" }).click();
+  await page.getByRole("combobox", { name: "Access" }).click();
+  await page.getByRole("option", { name: "Any access" }).click();
   await page.getByRole("combobox", { name: "Person" }).click();
   await page.getByRole("option", { name: "ana", exact: true }).click();
   assert.equal(await rowsShown(), 2);
@@ -75,8 +75,9 @@ try {
   assert.ok(csv.startsWith("\ufeff\"Device\""));
   assert.ok(csv.includes("\"'=HYPERLINK(\"\"x\"\")\"") && !/(^|,)"=/m.test(csv), "formulas are neutralized");
 
-  for (const width of [1280, 390]) {
+  for (const width of [1440, 1280, 390]) {
     await page.setViewportSize({ width, height: 800 });
+    if (width === 1440) assert.ok(await page.locator("table").evaluate(t => t.parentElement.scrollWidth <= t.parentElement.clientWidth), "every column fits");
     await shot("history-sessions-" + width);
   }
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -106,7 +107,7 @@ try {
   await page.getByRole("tab", { name: "Security" }).click();
   await page.waitForURL("**/history/security");
   await page.locator("tbody").getByText("Session record deleted").waitFor();
-  await page.locator("tbody").getByText("Session history cleared").waitFor();
+  await page.locator("tbody").getByText("Past connections cleared").waitFor();
   await page.locator("tbody").getByText("Signed in").first().waitFor();
   assert.equal(await page.getByText("Owner signed in").count(), 0, "account kinds stay out of the text");
   assert.equal(await page.getByText("Device updated").count(), 0);
@@ -117,7 +118,7 @@ try {
   await page.getByRole("tab", { name: "Activity" }).click();
   await page.waitForURL("**/history/events");
   await page.getByText("Device updated").waitFor();
-  assert.equal(await page.locator("tbody").getByText("Session history cleared").count(), 0);
+  assert.equal(await page.locator("tbody").getByText("Past connections cleared").count(), 0);
   await page.emulateMedia({ colorScheme: "dark" });
   await shot("history-activity-dark");
   // Clear activity: confirmed in a dialog, removes only activity, and the clearing shows up under Security.
@@ -128,7 +129,7 @@ try {
   await page.getByRole("tab", { name: "Security" }).click();
   await page.waitForURL("**/history/security");
   await page.locator("tbody").getByText("Activity cleared").waitFor();
-  await page.locator("tbody").getByText("Session history cleared").waitFor();
+  await page.locator("tbody").getByText("Past connections cleared").waitFor();
   assert.deepEqual(errors, []);
   console.log("history UI checks passed");
 } finally {

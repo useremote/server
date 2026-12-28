@@ -25,9 +25,9 @@ function split(expiresAt: string | null | undefined): { amount: string; unit: Un
 /**
  * "Access ends": no end, a preset, or Custom, which shows an amount and a unit to the right of the choice. There is no
  * "keep" option: the field starts as the account is now (no end, or Custom with the time it has left) and only counts as
- * a change once it is touched. Reports the choice upward; the dialog sends nothing for an untouched field.
+ * a change once it is touched. Reports the choice upward; the dialog sends nothing for an untouched field. An invitation counts whole hours from its approval, so it leaves out minutes (`hourly`).
  */
-export function AccessEnd({ expiresAt, disabled, onChange }: { expiresAt?: string | null; disabled?: boolean; onChange: (choice: EndChoice) => void }) {
+export function AccessEnd({ expiresAt, disabled, hourly, onChange }: { expiresAt?: string | null; disabled?: boolean; hourly?: boolean; onChange: (choice: EndChoice) => void }) {
   const [choice, setChoice] = useState(expiresAt ? CUSTOM : "none");
   const [{ amount, unit }, setCustom] = useState(() => split(expiresAt));
   const [touched, setTouched] = useState(false);
@@ -52,7 +52,7 @@ export function AccessEnd({ expiresAt, disabled, onChange }: { expiresAt?: strin
           <Input aria-label="Amount of time until access ends" data-testid="end-amount" type="number" inputMode="numeric" min={1} step={1}
             aria-invalid={error ? true : undefined} className="min-w-0 flex-1 aria-invalid:ring-kumo-danger!" disabled={disabled} value={amount}
             onChange={event => { setCustom(c => ({ ...c, amount: event.currentTarget.value })); touch(); }} />
-          <Select aria-label="Unit of time" data-testid="end-unit" className="w-28 shrink-0" disabled={disabled} items={unitLabels} value={unit}
+          <Select aria-label="Unit of time" data-testid="end-unit" className="w-28 shrink-0" disabled={disabled} items={hourly ? { hours: unitLabels.hours, days: unitLabels.days } : unitLabels} value={unit}
             onValueChange={value => { if (value === "minutes" || value === "hours" || value === "days") { setCustom(c => ({ ...c, unit: value })); touch(); } }} />
         </div>
       )}

@@ -32,8 +32,8 @@ thread_local! {
 }
 
 struct Tray {
-    /// Shown for as long as it lives.
-    _icon: TrayIcon,
+    /// Shown for as long as it lives. Its tooltip says how the server is.
+    icon: TrayIcon,
     /// Start or Stop, and which one it is now.
     power: MenuItem,
     starts: Cell<bool>,
@@ -167,7 +167,12 @@ fn close(ctl: &mut Ctl<Msg>) -> bool {
     true
 }
 
-/// The menu's first entry follows the server. From any thread; it changes on the window's.
+/// What the icon says when the pointer is on it.
+fn tooltip(power: crate::monitor::Power) -> String {
+    if power.word.is_empty() { crate::NAME.into() } else { format!("{}: {}", crate::NAME, power.word) }
+}
+
+/// The menu's first entry and the icon's tooltip follow the server. From any thread; they change on the window's.
 pub fn show_power(power: crate::monitor::Power) {
     if let Some(p) = PROXY.get() {
         p.run(move || {
@@ -176,6 +181,7 @@ pub fn show_power(power: crate::monitor::Power) {
                     t.power.set_text(power.label());
                     t.power.set_enabled(power.enabled);
                     t.starts.set(power.starts);
+                    let _ = t.icon.set_tooltip(Some(tooltip(power)));
                 }
             })
         });
@@ -198,6 +204,13 @@ fn the_menu_holds_only_start_or_stop_and_force_quit() {
     let texts: Vec<String> = menu.items().iter().map(|i| i.as_menuitem().expect("an entry, not a separator").text()).collect();
     assert_eq!(texts, ["Start", "Force Quit"]);
     assert!(!power.is_enabled(), "until the server's state is known");
+}
+
+#[cfg(test)]
+#[test]
+fn the_icon_says_how_the_server_is() {
+    let says = |state| tooltip(crate::monitor::power(state, false)).replacen(crate::NAME, "Remote Server", 1);
+    assert_eq!(["running", "starting", "stopped", ""].map(says), ["Remote Server: Running", "Remote Server: Starting", "Remote Server: Stopped", "Remote Server"]);
 }
 
 /// The notification area icon and its menu; a click opens the window. On the window's thread.
@@ -224,7 +237,7 @@ fn build_tray() -> Result<(), String> {
         builder = builder.with_icon(icon);
     }
     let icon = builder.build().map_err(|e| e.to_string())?;
-    TRAY.with(|t| *t.borrow_mut() = Some(Tray { _icon: icon, power, starts: Cell::new(true) }));
+    TRAY.with(|t| *t.borrow_mut() = Some(Tray { icon, power, starts: Cell::new(true) }));
     TRAY_PRESENT.store(true, Ordering::SeqCst);
     Ok(())
 }

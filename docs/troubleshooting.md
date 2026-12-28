@@ -4,7 +4,7 @@ What to do when Remote Server doesn't start, can't be reached or locks you out.
 
 ## Run the tests first
 
-Open **Diagnostics** in the Remote Server app. It tests the server, network and data, with problems first. **Fix issues** repairs what it can. **Copy report** gives you a report to share, with secrets, names and addresses replaced.
+Open **Diagnostics** in the Remote Server app. It tests the server, network and data, with problems first. **Fix issues** repairs what it can. **View log** shows what each test did, with the real commands. **Copy report** gives you a report to share, with secrets, names and addresses replaced.
 
 In a terminal:
 

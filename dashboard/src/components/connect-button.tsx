@@ -28,7 +28,7 @@ export function ConnectButton({ device, allowTakeover = false }: { device: Devic
   const label = `Connect to ${device.name} in ${accessLabel[main]} mode`;
   if (unavailable) return (
     <Tip content={unavailable}>
-      <Button aria-disabled="true" aria-label={label} aria-description={unavailable} className="cursor-not-allowed opacity-50">Connect</Button>
+      <Button aria-disabled="true" aria-label={label} aria-description={unavailable} className="cursor-not-allowed justify-center opacity-50">Connect</Button>
     </Tip>
   );
   return (

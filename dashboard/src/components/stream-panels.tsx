@@ -256,9 +256,9 @@ export function StreamControls({ deviceId, stats }: { deviceId: string; stats: V
         <div ref={selectPortal} className="relative z-10" />
         <div className="min-h-0 overflow-y-auto">
           <div className="grid gap-3 px-4 py-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex min-h-7 items-center justify-between gap-2">
               <Popover.Title className="text-base font-semibold">Stream</Popover.Title>
-              <Button variant="ghost" size="sm" disabled={!anyManual} onClick={() => setMany(automatic())}>Reset to automatic</Button>
+              {anyManual && <Button variant="ghost" size="sm" onClick={() => setMany(automatic())}>Reset to automatic</Button>}
             </div>
             <Field label="Optimize for" tip={presetTip}>
               <div role="group" aria-label="Preset" className={cx(segmentTrack, "grid-cols-3")}>

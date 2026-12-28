@@ -7,7 +7,7 @@ import { AppLink, navigate, useLocation } from "../lib/router";
 import { actions, openDialog, useStore } from "../lib/store";
 import { isAdmin } from "../lib/access";
 import { deviceIcon } from "../lib/icons";
-import { Card, DashboardRefreshButton, LocalTimestamp, PinToggle, RowAction, SearchInput, SectionTitle, StatusBadge } from "../components/common";
+import { Card, LocalTimestamp, PinToggle, RowAction, SearchInput, SectionTitle, StatusBadge } from "../components/common";
 import { DeviceMenu } from "../components/dialogs";
 import { AppShell } from "../components/shell";
 import { DeviceAction } from "../components/device-action";
@@ -42,7 +42,6 @@ export function DevicesPage() {
           {waiting > 0 && <Text variant="secondary">{waiting} waiting for your approval</Text>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <DashboardRefreshButton />
           {mayAdd && (
             <Button id="add-computer" variant="primary" icon={<PlusIcon />} onClick={() => openDialog("add-device")}>
               Add device
@@ -132,7 +131,7 @@ function DeviceRow({ device: d, terminals }: { device: Device; terminals: Return
 function OtherDevices({ devices, terminals }: { devices: OtherDevice[]; terminals: ReturnType<typeof useTerminals> }) {
   return (
     <section className="grid gap-3" aria-labelledby="other-devices">
-      <SectionTitle id="other-devices" title="Other devices" tip="You can remove these devices, but you can't connect to them." />
+      <SectionTitle id="other-devices" title="Other people's devices" />
       <Card>
         <ul className="divide-y divide-kumo-line">
           {devices.map(d => {

@@ -48,12 +48,12 @@ const MANUAL_MS = 15 * 1000;
 const READ_LIMIT = 5;
 
 export const NO_KEY =
-  "No release signing key is configured. Remote cannot verify new releases.";
+  "The signing key that new releases are checked with is missing, so none are shown.";
 export const DASHBOARD_INSTALL =
-  "The dashboard runs from your own deployment, so it can't replace itself. Update the deployment to the new release tag and restart the dashboard server.";
+  "Open Remote Server on the server computer and choose Update.";
 
 export const DEVELOPMENT_BUILD =
-  "This is a development build, which takes no published updates. Deploy a release tag to follow a channel.";
+  "This is a development build. It gets no updates.";
 
 // Keyed by channel, so a check for one channel never answers for another (review A-5).
 const cached = new Map<Channel, { at: number; ttl: number; check: ReleaseCheck }>();

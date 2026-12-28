@@ -45,7 +45,7 @@ fn controls(tree: &TreeUpdate) -> impl Iterator<Item = &(NodeId, Node)> {
 
 #[test]
 fn every_control_on_every_screen_has_a_name() {
-    let screens: [(&str, &str, Vec<Msg>); 23] = [
+    let screens: [(&str, &str, Vec<Msg>); 26] = [
         ("overview", "", vec![]),
         ("overview", "stopped+crash+gaveup", vec![]),
         ("overview", "settingserror+crash", vec![]),
@@ -66,9 +66,12 @@ fn every_control_on_every_screen_has_a_name() {
         ("settings", "nodb", vec![Msg::Advanced]),
         ("settings", "proxy", vec![]),
         ("settings", "custom+two", vec![Msg::Advanced]),
-        ("settings", "update", vec![Msg::Info(Some("startup"))]),
+        ("settings", "update", vec![Msg::Info(Some("port"))]),
+        ("settings", "", vec![Msg::DraftPort("5200".into()), Msg::SaveSettings]),
+        ("backups", "", vec![Msg::RestoreFile]),
         ("overview", "", vec![Msg::StopAsk]),
         ("help", "", vec![Msg::CopyReport]),
+        ("help", "", vec![Msg::TestLog(true)]),
     ];
     for (page, flags, steps) in screens {
         let tree = tree(page, flags, steps);

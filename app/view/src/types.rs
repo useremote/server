@@ -95,6 +95,8 @@ pub struct Check {
     pub title: String,
     pub status: String,
     pub detail: String,
+    /// What the test did, line by line, for View log. Without names, addresses and secrets.
+    pub log: Vec<String>,
     pub fix: Option<Fix>,
 }
 

@@ -6,21 +6,21 @@ import { Checkbox } from "@cloudflare/kumo/components/checkbox";
 import { Collapsible } from "@cloudflare/kumo/components/collapsible";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
-import { InputGroup } from "@cloudflare/kumo/components/input-group";
 import { Select } from "@cloudflare/kumo/components/select";
 import { CaretDownIcon } from "@phosphor-icons/react";
 import { isAdmin, isOwner, userAccessLabel } from "../lib/access";
 import type { Device } from "../lib/types";
 import { actions, closeDialog, useStore } from "../lib/store";
+import { AccessEnd, type EndChoice } from "./access-end";
 import { CopyableValue, DialogClose } from "./common";
 import { tipLabel } from "./tip";
 
-const MAX_HOURS = 8760;
+const NO_END: EndChoice = { touched: false, minutes: null, error: "" };
 
 /** What a new User can be given besides viewing or controlling. All off until chosen. */
 const inviteSwitches = [
-  { key: "clipboard", label: "Clipboard sync" },
-  { key: "files", label: "File transfers", needsControl: true },
+  { key: "clipboard", label: "Copy and paste" },
+  { key: "files", label: "Send and receive files", needsControl: true },
   { key: "terminal", label: "Terminal", needsControl: true },
 ] as const;
 type InviteSwitch = (typeof inviteSwitches)[number]["key"];
@@ -77,7 +77,8 @@ export function InviteDialog() {
   const [switches, setSwitches] = useState(noSwitches);
   const [deviceIds, setDeviceIds] = useState<string[]>([]);
   const [access, setAccess] = useState<"user" | "view">("user");
-  const [hours, setHours] = useState("");
+  const [end, setEnd] = useState(NO_END);
+  const [formKey, setFormKey] = useState(0);
   const [advanced, setAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
   const [invite, setInvite] = useState<{ url: string; pin: string } | null>(null);
@@ -89,25 +90,21 @@ export function InviteDialog() {
     const only = devices.length === 1 ? [devices[0]!.id] : [];
     setDeviceIds(dialog.payload.deviceId ? [dialog.payload.deviceId] : only);
     setAccess("user");
-    setHours("");
+    setEnd(NO_END);
+    setFormKey((n) => n + 1);
     setAdvanced(false);
     setInvite(null);
   }, [open]);
 
-  const trimmed = hours.trim();
-  const hoursValue = trimmed === "" ? undefined : Number(trimmed);
-  const hoursBad = hoursValue !== undefined && (!Number.isInteger(hoursValue) || hoursValue < 1 || hoursValue > MAX_HOURS);
   const missing = deviceIds.some((id) => !devices.some((device) => device.id === id));
-  const ready = !missing && !hoursBad;
-  // Said beside the button, so nobody has to guess why it is off.
-  const why = missing ? "A chosen device is no longer available."
-    : hoursBad && !advanced ? "Fix the access duration under Advanced." : "";
 
   const create = async () => {
-    if (!ready || busy) return;
+    if (missing || busy) return;
+    // The field says what is wrong, so show it.
+    if (end.error) return setAdvanced(true);
     setBusy(true);
     const result = await actions.inviteUser({ role, deviceIds, access,
-      permissions: access === "view" ? { ...switches, elevated: false, files: false, terminal: false } : switches, hours: hoursValue, delivery: "copy" });
+      permissions: access === "view" ? { ...switches, elevated: false, files: false, terminal: false } : switches, hours: end.minutes === null ? undefined : end.minutes / 60, delivery: "copy" });
     setBusy(false);
     if (result?.url && "pin" in result && typeof result.pin === "string") setInvite({ url: result.url, pin: result.pin });
   };
@@ -141,7 +138,7 @@ export function InviteDialog() {
               <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Invite someone</Dialog.Title>
               <Dialog.Description className="text-base text-kumo-subtle">You approve access after they sign up.</Dialog.Description>
             </div>
-            <form id="invite" className="grid gap-4" onSubmit={(e) => { e.preventDefault(); void create(); }}>
+            <form id="invite" className="grid gap-4" noValidate onSubmit={(e) => { e.preventDefault(); void create(); }}>
               <DevicePicker devices={devices} value={deviceIds} onChange={setDeviceIds} />
               {missing && <p role="alert" className="text-base text-kumo-danger">
                 A chosen device is no longer available.{" "}
@@ -156,35 +153,26 @@ export function InviteDialog() {
               />
               <Collapsible.Root open={advanced} onOpenChange={setAdvanced}>
                 <Collapsible.DefaultTrigger>Advanced</Collapsible.DefaultTrigger>
-                <Collapsible.Panel className="grid gap-4 pt-4">
+                <Collapsible.Panel keepMounted className="grid gap-4 pt-4 [&[hidden]]:hidden">
                   {owner && (
                     <Select className="w-full min-w-0" label="Role" value={role} onValueChange={(v) => setRole(v === "Admin" ? "Admin" : "User")}
                       items={{ User: "User", Admin: "Admin" }} />
                   )}
                   <fieldset className="grid gap-2 border-0 p-0">
-                    <legend className="mb-1 text-base font-medium text-kumo-default">Extra permissions</legend>
+                    <legend className="mb-1 text-base font-medium text-kumo-default">Also allow</legend>
                     {inviteSwitches.map(({ key, label, ...rest }) => (
                       <Checkbox key={key} label={tipLabel(label, access === "view" && "needsControl" in rest && "Needs Control.")} checked={switches[key] && !(access === "view" && "needsControl" in rest)}
                         disabled={access === "view" && "needsControl" in rest}
                         onCheckedChange={(checked) => setSwitches((s) => ({ ...s, [key]: checked === true }))} />
                     ))}
                   </fieldset>
-                  <InputGroup label="Access duration" error={hoursBad ? { message: `1 to ${MAX_HOURS} hours.`, match: true } : undefined}>
-                    <InputGroup.Input inputMode="numeric" pattern="[0-9]*" autoComplete="off" placeholder="No expiration" value={hours}
-                      onChange={(e) => setHours(e.currentTarget.value)} />
-                    <InputGroup.Addon align="end">hours</InputGroup.Addon>
-                  </InputGroup>
+                  <AccessEnd key={formKey} hourly onChange={setEnd} />
                 </Collapsible.Panel>
               </Collapsible.Root>
             </form>
-            <div className="grid gap-3 sm:flex sm:items-center sm:justify-end">
-              {why && <p id="invite-why" className="text-base text-kumo-subtle sm:mr-auto">{why}</p>}
-              <div className="flex shrink-0 justify-end gap-2">
-                <Button onClick={closeDialog}>Cancel</Button>
-                <Button variant="primary" type="submit" form="invite" disabled={!ready} loading={busy} aria-describedby={why ? "invite-why" : undefined}>
-                  Create invitation
-                </Button>
-              </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button onClick={closeDialog}>Cancel</Button>
+              <Button variant="primary" type="submit" form="invite" disabled={missing} loading={busy}>Create invitation</Button>
             </div>
           </>
         )}

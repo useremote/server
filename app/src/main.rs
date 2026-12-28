@@ -23,6 +23,7 @@ mod update;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
@@ -179,7 +180,7 @@ fn cli_args(args: &[String]) -> Result<Vec<String>, String> {
     let words: Vec<&str> = args.iter().map(String::as_str).filter(|a| !a.starts_with("--")).collect();
     match words.as_slice() {
         ["backup", "export", ..] | ["diagnose", "export", ..] => return Err("The app doesn't write to a path from the window.".into()),
-        ["backup", "restore", id, ..] if !is_backup_id(id) => return Err("Restore from a file with the app's Restore from file button.".into()),
+        ["backup", "restore", id, ..] if !is_backup_id(id) => return Err("Choose Restore from a file in the app's Backups.".into()),
         _ => {}
     }
     let mut out: Vec<String> = args.iter().filter(|a| a.as_str() != "--json").cloned().collect();
@@ -302,11 +303,25 @@ fn export_backup(id: String) -> Result<Option<String>, String> {
     run_cli_unchecked(args).map(|v| v.get("file").and_then(Value::as_str).map(str::to_string))
 }
 
-/// Restores a backup file the person picks. Answers the CLI's result, or None when they cancel.
-fn restore_backup_file() -> Result<Option<Value>, String> {
-    let Some(path) = shell::open_dialog("Remote Server backup", "rsbak")? else { return Ok(None) };
-    let args = vec!["backup".to_string(), "restore".into(), path.to_string_lossy().into_owned(), "--yes".into(), "--json".into()];
-    run_cli_unchecked(args).map(Some)
+/// The backup file the person picked last. It stays here, and the window only learns its name.
+static PICKED: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Keeps the file for [`restore_picked`] and answers its name, or None when the person cancelled.
+fn keep_picked(path: Option<PathBuf>) -> Option<String> {
+    let name = path.as_ref().map(|p| p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned());
+    *PICKED.lock().unwrap_or_else(|e| e.into_inner()) = path;
+    name
+}
+
+/// Lets the person pick a backup file. Nothing is restored until they confirm it.
+fn pick_backup_file() -> Result<Option<String>, String> {
+    Ok(keep_picked(shell::open_dialog("Remote Server backup", "rsbak")?))
+}
+
+/// The command that restores the file they picked, once.
+fn restore_picked() -> Result<Vec<String>, String> {
+    let path = PICKED.lock().unwrap_or_else(|e| e.into_inner()).take().ok_or("Choose the backup file again.")?;
+    Ok(vec!["backup".to_string(), "restore".into(), path.to_string_lossy().into_owned(), "--yes".into(), "--json".into()])
 }
 
 /// Whether the window may open this address: an https page, or the dashboard on this computer over http.
@@ -371,7 +386,8 @@ pub fn dispatch(cmd: &str, args: Value) -> Result<Value, String> {
         "open_data_folder" => open_data_folder().map(|_| Value::Null),
         "open_backups_folder" => open_backups_folder().map(|_| Value::Null),
         "export_backup" => to(export_backup(text("id")?)),
-        "restore_backup_file" => restore_backup_file().map(|v| v.unwrap_or(Value::Null)),
+        "pick_backup_file" => to(pick_backup_file()),
+        "restore_backup_file" => run_cli_unchecked(restore_picked()?),
         "open_url" => open_url(text("url")?).map(|_| Value::Null),
         "set_keep_running" => {
             set_keep_running(args.get("on").and_then(Value::as_bool).unwrap_or(true));
@@ -524,6 +540,17 @@ mod tests {
         assert!(cli_args(&v(&["backup", "restore", "remote-20261218-093000-manual", "--yes"])).is_ok());
         assert!(cli_args(&v(&["backup", "restore", "remote-20261218-093000-2-before-restore", "--yes"])).is_ok());
         assert!(cli_args(&v(&["diagnose"])).is_ok());
+    }
+
+    #[test]
+    fn a_picked_backup_is_restored_once_and_only_its_name_leaves() {
+        assert!(restore_picked().is_err());
+        assert_eq!(keep_picked(Some(PathBuf::from("C:/Users/you/Old backups/Fall.rsbak"))).as_deref(), Some("Fall.rsbak"));
+        assert_eq!(restore_picked().unwrap(), ["backup", "restore", "C:/Users/you/Old backups/Fall.rsbak", "--yes", "--json"]);
+        assert!(restore_picked().is_err(), "confirmed once, restored once");
+        keep_picked(Some(PathBuf::from("Fall.rsbak")));
+        assert_eq!(keep_picked(None), None);
+        assert!(restore_picked().is_err(), "nothing picked the second time");
     }
 
     #[test]

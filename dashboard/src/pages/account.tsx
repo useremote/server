@@ -37,11 +37,7 @@ function Method({ icon, name, detail, status, action }: { icon: ReactNode; name:
 
 const OWNER_STAYS = "Transfer ownership first, in the Server tab under Advanced.";
 
-const on = (label = "On") => (
-  <Badge variant="success" appearance="dot">
-    {label}
-  </Badge>
-);
+const on = <Badge variant="success" appearance="dot">On</Badge>;
 
 function MethodDialog({ open, onOpenChange, children }: { open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
   return (
@@ -249,7 +245,7 @@ function ProfileForm({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   return (
     <DialogForm
-      title="Edit profile"
+      title="Change name"
       submit="Save"
       busy={busy}
       onCancel={onDone}
@@ -276,7 +272,7 @@ function ProfileSection({ onEdit, onUsername }: { onEdit: () => void; onUsername
           name={me?.name ?? ""}
           detail={me?.username ?? ""}
           status={me && <><RoleBadge role={me.role} /><AccessCountdown expiresAt={me.expiresAt} /></>}
-          action={<span className="flex flex-wrap items-center justify-end gap-2"><Button onClick={onEdit}>Edit profile</Button><Button onClick={onUsername}>Change username</Button></span>}
+          action={<span className="flex flex-wrap items-center justify-end gap-2"><Button onClick={onEdit}>Change name</Button><Button onClick={onUsername}>Change username</Button></span>}
         />
       </Card>
     </section>
@@ -292,7 +288,7 @@ function MemberProfileForm({ account, onSaved, onDone }: { account: MemberAccoun
   const [busy, setBusy] = useState(false);
   return (
     <DialogForm
-      title="Edit profile"
+      title="Change name"
       submit="Save"
       busy={busy}
       onCancel={onDone}
@@ -300,10 +296,10 @@ function MemberProfileForm({ account, onSaved, onDone }: { account: MemberAccoun
         setBusy(true);
         try {
           onSaved(await call<MemberAccount>("PATCH", "/api/member/profile", { name: name.trim() }));
-          toasts.add({ title: "Profile saved", timeout: 5000 });
+          toasts.add({ title: "Name changed", timeout: 5000 });
           onDone();
         } catch (e) {
-          failed("Couldn't save your profile", e);
+          failed("Couldn't change your name", e);
         } finally {
           setBusy(false);
         }
@@ -314,7 +310,7 @@ function MemberProfileForm({ account, onSaved, onDone }: { account: MemberAccoun
   );
 }
 
-const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
+const initialOf = (name: string) => name.trim().slice(0, 1).toUpperCase() || "?";
 
 // ---------- page ----------
 
@@ -345,6 +341,8 @@ export function AccountSettings() {
   const [draft, setDraft] = useState("");
   const passkeys = all.filter((p) => p.kind !== "key");
   const keys = all.filter((p) => p.kind === "key");
+  // The server refuses to delete the last way in.
+  const onlyWayIn = !settings?.password && all.length < 2;
   const show = (o: Open) => {
     setShown(o);
     setOpen(o);
@@ -412,20 +410,18 @@ export function AccountSettings() {
             icon={<KeyIcon />}
             name="Passkeys"
             detail={usable ? undefined : "Passkeys don't work at this address. Use your password."}
-            status={passkeys.length > 0 && on(`${passkeys.length} added`)}
             action={usable ? <Button onClick={() => show("passkey")}>Add passkey</Button> : null}
           />
           {credentialRows(passkeys)}
           <Method
             icon={<ShieldCheckIcon />}
             name="Authenticator app"
-            status={settings?.totp && on()}
+            status={settings?.totp && on}
             action={settings?.totp ? <Button onClick={() => setTotpOffOpen(true)}>Turn off</Button> : <Button onClick={() => show("totp")}>Set up</Button>}
           />
           {(usable || keys.length > 0) && <Method
             icon={<UsbIcon />}
             name="Security key"
-            status={keys.length > 0 && on(`${keys.length} added`)}
             action={usable ? <Button onClick={() => show("key")}>Add key</Button> : null}
           />}
           {credentialRows(keys)}
@@ -448,7 +444,7 @@ export function AccountSettings() {
         onSaved={account => {
           setMember(account);
           // Not if the save was answered after this person signed out.
-          if (me && getState().me?.id === me.id) setState({ me: { ...getState().me!, name: account.name, initials: initialsOf(account.name) } });
+          if (me && getState().me?.id === me.id) setState({ me: { ...getState().me!, name: account.name, initials: initialOf(account.name) } });
         }} />)}</MethodDialog>
       <MethodDialog {...dialogProps("password")}>{shown === "password" && <PasswordForm hasPassword={!!settings?.password} onDone={close} />}</MethodDialog>
       <MethodDialog {...dialogProps("passkey")}>{shown === "passkey" && <CredentialForm kind="passkey" onDone={close} />}</MethodDialog>
@@ -485,9 +481,10 @@ export function AccountSettings() {
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title={`Delete ${target?.name ?? "passkey"}?`}
-        description={settings?.password || all.length > 1 ? "You can't sign in with it any more. Your other sign-in methods still work." : "This is your only way to sign in. Set a password or add another passkey first, or you can't sign in again."}
-        confirm="Delete"
-        onConfirm={() => target && actions.deletePasskey(target.id)}
+        description={onlyWayIn ? "This is your only way to sign in. Set a password first." : "You can't sign in with it any more. Your other sign-in methods still work."}
+        confirm={onlyWayIn ? "Set password" : "Delete"}
+        tone={onlyWayIn ? "primary" : "destructive"}
+        onConfirm={() => { if (onlyWayIn) show("password"); else if (target) void actions.deletePasskey(target.id); }}
       />
       <ConfirmDialog
         open={totpOffOpen}

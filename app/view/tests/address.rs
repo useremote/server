@@ -99,13 +99,39 @@ fn nobody_is_sent_to_a_browser_warning() {
 
 #[test]
 fn the_home_network_switch_applies_at_once() {
-    let mut h = Harness::new("overview", "local");
+    let mut h = Harness::new("overview", "nobody");
     act(&mut h, Do::Lan);
-    assert_eq!(sent(&h, json!(["config", "set", "mode", "lan"])), 1);
-    let mut h = Harness::new("overview", "");
+    assert_eq!((sent(&h, json!(["config", "set", "mode", "local"])), sent(&h, json!(["restart"]))), (1, 1));
+    assert!(!h.ui.app.dirty() && !h.ui.app.restart_needed, "nothing left to do");
+}
+
+/// Nobody is cut off, but Windows asks to let the home network in. Someone is told first, and the server's own narrow
+/// rule is there when it starts to listen.
+#[test]
+fn turning_the_home_network_on_says_that_windows_asks() {
+    let mut h = Harness::new("overview", "nobody+local");
     act(&mut h, Do::Lan);
-    assert_eq!(sent(&h, json!(["config", "set", "mode", "local"])), 1);
-    assert!(!h.ui.app.dirty());
+    assert_eq!(sent(&h, json!(["config", "set", "mode", "lan"])), 0);
+    assert!(says(&mut h).iter().any(|t| t.contains("Windows asks once to let your other devices")));
+    h.send(Msg::ApplyConfirm);
+    assert_eq!((sent(&h, json!(["config", "set", "mode", "lan"])), sent(&h, json!(["restart", "--firewall"]))), (1, 1));
+    assert_eq!(sent(&h, json!(["restart"])), 0);
+}
+
+/// Someone is connected: the switch stays as it is until they agree to the restart.
+#[test]
+fn the_home_network_switch_asks_before_it_cuts_someone_off() {
+    for (flags, mode, words) in [("local", "lan", "Windows may ask to let your other devices through."), ("", "local", "Devices on your home network can't open the dashboard any more.")] {
+        let mut h = Harness::new("overview", flags);
+        let was = h.ui.app.st.draft.mode.clone();
+        act(&mut h, Do::Lan);
+        assert_eq!((sent(&h, json!(["config", "set", "mode", mode])), &h.ui.app.st.draft.mode), (0, &was));
+        let dialog = says(&mut h).into_iter().find(|t| t.contains("3 devices disconnect")).expect("who is cut off");
+        assert!(dialog.contains(words), "{dialog}");
+        h.send(Msg::ApplyConfirm);
+        let restart = if mode == "lan" { json!(["restart", "--firewall"]) } else { json!(["restart"]) };
+        assert_eq!((sent(&h, json!(["config", "set", "mode", mode])), sent(&h, restart)), (1, 1));
+    }
 }
 
 /// Everything the window says, as a screen reader finds it.

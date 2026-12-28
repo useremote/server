@@ -157,7 +157,7 @@ async function checkSessionNavigation() {
     await page.goto(`${origin}/session/${offlineId}?access=user`);
     await page.waitForURL(`**/devices/${offlineId}`);
     await page.getByText(`${offlineName} is offline`, { exact: true }).waitFor();
-    assert.equal(await page.getByRole("button", { name: /^Connect to/ }).count(), 0);
+    assert.ok(await page.getByRole("button", { name: /^Connect to/ }).isDisabled(), "an offline device can't be connected to");
     await capture(page, `session-offline-redirect-${width}`);
     await page.context().close();
   }
@@ -321,15 +321,15 @@ try {
     // The page lays out for the new width a frame or two later.
     await owner.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
     await owner.getByText("Test Member wants to connect", { exact: true }).waitFor();
-    for (const name of ["Approve", "Deny"]) {
+    for (const name of ["Approve", "Decline"]) {
       const control = owner.getByRole("button", { name, exact: true });
       const box = await control.boundingBox();
       assert.ok(box && box.x >= 0 && box.x + box.width <= width, `${name} fits at ${width}px`);
     }
     await capture(owner, `owner-approval-${width}`);
   }
-  await owner.getByRole("button", { name: "Deny", exact: true }).click();
-  await owner.getByRole("button", { name: "Deny request" }).click();
+  await owner.getByRole("button", { name: "Decline", exact: true }).click();
+  await owner.getByRole("dialog").getByRole("button", { name: "Decline", exact: true }).click();
   await member.getByRole("heading", { name: "Couldn't connect to " + name }).waitFor();
   await member.waitForTimeout(400);
   await member.getByRole("button", { name: "Try again" }).click();

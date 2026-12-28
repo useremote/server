@@ -56,15 +56,12 @@ export function startConnect(id: string, access: Access, replaceSession?: string
   navigate(`/connect/${id}?access=${access}`);
 }
 
-const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-
 export function ConnectPage({ id, requestedAccess }: { id: string; requestedAccess: Access }) {
   const device = useStore((s) => s.devices.find((d) => d.id === id));
   const owner = useStore(s => isOwner(s.me));
   const [phase, setPhase] = useState<ConnectPhase>("connecting");
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [seconds, setSeconds] = useState(0);
 
   useEffect(() => {
     document.title = `Connecting to ${device?.name ?? "device"} | ${BRAND}`;
@@ -95,13 +92,6 @@ export function ConnectPage({ id, requestedAccess }: { id: string; requestedAcce
     return () => ctrl.abort();
   }, [id, requestedAccess, attempt, !!device]);
 
-  useEffect(() => {
-    setSeconds(0);
-    if (error) return;
-    const tick = setInterval(() => setSeconds((s) => s + 1), 1000);
-    return () => clearInterval(tick);
-  }, [phase, error, attempt]);
-
   if (!device) {
     return (
       <Centered>
@@ -120,16 +110,16 @@ export function ConnectPage({ id, requestedAccess }: { id: string; requestedAcce
       icon: <HandIcon size={24} />,
       title: "Waiting for approval",
       body: device.askFirst ? "Someone at the device has to allow it in Remote Connect." : "Someone who manages this device has to approve it.",
-      timer: `${fmt(seconds)} so far`,
     }
     : {
       icon: <DevIcon size={24} />,
       title: `Connecting to ${device.name}`,
       body: accessLabel[requestedAccess],
-      timer: "",
     };
 
   if (error) {
+    // While the device is off or stopped, what to do there is the only useful answer. Trying again waits for it.
+    const off = connectUnavailable(device);
     return (
       <Centered>
         <span className="flex size-12 items-center justify-center rounded-xl bg-kumo-base text-kumo-danger ring ring-kumo-line" aria-hidden>
@@ -139,14 +129,16 @@ export function ConnectPage({ id, requestedAccess }: { id: string; requestedAcce
           <Text as="h1" variant="heading">
             Couldn't connect to {device.name}
           </Text>
-          <Text variant="secondary">{error}</Text>
-          {owner && <AppLink className="text-base text-kumo-link hover:underline" href="/settings/diagnostics">Troubleshoot</AppLink>}
+          <Text variant="secondary">{off ?? error}</Text>
+          {owner && !off && <AppLink className="text-base text-kumo-link hover:underline" href="/settings/diagnostics">Troubleshoot</AppLink>}
         </div>
         <div className="flex gap-2">
           <Button onClick={() => navigate(`/devices/${device.id}`)}>Back</Button>
-          <Button variant="primary" disabled={!!unavailable} title={unavailable} onClick={() => setAttempt((a) => a + 1)}>
-            Try again
-          </Button>
+          {!off && (
+            <Button variant="primary" disabled={!!unavailable} title={unavailable} onClick={() => setAttempt((a) => a + 1)}>
+              Try again
+            </Button>
+          )}
         </div>
       </Centered>
     );
@@ -157,15 +149,11 @@ export function ConnectPage({ id, requestedAccess }: { id: string; requestedAcce
       <span className="flex size-12 items-center justify-center rounded-xl bg-kumo-base text-kumo-default ring ring-kumo-line" aria-hidden>
         {content.icon}
       </span>
-      <div className="grid gap-1.5 text-center">
-        {/* Only the phase is announced. The ticking timer stays out of the live region. */}
-        <div className="grid gap-1.5" role="status" aria-live="polite">
-          <Text as="h1" variant="heading">
-            {content.title}
-          </Text>
-          <Text variant="secondary">{content.body}</Text>
-        </div>
-        <span className="h-5 text-base text-kumo-subtle tabular-nums">{content.timer}</span>
+      <div className="grid gap-1.5 text-center" role="status" aria-live="polite">
+        <Text as="h1" variant="heading">
+          {content.title}
+        </Text>
+        <Text variant="secondary">{content.body}</Text>
       </div>
       <div className="h-1.5 w-60 overflow-hidden rounded-full bg-kumo-fill" aria-hidden>
         <div className="h-full w-1/3 rounded-full bg-kumo-brand motion-safe:animate-[indeterminate_1.2s_ease-in-out_infinite]" />

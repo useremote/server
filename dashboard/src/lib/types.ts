@@ -264,7 +264,7 @@ export interface AuditEvent {
   id: string;
   time: string;
   user: string;
-  tag: "Invite" | "Session" | "Device" | "Pairing" | "Sign-in" | "Settings" | "User" | "History" | "Power" | "Files";
+  tag: "Invite" | "Session" | "Device" | "Pairing" | "Sign-in" | "Settings" | "User" | "History" | "Power" | "Files" | "Terminal";
   text: string;
   target: string;
   ip: string;

@@ -60,9 +60,7 @@ async function dashboard() {
   await more.focus();
   await page.keyboard.press("ArrowDown");
   await page.waitForFunction(() => [...document.querySelectorAll('[role="menuitem"]')].some(el => el.textContent === "Restart" && el.getAttribute("aria-disabled") !== "true"));
-  assert.equal(await wake.isDisabled(), true);
-  assert.equal(await wake.innerText(), "Wake");
-  assert.equal(await wake.getAttribute("aria-describedby"), null);
+  assert.equal(await wake.count(), 0, "a computer that is on has nothing to wake");
   const sleep = page.getByRole("menuitem", { name: "Sleep", exact: true });
   assert.equal(await sleep.innerText(), "Sleep");
   assert.equal(await sleep.isDisabled(), true);
@@ -101,7 +99,7 @@ async function dashboard() {
   const mobile = await pageFor(390, ownerToken);
   await mobile.goto(`${origin}/devices/${id}`);
   await mobile.getByRole("button", { name: `More actions for ${name}` }).tap();
-  assert.equal(await mobile.getByRole("menuitem", { name: "Wake", exact: true }).isDisabled(), true);
+  assert.equal(await mobile.getByRole("menuitem", { name: /Terminal|Files|Device settings|Wake/ }).count(), 0, "the page's tabs have the rest");
   const off = mobile.getByRole("menuitem", { name: "Sleep", exact: true });
   const rect = await off.boundingBox();
   assert.ok(rect.height >= 40);

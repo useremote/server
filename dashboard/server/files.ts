@@ -103,10 +103,10 @@ export function filesDenied(d: AuthData, token: string | undefined, deviceId: st
   if (!device || !max) return { status: 404, reason: "Device not found.", code: DENIED };
   if (d.server.native_host_enabled === false) return { status: 409, reason: "Hosting is turned off in settings.", code: DENIED };
   const devicePolicy = policy(d, deviceId);
-  if (!devicePolicy.privacy.files) return { status: 403, reason: "File access is turned off for this device in its settings.", code: DENIED };
+  if (!devicePolicy.privacy.files) return { status: 403, reason: "Send and receive files is off in this device's settings.", code: DENIED };
   // File transfer is its own permission, and it needs Control. Refused here before anything about the computer is said.
   if (!capabilities(d, token, deviceId, max).files)
-    return { status: 403, reason: "Your account doesn't include file transfers. They need Control access, and someone who manages this device can allow them.", code: DENIED };
+    return { status: 403, reason: "Your access doesn't include sending and receiving files. It needs Control, and someone who manages this device can allow it.", code: DENIED };
   if (devicePolicy.requireApproval && !managesDevice(d, token, deviceId))
     return { status: 403, reason: "This device asks someone at the computer to approve each connection, so only the people who manage it can open its files.", code: DENIED };
 }
@@ -119,14 +119,14 @@ function unavailable(d: AuthData, token: string | undefined, deviceId: string): 
   if (!device) return { status: 404, reason: "Device not found.", code: DENIED };
   const link = connectedHost(device);
   if (!link)
-    return { status: 409, reason: "The computer isn't reachable.", code: OFFLINE };
+    return { status: 409, reason: "Turn this device on and start Remote Connect on it.", code: OFFLINE };
   // The computer's own input switch limits every session to viewing, and that never includes files, whatever the account allows.
   if (!fullAccess(d, token, deviceId) && !link.health?.restrictedFiles)
     return { status: 403, reason: "Update Remote Connect on this computer to allow User file access.", code: DENIED };
   if (link.health?.localAllow?.input === false)
     return { status: 403, reason: "The computer only allows viewing, which doesn't include files.", code: DENIED };
   if (!link.files.read && !link.files.write)
-    return { status: 409, reason: "File access is turned off on the computer. Turn on Send and receive files in Remote Connect there.", code: DENIED };
+    return { status: 409, reason: "Turn on Send and receive files in Remote Connect on this device.", code: DENIED };
 }
 
 export function endFiles(files: FileState) {

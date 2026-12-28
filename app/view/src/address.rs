@@ -408,10 +408,11 @@ impl ServerView {
             }
             Do::OpenCancel => self.address.waiting = None,
             Do::Lan => {
-                if !self.st.saving {
-                    self.st.draft.mode = if self.st.saved.mode == "lan" { "local" } else { "lan" }.into();
-                    self.st.saving = true;
-                    self.cli_owned(Op::SaveSettings, vec!["config".into(), "set".into(), "mode".into(), self.st.draft.mode.clone()]);
+                if self.st.saving {
+                } else if self.asks_to_restart(if self.st.saved.mode == "lan" { "local" } else { "lan" }) {
+                    self.st.apply = Some(Apply::Lan);
+                } else {
+                    self.save_lan();
                 }
             }
         }
@@ -864,11 +865,11 @@ pub fn dialogs(v: &ServerView, cx: &mut Cx<Msg>) -> Vec<Node> {
         out.push(dialog(cx, "trust-dialog", DialogSize::Lg, DIALOG, Some(cancel), vec![
             dialog_heading(
                 "Let Windows trust this address?",
-                Some(text("The dashboard uses a certificate made on this computer, for localhost only. Browsers warn about it until Windows trusts it. Windows asks you once: choose Yes. It's removed when you uninstall Remote Server.")),
+                Some(text("Your browser warns about this address until Windows trusts it. Windows asks you once: choose Yes.")),
             ),
             dialog_actions(vec![
                 btn("trust-dialog-cancel", button("Cancel")),
-                btn("trust-dialog-plain", button("Open without HTTPS")),
+                btn("trust-dialog-plain", button("Open anyway")),
                 btn("trust-dialog-ok", primary("Trust and open")),
             ]),
         ]));

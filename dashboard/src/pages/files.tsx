@@ -363,7 +363,7 @@ export function FileManager({ id, name }: { id: string; name: string }) {
 
   if (phase === "checking") return <div role="status" className="grid place-items-center px-5 py-12"><Loader aria-label="Loading files" /></div>;
   if (phase === "unavailable" || (phase === "closed" && !info?.available))
-    return <Banner variant="alert" title="Files aren't available" description={info?.reason ?? closed} />;
+    return <Banner variant="alert" title={info?.reason ?? closed} />;
 
   const ready = phase === "ready";
   const active = jobs.filter(j => !finished(j));

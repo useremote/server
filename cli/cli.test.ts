@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, utimesSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { markdown, namesIn, scrub } from "./report.ts";
+import { markdown } from "./report.ts";
 import { allowThroughFirewall, parseArgs, parseLog, setSetting } from "./main.ts";
 import { autostartPlan, EXPLORER, RUNDLL32, openFileCommand, openFolderCommand, openWithCommand, resourcePercents, revealCommand, signInCommand, RUN_KEY } from "./system.ts";
 import { defaultSettings } from "../dashboard/server/server-config.ts";
@@ -210,22 +210,6 @@ test("a new network address is followed and remembered", () => {
   assert.equal(nextAddress(moved, "localhost"), moved, "off the network changes nothing");
   assert.deepEqual(nextAddress(moved, "192.168.1.40"), { current: "192.168.1.40", previous: "192.168.1.20" });
   assert.deepEqual(nextAddress(moved, "192.168.1.20"), { current: "192.168.1.20", previous: null });
-});
-
-test("the report replaces secrets, names and addresses", () => {
-  const names = namesIn({ owner: { name: "Ada Lovelace", username: "ada", passwordHash: "x" }, devices: [{ name: "Attic-PC", host: "192.168.1.9" }] });
-  assert.deepEqual([...names].sort(), ["192.168.1.9", "Ada Lovelace", "Attic-PC", "ada"]);
-  const text = scrub([
-    "Ada Lovelace (ada) opened Attic-PC from 192.168.1.44 at 09:12:05",
-    "C:\\Users\\grace\\AppData\\Local\\Remote and C:/Users/grace/x, mail ada@example.com",
-    "https://remote.example.com:8443/x https://localhost:5173 fe80::1c2b:3a4d 127.0.0.1",
-    "LIVINGROOM grace token=abc123 https://192.168.1.20:5173/#setup=ABCD-EFGH version 0.1.0",
-    "Adaptive sync stays",
-  ].join("\n"), { computer: "LivingRoom", user: "grace", home: "C:\\Users\\grace", names });
-  for (const secret of ["Ada", "Lovelace", "Attic", "grace", "192.168", "example.com", "fe80", "abc123", "ABCD-EFGH", "LIVINGROOM"]) {
-    assert.doesNotMatch(text, new RegExp(`(?<![A-Za-z])${secret}(?![a-z])`), secret);
-  }
-  for (const kept of ["09:12:05", "127.0.0.1", "https://localhost:5173", "Adaptive sync stays", "version 0.1.0"]) assert.ok(text.includes(kept), kept);
 });
 
 test("diagnose report is Markdown with the problem and no names", async () => {

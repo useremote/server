@@ -98,7 +98,7 @@ function unavailable(d: AuthData, deviceId: string): { status: number; reason: s
   if (d.server.native_host_enabled === false) return { status: 409, reason: "Hosting is turned off in settings." };
   const link = connectedHost(device);
   if (!link)
-    return { status: 409, reason: "The computer isn't reachable." };
+    return { status: 409, reason: "Turn this device on and start Remote Connect on it." };
   const level = link.health?.level;
   if (!link.terminalAvailable && (level === "view" || level === "control"))
     return { status: 409, reason: `This computer allows ${level === "view" ? "View only" : "Control"} at most. Change it in Remote Connect on that computer.` };

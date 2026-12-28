@@ -32,23 +32,13 @@ function HistoryTabs({ value, owner }: { value: Tab; owner: boolean }) {
   );
 }
 
-const tagVariant: Record<AuditEvent["tag"], "secondary" | "info" | "warning"> = {
-  Invite: "secondary",
-  Session: "info",
-  Device: "secondary",
-  Pairing: "warning",
-  "Sign-in": "warning",
-  Settings: "secondary",
-  User: "secondary",
-  History: "warning",
-  Power: "warning",
-  Files: "warning",
-};
+/** Only what went wrong stands out. */
+const wentWrong = /\b(failed|refused|couldn't|blocked|not allowed)\b/i;
 
 /** The event types each view lists. The server sorts events into the two kinds. */
 const tagChoices: Record<EventKind, Record<string, string>> = {
-  activity: { all: "All activity", Session: "Sessions", Device: "Devices" },
-  security: { all: "All security", "Sign-in": "Sign-ins", Pairing: "Pairing", Invite: "Invites", User: "Access", Settings: "Settings", Power: "Power", Files: "Files", History: "History changes" },
+  activity: { all: "All activity", Session: "Session", Device: "Device" },
+  security: { all: "All security", "Sign-in": "Sign-in", Pairing: "Pairing", Invite: "Invite", User: "User", Settings: "Settings", Power: "Power", Files: "Files", Terminal: "Terminal", History: "History" },
 };
 
 const modeLabel: Record<Access | "", string> = { full: "Administrative", user: "Control", view: "View only", "": "Not recorded" };
@@ -145,11 +135,11 @@ function SessionHistory({ owner, mayDelete }: { owner: boolean; mayDelete: boole
             />
           )}
           <Select
-            aria-label="Mode"
+            aria-label="Access"
             className="w-36 shrink-0"
             value={mode}
             onValueChange={(v) => setMode(v as string)}
-            items={{ all: "All modes", full: modeLabel.full, user: modeLabel.user, view: modeLabel.view, "": modeLabel[""] }}
+            items={{ all: "Any access", full: modeLabel.full, user: modeLabel.user, view: modeLabel.view, "": modeLabel[""] }}
           />
           </div>
         </div>
@@ -165,9 +155,8 @@ function SessionHistory({ owner, mayDelete }: { owner: boolean; mayDelete: boole
                 <Table.Row>
                   <Table.Head>Device</Table.Head>
                   <Table.Head>Person</Table.Head>
-                  <Table.Head>Mode</Table.Head>
+                  <Table.Head>Access</Table.Head>
                   <Table.Head>Started</Table.Head>
-                  <Table.Head>Ended</Table.Head>
                   <Table.Head>Duration</Table.Head>
                   <Table.Head>Browser</Table.Head>
                   <Table.Head>Result</Table.Head>
@@ -181,21 +170,20 @@ function SessionHistory({ owner, mayDelete }: { owner: boolean; mayDelete: boole
               <Table.Body data-motion-list="">
                 {rows.map((h) => (
                   <Table.Row key={h.id}>
-                    <Table.Cell title={h.device}><span className="block max-w-28 truncate sm:max-w-44">{h.device}</span></Table.Cell>
-                    <Table.Cell title={h.user}><span className="block max-w-28 truncate sm:max-w-44">{h.user}</span></Table.Cell>
+                    <Table.Cell title={h.device}><span className="block max-w-28 truncate">{h.device}</span></Table.Cell>
+                    <Table.Cell title={h.user}><span className="block max-w-28 truncate">{h.user}</span></Table.Cell>
                     <Table.Cell>
                       <span className={h.access ? undefined : "text-kumo-subtle"}>{modeLabel[h.access]}</span>
                     </Table.Cell>
                     <Table.Cell>
                       <span className="text-kumo-subtle"><LocalTimestamp timestamp={h.started} /></span>
                     </Table.Cell>
-                    <Table.Cell><LocalTimestamp timestamp={h.ended} /></Table.Cell>
-                    <Table.Cell>{h.duration}</Table.Cell>
+                    <Table.Cell title={h.ended && `Ended ${formatDateTime(h.ended)}`}>{h.duration}</Table.Cell>
                     <Table.Cell>
-                      <span className="text-kumo-subtle">{h.client}</span>
+                      <span className="block text-kumo-subtle sm:min-w-20 sm:whitespace-normal">{h.client}</span>
                     </Table.Cell>
                     <Table.Cell>
-                      {h.result}
+                      <span className="block sm:min-w-28 sm:whitespace-normal">{h.result}</span>
                     </Table.Cell>
                     {mayDelete && (
                       <Table.Cell className="text-right">
@@ -262,7 +250,8 @@ function exportSessions(rows: HistoryEntry[]) {
 }
 
 /** Records say who signed in by the server's own names for accounts. The person is already in the row. */
-const eventText = (text: string) => text.replace(/^(?:Owner|Member) signed in$/, "Signed in").replace(/^Member sign-in code refused$/, "Sign-in code refused").replace(/^(?:Owner|Account) re-verified$/, "Confirmed who they are");
+const eventText = (text: string) => text.replace(/^(?:Owner|Member) signed in$/, "Signed in").replace(/^Member sign-in code refused$/, "Sign-in code refused").replace(/^(?:Owner|Account) re-verified$/, "Confirmed who they are")
+  .replace(/^Session history cleared$/, "Past connections cleared").replace(/^Emergency lock turned (on|off)$/, (_, on) => (on === "on" ? "Remote Connect stopped" : "Remote Connect started"));
 
 function Events({ kind, mayDelete }: { kind: EventKind; mayDelete: boolean }) {
   const all = useStore((s) => s.events);
@@ -314,7 +303,7 @@ function Events({ kind, mayDelete }: { kind: EventKind; mayDelete: boolean }) {
                     <Table.Cell title={e.user}>{e.user === e.target && e.tag !== "User" && e.tag !== "Invite" ? <span className="text-kumo-subtle">—</span> : <span className="block max-w-28 truncate sm:max-w-44">{e.user}</span>}</Table.Cell>
                     <Table.Cell>
                       <span className="flex items-center gap-2">
-                        <Badge variant={tagVariant[e.tag]}>{e.tag}</Badge>
+                        <Badge variant={wentWrong.test(e.text) ? "warning" : "secondary"}>{e.tag}</Badge>
                         {e.text}
                       </span>
                     </Table.Cell>

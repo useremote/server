@@ -28,7 +28,7 @@ More about both is in [configuration](configuration.md#who-can-reach-the-dashboa
 ## Add a computer
 
 1. In the dashboard choose **Add device**. It offers the Remote Connect download and a pairing code.
-2. For the computer you're on, choose **This computer**, then **Pair on this device**.
+2. For the computer you're on, choose **This computer**, then **Pair this computer**.
 3. For another one, choose **Another computer** and copy the code. Install [Remote Connect](https://github.com/useremote/connect) there and paste the code under **Pair**.
 
 A code works once, for 10 minutes. **Get a new code** makes another.
@@ -39,7 +39,7 @@ In **Users** choose **Invite someone**, pick the devices they may use and send t
 
 ## Update
 
-In the app, open **Settings** and choose **Check for updates** under **Updates**, then **Install update**. The app also looks when it starts and about once a day, unless you switch off **Automatically check for updates**, and shows a new version on Home. Nothing is installed until you choose it. Your data is backed up first, and the server stops for about a minute. Running a newer installer yourself works too.
+In the app, open **Settings** and choose **Check for updates** under **Updates**, then **Update**. The app also looks when it starts and about once a day, unless you switch off **Automatically check for updates**, and shows a new version on Home. Nothing is installed until you choose it. Your data is backed up first, and the server stops for about a minute. Running a newer installer yourself works too.
 
 ## Uninstall
 

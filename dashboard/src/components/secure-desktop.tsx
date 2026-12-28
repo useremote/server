@@ -9,7 +9,7 @@ import type { LockNeeds, SecureDesktop, UacPrompt } from "../lib/types";
 
 /** What to do about a permission prompt, by whether it can be answered from elsewhere. */
 const promptText = {
-  consent: "The device's owner can approve or deny it from their notifications.",
+  consent: "The device's owner can approve or decline it from their notifications.",
   other: "It needs a password or can't be read. Someone in an Administrative session or at the computer has to answer it.",
   none: "Someone at the computer has to answer the Windows permission prompt.",
   off: "Someone at the computer has to answer the Windows permission prompt. To answer it from here next time, turn on \"Answer Windows permission prompts remotely\" in Remote Connect there.",

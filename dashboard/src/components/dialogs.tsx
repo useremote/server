@@ -24,17 +24,19 @@ import { ShareDialog } from "./share-computer";
 
 // ---------- the More menu used in rows and the device header ----------
 
-export function DeviceMenu({ device, trigger = "ghost" }: { device: Device; trigger?: "ghost" | "secondary" }) {
-  if (!device.manages && !device.terminal && !device.fileTransfer) return null;
+/** `header`: on the device's own page, where tabs already lead to its files, terminal and settings. */
+export function DeviceMenu({ device, header }: { device: Device; header?: boolean }) {
+  if (!device.manages && (header || (!device.terminal && !device.fileTransfer))) return null;
   return (
     <DropdownMenu>
-      <DropdownMenu.Trigger render={<Button variant={trigger} shape="square" aria-label={`More actions for ${device.name}`} icon={<DotsThreeIcon />} />} />
+      <DropdownMenu.Trigger render={<Button variant={header ? "secondary" : "ghost"} shape="square" aria-label={`More actions for ${device.name}`} icon={<DotsThreeIcon />} />} />
       <DropdownMenu.Content align="end" className="max-h-[75dvh] w-52 overflow-y-auto">
+        {header ? <DevicePowerItems device={device} /> : <>
         {/* The terminal page says whether this device allows it now (server/terminal.ts). */}
         {device.terminal && <DropdownMenu.Item icon={<TerminalWindowIcon />} onClick={() => navigate(`/devices/${device.id}/terminal`)}>
           Terminal
         </DropdownMenu.Item>}
-        {(device.fileTransfer || device.manages) && <MenuAction icon={<FolderIcon />} reason={device.policy?.privacy.files === false ? "File transfers are off in device settings." : undefined} onClick={() => navigate(`/devices/${device.id}/files`)}>
+        {(device.fileTransfer || device.manages) && <MenuAction icon={<FolderIcon />} reason={device.policy?.privacy.files === false ? "Send and receive files is off in the device's settings." : undefined} onClick={() => navigate(`/devices/${device.id}/files`)}>
           Files
         </MenuAction>}
         {device.manages && <>
@@ -44,6 +46,7 @@ export function DeviceMenu({ device, trigger = "ghost" }: { device: Device; trig
           <DropdownMenu.Item icon={<GearIcon />} onClick={() => navigate(`/devices/${device.id}/settings`)}>
             Device settings
           </DropdownMenu.Item>
+        </>}
         </>}
       </DropdownMenu.Content>
     </DropdownMenu>
@@ -194,12 +197,12 @@ function SimpleConfirms() {
     <>
       <ConfirmDialog
         {...disconnect}
-        title={ses?.pending ? `Deny ${ses.user}'s connection request?` : mine ? "End your session?" : `End ${ses?.user ?? "this person"}'s session?`}
+        title={ses?.pending ? `Decline ${ses.user}'s connection request?` : mine ? "End your session?" : `End ${ses?.user ?? "this person"}'s session?`}
         description={ses?.pending
           ? `${ses.user} will need a new approval to connect to ${dev?.name ?? "the device"}.`
           : mine ? `You are disconnected from ${dev?.name ?? "the device"} right away. You can connect again.`
           : `They are disconnected from ${dev?.name ?? "the device"} right away. They can connect again if they still have access.`}
-        confirm={ses?.pending ? "Deny request" : "End session"}
+        confirm={ses?.pending ? "Decline" : "End session"}
         onConfirm={() => actions.disconnect(disconnect.payload.sessionId)}
       />
     </>

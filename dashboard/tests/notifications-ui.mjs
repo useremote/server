@@ -104,8 +104,9 @@ try {
   assert.equal(await focused(page), "Close notifications");
 
   // Answering it leaves a result that can be deleted, and then the panel is empty.
+  assert.equal(await row("Peter is waiting").getByText("Waiting", { exact: true }).count(), 0, "its title and buttons say it");
   await row("Peter is waiting").getByRole("button", { name: "Decline" }).click();
-  await row("Peter is waiting").getByText("Denied").waitFor();
+  await row("Peter is waiting").getByText("Declined").waitFor();
   await page.getByRole("button", { name: /^Delete notification: Peter/ }).click();
   await page.getByText("No notifications", { exact: true }).waitFor();
   await shot(page, "notifications-empty");

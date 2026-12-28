@@ -115,11 +115,10 @@ function AdminsAddDevices() {
   const on = useStore(s => s.policies?.adminsAddDevices ?? true);
   const [saving, setSaving] = useState(false);
   return (
-    <SettingRow label="Admins can add devices" tip="Turning this off cancels unused pairing codes created by Admins.">
+    <SettingRow label="Admins can add devices">
       <Switch aria-label="Admins can add devices" checked={on} disabled={saving} onCheckedChange={async checked => {
         setSaving(true);
-        await run(() => backend.savePolicies({ adminsAddDevices: checked }), "Couldn't change who can add devices",
-          checked ? "Admins can add devices" : "Only you can add devices");
+        await run(() => backend.savePolicies({ adminsAddDevices: checked }), "Couldn't change who can add devices");
         setSaving(false);
       }} />
     </SettingRow>

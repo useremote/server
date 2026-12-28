@@ -18,7 +18,7 @@ const pictureUrl = (deviceId: string, id: string, version?: number) => `/api/dev
 /** What the owner is asked to approve, as it looks on the device. */
 export function PromptPicture({ deviceId, id }: { deviceId: string; id: string }) {
   const [missing, setMissing] = useState(false);
-  if (missing) return <Text variant="secondary" size="sm">The picture isn't available, so this prompt can't be approved here. Deny it, or answer it in an Administrative session.</Text>;
+  if (missing) return <Text variant="secondary" size="sm">The picture isn't available, so this prompt can't be approved here. Decline it, or answer it in an Administrative session.</Text>;
   return (
     <a href={pictureUrl(deviceId, id)} target="_blank" rel="noreferrer" className="mt-1 block rounded-md focus-visible:outline-2 focus-visible:outline-kumo-brand">
       <img src={pictureUrl(deviceId, id)} alt="The Windows permission prompt on the device. Opens in a new tab." className="block w-full rounded-md ring ring-kumo-line" onError={() => setMissing(true)} />

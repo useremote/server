@@ -54,8 +54,13 @@ function setTarget(next: Target) {
 }
 const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
 
-/** The power items of the device menu. Mounted each time the menu opens, so availability is always current. */
+/** The power items of the device menu: Wake while the device is off, the others while it is on. */
 export function DevicePowerItems({ device }: { device: Device }) {
+  return device.status === "offline" ? <DeviceWakeItem device={device} /> : <PowerItems device={device} />;
+}
+
+/** Mounted each time the menu opens, so availability is always current. */
+function PowerItems({ device }: { device: Device }) {
   const [state, setState] = useState<PowerState | null>(null);
   const [problem, setProblem] = useState("");
   useEffect(() => {
@@ -77,7 +82,6 @@ export function DevicePowerItems({ device }: { device: Device }) {
           </MenuAction>
         );
       })}
-      <DeviceWakeItem device={device} />
     </>
   );
 }

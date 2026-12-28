@@ -21,7 +21,7 @@ export type Note = {
 type Feed = { items: Note[]; unread: number };
 
 const stateLabel: Partial<Record<Note["state"], [string, "success" | "error" | "neutral" | "warning"]>> = {
-  pending: ["Waiting", "warning"], completed: ["Done", "success"], denied: ["Denied", "error"], expired: ["Expired", "neutral"],
+  pending: ["Waiting", "warning"], completed: ["Done", "success"], denied: ["Declined", "error"], expired: ["Expired", "neutral"],
 };
 const labelOf = (note: Note) => note.state === "completed" && note.kind === "approval" && note.by ? ["Approved", "success"] as const : stateLabel[note.state];
 const ICONS: Record<Note["kind"], Icon> = {
@@ -130,7 +130,7 @@ export function NotificationBell() {
       else if (note.kind === "approval") await (approve ? backend.approveSession(note.ref) : backend.disconnect(note.ref));
       markRead([note.id]);
     } catch (e) {
-      failed(approve ? "Couldn't approve" : isPrompt(note) ? "Couldn't deny" : "Couldn't decline", e);
+      failed(approve ? "Couldn't approve" : "Couldn't decline", e);
     } finally {
       setActing(undefined);
     }
@@ -171,13 +171,13 @@ export function NotificationBell() {
                       {open && isPrompt(note) && needsAnswer(note) && note.ref && <PromptPicture deviceId={note.deviceId!} id={note.ref} />}
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-kumo-subtle">
                         <LocalTimestamp timestamp={note.createdAt} />
-                        {label && <Badge variant={label[1]}>{label[0]}</Badge>}
+                        {label && !needsAnswer(note) && <Badge variant={label[1]}>{label[0]}</Badge>}
                         {note.by && note.state !== "pending" && <span className="[overflow-wrap:anywhere]">by {note.by}</span>}
                       </span>
                       {needsAnswer(note) && note.ref && (
                         <span className="flex flex-wrap gap-2 pt-1.5">
                           <Button size="sm" variant="primary" loading={acting === note.id} onClick={() => act(note, true)}>Approve</Button>
-                          <Button size="sm" variant="secondary" disabled={acting === note.id} onClick={() => act(note, false)}>{isAccount(note) ? "Decline" : "Deny"}</Button>
+                          <Button size="sm" variant="secondary" disabled={acting === note.id} onClick={() => act(note, false)}>Decline</Button>
                         </span>
                       )}
                     </div>

@@ -257,10 +257,10 @@ export const actions = {
   async updateProfile(name: string) {
     try {
       await snapshot.keep(backend.updateProfile(name), (me) => ({ me }));
-      toasts.add({ title: "Profile saved", timeout: 5000 });
+      toasts.add({ title: "Name changed", timeout: 5000 });
       return true;
     } catch (e) {
-      failed("Couldn't save your profile", e);
+      failed("Couldn't change your name", e);
       return false;
     }
   },
@@ -329,9 +329,6 @@ export const actions = {
     run(() => backend.transferDevice(id, accountId, keepAccess), "Couldn't transfer the device", "Device transferred"),
   saveDevicePolicy: (id: string, policy: DevicePolicy, quiet = false) => run(() => backend.saveDevicePolicy(id, policy), "Couldn't save the device policy", quiet ? undefined : "Device policy saved"),
 
-  async refreshDashboard() {
-    await run(() => backend.refreshDashboard(), "Couldn't refresh devices");
-  },
   approveInvite: (id: string, userId: string) => run(() => backend.approveInvite(id, userId), "Couldn't approve access", "Access approved"),
   declineInvite: (id: string, userId: string) => run(() => backend.declineInvite(id, userId), "Couldn't decline", "Declined"),
   transferOwnership: (userId: string, confirm: string) => run(() => backend.transferOwnership(userId, confirm), "Couldn't hand over ownership", "Ownership handed over"),
@@ -358,8 +355,8 @@ export const actions = {
     const d = deviceById(ses.deviceId);
     // The server decides who may end whose session; this only keeps buttons from asking for what can't work.
     if (ses.canDisconnect === undefined && !d?.manages && (!isMine(ses) || ses.pending)) return;
-    const onError = ses.pending ? "Couldn't deny the request" : "Couldn't end the session";
-    if (await run(() => backend.disconnect(sessionId), onError, ses.pending ? "Connection denied" : "Session ended"))
+    const onError = ses.pending ? "Couldn't decline the request" : "Couldn't end the session";
+    if (await run(() => backend.disconnect(sessionId), onError, ses.pending ? "Connection declined" : "Session ended"))
       setState((s) => ({ sessions: s.sessions.filter((x) => x.id !== sessionId) }));
   },
 
@@ -370,8 +367,8 @@ export const actions = {
   },
 
   endOwnSession: (deviceId: string) => run(() => backend.endOwnSession(deviceId), "Couldn't end the session"),
-  deleteHistorySession: (id: string) => run(() => backend.deleteHistorySession(id), "Couldn't delete the session", "Session deleted from history"),
-  clearHistory: () => run(() => backend.clearHistory(), "Couldn't clear the session history", "Session history cleared"),
+  deleteHistorySession: (id: string) => run(() => backend.deleteHistorySession(id), "Couldn't delete the connection", "Connection deleted"),
+  clearHistory: () => run(() => backend.clearHistory(), "Couldn't clear the past connections", "Past connections cleared"),
   clearActivity: () => run(() => backend.clearActivity(), "Couldn't clear the activity", "Activity cleared"),
   async sendKeys(deviceId: string, combo: string) {
     // Elevated keys: asked first, and checked again by the server on the message itself.

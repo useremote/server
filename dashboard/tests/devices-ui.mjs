@@ -57,7 +57,7 @@ try {
     await add.focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Add device" });
-    const pairHere = dialog.getByRole("link", { name: "Pair on this device" });
+    const pairHere = dialog.getByRole("link", { name: "Pair this computer" });
     const activate = async label => {
       const tab = dialog.getByRole("tab", { name: label });
       await tab.focus();
@@ -67,11 +67,13 @@ try {
     await capture("code-failure");
     await dialog.getByRole("button", { name: "Get a new code" }).click();
     await pairHere.waitFor();
+    assert.equal(await dialog.getByTestId("setup-expires").count(), 0, "no code on this tab, so no countdown");
+    assert.equal(await dialog.getByRole("button", { name: "Get a new code" }).count(), 0);
     const link = await pairHere.getAttribute("href");
     assert.match(link, /^remote-host:\/\/pair\?k=.+$/);
     await pairHere.click();
     assert.equal(await page.evaluate(() => window.remoteHostLink), link);
-    await dialog.getByTestId("setup-fallback").getByText("Remote Connect didn't open?").waitFor();
+    await dialog.getByTestId("setup-fallback").getByText(/If Remote Connect didn't open/).waitFor();
     await capture("remote-host-did-not-open");
     await activate("Another computer");
     await dialog.getByText(/Let devices on my home network connect directly/).waitFor();
@@ -135,7 +137,7 @@ try {
     await page.goto(origin + "/devices/" + paired.deviceId + "/settings");
     await breadcrumbs.getByRole("link", { name }).waitFor();
     await page.getByRole("tab", { name: "Settings" }).waitFor();
-    const requireApproval = page.getByRole("switch", { name: "Require session approval" });
+    const requireApproval = page.getByRole("switch", { name: "Approve each connection" });
     await requireApproval.press("Space");
     await page.getByRole("button", { name: "Save changes" }).waitFor();
     const heartbeat = page.waitForResponse(async response => response.url().endsWith("/api/dashboard") && response.ok() &&
@@ -159,7 +161,7 @@ try {
       d.grants.push({ id: "existing", deviceId: otherId, userId: "member", access: "view", accepted: true, expiresAt: null, inviteUntil: 0 });
     });
     await page.goto(origin + "/devices/" + paired.deviceId);
-    await page.getByRole("button", { name: "Share with..." }).click();
+    await page.getByRole("button", { name: "Share", exact: true }).click();
     const share = page.getByRole("dialog", { name: "Share Office computer" });
     await share.getByRole("combobox", { name: "Person" }).click();
     await page.getByRole("option", { name: "Test Member" }).click();
@@ -170,7 +172,7 @@ try {
     const granted = load().grants.filter(grant => grant.userId === "member");
     assert.deepEqual(new Set(granted.map(grant => grant.deviceId)), new Set([otherId, paired.deviceId]));
     assert.ok(granted.every(grant => grant.access === "view"));
-    await page.getByRole("button", { name: "Share with..." }).click();
+    await page.getByRole("button", { name: "Share", exact: true }).click();
     await share.getByRole("button", { name: "Invite someone" }).click();
     const invite = page.getByRole("dialog", { name: "Invite someone" });
     await invite.getByRole("button", { name: /Devices.*Office computer/ }).waitFor();
@@ -181,8 +183,16 @@ try {
     await disconnected;
     await page.goto(origin + "/connect/" + paired.deviceId + "?access=view");
     await page.getByRole("heading", { name: "Couldn't connect to Office computer" }).waitFor();
-    await page.getByRole("link", { name: "Troubleshoot" }).waitFor();
+    await page.getByText("Turn this device on and start Remote Connect on it.").waitFor();
+    assert.equal(await page.getByRole("link", { name: "Troubleshoot" }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Try again" }).count(), 0);
     await capture("connect-offline");
+    await page.goto(origin + "/devices");
+    const off = page.getByRole("button", { name: /^Connect to Office computer/ });
+    assert.equal(await off.getAttribute("aria-disabled"), "true", "a device that is off keeps a dimmed Connect that says what to do");
+    await off.hover();
+    await page.getByRole("tooltip").getByText("Turn this device on and start Remote Connect on it.").or(page.getByText("Turn this device on and start Remote Connect on it.")).first().waitFor();
+    await capture("devices-offline");
     await page.goto(origin + "/devices/" + paired.deviceId + "/settings");
     await page.getByRole("button", { name: "Remove device" }).click();
     const remove = page.getByRole("dialog", { name: "Remove Office computer?" });

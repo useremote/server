@@ -380,14 +380,15 @@ function leave(host: Host, viewer: Viewer, code: number, reason: string, quiet =
 
 /**
  * Tells every participant and the host who is in the session now: who controls and who watches, whether the
- * controller keeps more viewers out, and what just changed. Remote Connect shows the list in its window and tray.
+ * controller keeps more viewers out, and what just changed. The person the change is `about` isn't told of it. Remote Connect shows the
+ * list in its window and tray.
  */
-function announce(host: Host, event?: string) {
+function announce(host: Host, event?: string, about?: Viewer) {
   const list = participantsOf(host).filter(v => !v.pending).map(v => ({ id: v.id, name: v.user, seat: seatOf(host, v) }));
   const restricted = !!host.restrict;
   for (const v of participantsOf(host)) {
     if (v.pending || v.socket.readyState !== WebSocket.OPEN) continue;
-    v.socket.send(JSON.stringify({ participants: list.map(p => ({ ...p, you: p.id === v.id || undefined })), restricted, event }));
+    v.socket.send(JSON.stringify({ participants: list.map(p => ({ ...p, you: p.id === v.id || undefined })), restricted, event: v === about ? undefined : event }));
   }
   tellHost(host, event);
 }
@@ -964,7 +965,7 @@ function watch(host: Host, viewer: Viewer) {
   if (uacLink(viewer.deviceId)?.prompt) showPrompt(viewer.deviceId, [viewer]);
   if (media?.color) viewer.socket.send(JSON.stringify({ colorFormat: media.color[1] === 1 ? "hdr" : media.color[1] === 2 ? "444" : "sdr" }));
   viewer.delivery.keyframe();
-  announce(host, restarted ? undefined : `${viewer.user} joined as a viewer`);
+  announce(host, restarted ? undefined : `${viewer.user} joined as a viewer`, viewer);
 }
 
 /** Starts a stream the viewer may run now: records it, tells the viewer its mode and permissions, and starts the host. */
@@ -996,7 +997,7 @@ function begin(host: Host, viewer: Viewer, codec: string, options: string, displ
     // Asked for every clipboard message and file chunk: a revocation applies to the very next one, not at the next timer pass.
     allowed: () => permitted(host, viewer),
     log: text => activity(viewer.owner, viewer.user, "Session", text, viewer.device, viewer.deviceId, viewer.ip) });
-  announce(host, restarted ? undefined : `${viewer.user} ${viewer.access === "view" ? "is watching" : "is in control"}`);
+  announce(host, restarted ? undefined : `${viewer.user} ${viewer.access === "view" ? "is watching" : "is in control"}`, viewer);
 }
 
 const idleLimit = (d: AuthData) => Number(d.server.session_idle_timeout_minutes ?? 30) * 60000;
@@ -1105,7 +1106,7 @@ function receiveEmergencyLock(socket: WebSocket, deviceId: string, owner: string
       if (data.owner?.id !== owner || device?.credentialHash !== credentialHash) return socket.close(Close.denied);
       recordEmergencyLock(owner, deviceId, device.name, event.id, event.locked, event.at, ip);
       notify(managersOf(data, deviceId), { kind: "security", key: "lock:" + event.id, deviceId,
-        title: `Emergency lock ${event.locked ? "turned on" : "turned off"} on ${device.name}` });
+        title: `Remote Connect ${event.locked ? "stopped" : "started"} on ${device.name}` });
       socket.send(JSON.stringify({ op: "emergency-lock-recorded", id: event.id }), () => socket.close());
     } catch {
       socket.close(1011, "Unable to record emergency lock event");
@@ -1243,6 +1244,12 @@ function activityView(d: AuthData, viewer: string): RecordsView {
     others: [...d.devices.filter(x => !manages(d, viewer, x.id)).map(x => x.id), ...removed.filter(([, owner]) => owner !== viewer).map(([id]) => id)] };
 }
 
+/** The computer coming online or going offline. The device page says which it is now, and History keeps them all. */
+const cameOrWent = (e: { tag: string; text: string }) => e.tag === "Device" && (e.text === "Connected" || e.text === "Disconnected");
+/** An event with the person who did it, unless it was this server or the computer itself. An account can have either name too. */
+const byWhom = (d: AuthData, e: { user: string; text: string }, device: string) =>
+  !e.user || ((e.user === "Remote" || e.user === device) && ![d.owner, ...(d.members ?? [])].some(p => p?.name === e.user)) ? e.text : `${e.user}: ${e.text}`;
+
 /** The grant fields the page shows. */
 const grantRow = (d: AuthData, g: Grant) => ({
   id: g.id, deviceId: g.deviceId, device: d.devices.find(x => x.id === g.deviceId)?.name, access: g.access,
@@ -1351,7 +1358,7 @@ export const deviceRoutes: Routes = {
         displays: health && host?.health ? viewDisplays(host.health.monitors, host.health.virtualDisplay?.screens).map(d => ({ ...d, resolution: `${d.width} x ${d.height}` })) : undefined,
         os: manager ? system?.os ?? "" : "", host: manager && system?.version ? "Remote Connect " + system.version : "", pinned: false, address: "",
         lastUsed: online ? new Date(host.seen).toISOString() : lastSeen.get(dev.id) ?? "",
-        path: "Relayed", activity: events.filter(e => e.deviceId === dev.id).slice(0, 10).map(e => [e.text, e.time]) }];
+        path: "Relayed", activity: events.filter(e => e.deviceId === dev.id && !cameOrWent(e)).slice(0, 10).map(e => [byWhom(d, e, dev.name), e.time]) }];
     });
     // The server Owner may remove any device and end any session, so they see which ones there are. Nothing more.
     const otherDevices = server ? d.devices.filter(dev => !accessFor(d, token, dev.id)).map(dev => ({ id: dev.id, name: dev.name, type: dev.type,
@@ -1548,7 +1555,7 @@ export const deviceRoutes: Routes = {
         resolve("approval:" + v.id, "denied", you.name);
       }
       stop(host, pending ? Close.denied : Close.ended, pending ? "Approval denied" : "Ended by administrator", v);
-      activity(d.owner!.id, you.name, "User", pending ? `Denied ${label} access` : `Ended ${label}'s session`, v.device, v.deviceId, clientAddress(req));
+      activity(d.owner!.id, you.name, "User", pending ? `Declined ${label}'s request` : `Ended ${label}'s session`, v.device, v.deviceId, clientAddress(req));
     }
     send(res, 204);
   },
@@ -1631,7 +1638,7 @@ export const deviceRoutes: Routes = {
     const link = uacLink(device.id);
     if (link?.prompt?.id === body.id && link.prompt.kind !== "consent") throw new HttpError(409, "This prompt can only be answered in an Administrative session.");
     // Nobody approves what they couldn't see. Denying is always safe.
-    if (body.approve && link?.prompt?.id === body.id && !link.prompt.picture.length) throw new HttpError(409, "There is no picture of this prompt, so it can't be approved from here. Deny it, or answer it in an Administrative session.");
+    if (body.approve && link?.prompt?.id === body.id && !link.prompt.picture.length) throw new HttpError(409, "There is no picture of this prompt, so it can't be approved from here. Decline it, or answer it in an Administrative session.");
     const answer = link?.answer(body.id, body.approve);
     if (!answer) throw new HttpError(409, answering.has(body.id) ? "Someone is already answering this prompt." : "That prompt is no longer open.");
     answering.set(body.id, you.name);
@@ -1639,10 +1646,10 @@ export const deviceRoutes: Routes = {
     try {
       const outcome = await answer;
       if (outcome === (body.approve ? "yes" : "no")) {
-        log(body.approve ? "Approved a Windows permission prompt" : "Denied a Windows permission prompt");
+        log(body.approve ? "Approved a Windows permission prompt" : "Declined a Windows permission prompt");
         return send(res, 204);
       }
-      log(`Tried to ${body.approve ? "approve" : "deny"} a Windows permission prompt`);
+      log(`Tried to ${body.approve ? "approve" : "decline"} a Windows permission prompt`);
       throw new HttpError(409, outcome === "refused" ? "Remote couldn't press the button. Answer the prompt in an Administrative session."
         : outcome === "lost" ? "The device didn't confirm the answer. Check whether the prompt is still open." : "The prompt closed before it was answered.");
     } finally { answering.delete(body.id); }

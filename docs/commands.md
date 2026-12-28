@@ -155,9 +155,9 @@ remote-server diagnose export report.json
 | `diagnose` | Runs every check. Each line starts with PASS, WARN, FAIL or SKIP and names its fix |
 | `diagnose --fix` | Also runs the fixes that need no confirmation. With `--yes`, all of them |
 | `diagnose report` | Prints a short report to share, with secrets, names and addresses replaced |
-| `diagnose export [file]` | Saves a JSON report with the checks, settings, status and the last 300 log lines, with secrets removed. Names and addresses stay in it |
+| `diagnose export [file]` | Saves a JSON report with the checks, settings, status and the last 300 log lines, with secrets removed. Names and addresses stay in it, except in the log of each check |
 
-The checks are listed in [troubleshooting](troubleshooting.md#checks-and-fixes).
+The checks are listed in [troubleshooting](troubleshooting.md#checks-and-fixes). With `--json` each one also has `log`, which says step by step what it did, without names and addresses.
 
 ## fix
 

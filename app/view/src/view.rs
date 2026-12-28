@@ -8,7 +8,7 @@ use remote_ui::kumo::components::{input_classes, Radio, RadioAppearance, RadioIt
 use remote_ui::kumo::node::{div, el, icon, span, El, Node};
 use remote_ui::kumo_native::ui::Cx;
 use remote_ui::{
-    appearance_row, banner, banner_action, banner_btn, btn, button, card, closable_banner, control_row, destructive, dialog, dialog_actions, dialog_heading, ends, fact, format_uptime,
+    appearance_row, banner, banner_action, banner_btn, btn, button, card, closable_banner, control_row, destructive, dialog, dialog_actions, dialog_heading, fact, format_uptime,
     ghost_icon, icon_button, nav_row, primary, quiet, row, row_actions, row_icon, section, title_bar_with, DialogSize, Mark, TitleMsgs, Tone, UpdateState, Updates,
 };
 
@@ -157,16 +157,15 @@ pub fn root(v: &ServerView, cx: &mut Cx<Msg>) -> Node {
                 };
                 body = body.child(main_el(&key, items));
             }
+            if let Some(what) = v.st.apply {
+                overlays.push(apply_dialog(v, cx, what, s.connected));
+            }
             if v.stop_open {
-                let n = s.connected;
                 overlays.push(confirm_dialog(
                     cx,
                     "stop-dialog",
                     "Stop the server?",
-                    Some(format!(
-                        "{} and the dashboard goes offline until you start the server again.",
-                        if n == 1 { "1 device disconnects".to_string() } else { format!("{n} devices disconnect") }
-                    )),
+                    Some(format!("{} and the dashboard goes offline until you start the server again.", disconnect(s.connected))),
                     "Stop",
                     true,
                     Msg::StopConfirm,
@@ -176,6 +175,9 @@ pub fn root(v: &ServerView, cx: &mut Cx<Msg>) -> Node {
             }
             if let Some(report) = &v.report {
                 overlays.push(remote_ui::report_dialog(cx, DIALOG, Some(report), Msg::ReportClose, Msg::ReportCopy));
+            }
+            if let Some((time, list)) = test_log(v).filter(|_| v.test_log) {
+                overlays.push(remote_ui::test_log_dialog(cx, DIALOG, &time, list, Msg::TestLog(false), Msg::TestLogCopy));
             }
             if let Some(list) = &v.confirm {
                 overlays.push(fix_dialog(cx, list));
@@ -189,9 +191,9 @@ pub fn root(v: &ServerView, cx: &mut Cx<Msg>) -> Node {
                 overlays.push(confirm_dialog(
                     cx,
                     "update-dialog",
-                    &format!("Install version {version}?"),
+                    &format!("Update to {version}?"),
                     Some("Your data is backed up first. Remote Server then stops for about a minute while it updates, and devices reconnect.".into()),
-                    "Install update",
+                    "Update",
                     false,
                     Msg::InstallConfirm,
                     Msg::InstallCancel,
@@ -240,6 +242,29 @@ pub fn root(v: &ServerView, cx: &mut Cx<Msg>) -> Node {
         root = root.child(t);
     }
     root.into()
+}
+
+/// "3 devices disconnect", to go on with.
+fn disconnect(n: u32) -> String {
+    if n == 1 { "1 device disconnects".into() } else { format!("{n} devices disconnect") }
+}
+
+/// Before a change of the network settings that restarts the server while people are connected, or that Windows may ask
+/// about.
+fn apply_dialog(v: &ServerView, cx: &mut Cx<Msg>, what: Apply, connected: u32) -> Node {
+    let lan = v.st.saved.mode == "lan";
+    if connected == 0 && (what == Apply::Settings || !lan) {
+        let (title, ok) = if what == Apply::Lan { ("Let your other devices in?", "Continue") } else { ("Restart the server?", "Save and restart") };
+        return confirm_dialog(cx, "apply-dialog", title, Some(FIREWALL_NOTE.into()), ok, false, Msg::ApplyConfirm, Msg::ApplyCancel, None);
+    }
+    let (says, on) = match what {
+        Apply::Lan if lan => (format!("{} while it restarts. Devices on your home network can't open the dashboard any more.", disconnect(connected)), false),
+        Apply::Lan => (format!("{} for a moment while it restarts.", disconnect(connected)), true),
+        Apply::Settings => (format!("{} for a moment while it restarts with the new settings.", disconnect(connected)), lan),
+    };
+    let says = if on && v.windows() { format!("{says} Windows may ask to let your other devices through. Choose Yes.") } else { says };
+    let ok = if what == Apply::Settings { "Save and restart" } else { "Restart" };
+    confirm_dialog(cx, "apply-dialog", "Restart the server?", Some(says), ok, false, Msg::ApplyConfirm, Msg::ApplyCancel, None)
 }
 
 // ------------------------------------------------------------------ overview
@@ -367,7 +392,7 @@ fn overview(v: &ServerView, cx: &mut Cx<Msg>, s: &Status, c: &ConfigInfo) -> Vec
         let name = format!("update {version}");
         if v.shows(&name) {
             cx.on_click("home-update", Msg::InstallAsk);
-            let install = banner_btn("home-update", Tone::Info, banner_action(Tone::Info, false, "Install update", None, false, false));
+            let install = banner_btn("home-update", Tone::Info, banner_action(Tone::Info, false, "Update", None, false, false));
             let title = format!("Remote Server {version} is available");
             out.push(closable_banner(cx, "close-update", Msg::Hide(name), Tone::Info, "arrow-circle-up", &title, None, vec![install]));
         }
@@ -468,6 +493,19 @@ fn problems(v: &ServerView) -> Option<usize> {
     v.checks.as_ref().map(|c| c.iter().filter(|c| problem(c)).count())
 }
 
+/// When the tests ran and what each of them did, once they have run.
+fn test_log(v: &ServerView) -> Option<(String, Vec<remote_ui::TestLog<'_>>)> {
+    let checks = v.checks.as_ref().filter(|c| !c.is_empty())?;
+    let list = checks.iter().map(|c| remote_ui::TestLog { status: &c.status, title: &c.title, lines: &c.log }).collect();
+    Some((fmt::time(v.local(v.checked_at?)), list))
+}
+
+pub(crate) fn test_log_text(v: &ServerView) -> Option<String> {
+    let (time, list) = test_log(v)?;
+    let version = v.status.as_ref().map_or("", |s| &s.version);
+    Some(remote_ui::test_log_text(format!("Remote Server {version}").trim_end(), &time, list))
+}
+
 /// What was tested and how it went: what needs attention first, then the rest.
 fn help(v: &ServerView, cx: &mut Cx<Msg>) -> Vec<Node> {
     let checks = v.checks.as_deref();
@@ -475,7 +513,8 @@ fn help(v: &ServerView, cx: &mut Cx<Msg>) -> Vec<Node> {
     let fixing = v.fixing.is_some();
     let idle = !v.checking && !fixing;
     cx.on_click("copy-report", Msg::CopyReport);
-    let mut actions = vec![btn("copy-report", button("Copy report").loading(v.reporting))];
+    let log = remote_ui::view_log(cx, test_log(v).is_some(), idle, Msg::TestLog(true));
+    let mut actions = vec![log, btn("copy-report", button("Copy report").loading(v.reporting))];
     // One alone has its own button in the list.
     if fixes.len() > 1 {
         if idle {
@@ -517,7 +556,17 @@ fn fix_dialog(cx: &mut Cx<Msg>, list: &[Check]) -> Node {
         let why = Some(FIREWALL_NOTE.to_string());
         return confirm_dialog(cx, "fix-dialog", "Let your other devices in?", why, "Continue", false, Msg::FixConfirm, Msg::FixCancel, None);
     }
-    let title = if list.len() == 1 { format!("{}?", list[0].fix.as_ref().map_or("", |f| f.label.as_str())) } else { "Fix these issues?".into() };
+    if let [Check { fix: Some(fix), .. }] = list {
+        let (title, says) = match fix.id.as_str() {
+            "reset-settings" => ("Reset settings?", "Address, port, startup and backup settings go back to their defaults. A copy of the old file is kept."),
+            "clear-stale-lock" => ("Let the server start again?", "It stopped while it was starting, and what that left behind keeps it from starting."),
+            "restart-server" => ("Restart the server?", "It then uses the current settings. Connected devices disconnect for a moment."),
+            "use-current-address" => ("Use the new address?", "Restart the server after this, then pair your devices again with the new address."),
+            _ => ("Fix this issue?", ""),
+        };
+        let says = (!says.is_empty()).then(|| says.to_string());
+        return confirm_dialog(cx, "fix-dialog", title, says, &fix.label, false, Msg::FixConfirm, Msg::FixCancel, None);
+    }
     let admin = list.iter().any(|c| c.fix.as_ref().is_some_and(|f| f.needs_admin));
     let ul = el("ul").class("m-0 grid list-none gap-1 p-0 text-sm").children(
         list.iter()
@@ -527,7 +576,7 @@ fn fix_dialog(cx: &mut Cx<Msg>, list: &[Check]) -> Node {
     confirm_dialog(
         cx,
         "fix-dialog",
-        &title,
+        "Fix these issues?",
         admin.then(|| "Windows asks for administrator approval to change the firewall.".to_string()),
         "Fix",
         false,
@@ -566,11 +615,16 @@ fn backup_schedule(v: &ServerView, cx: &mut Cx<Msg>) -> Node {
         })];
         if d.choice == "custom" {
             let units = options(&[("hours", "Hours"), ("days", "Days"), ("weeks", "Weeks")]);
+            // Beside the number it belongs to, which says what it is. A screen reader hears its name.
+            let mut unit = segmented(cx, "backup-unit", None, &units, d.unit, |key| {
+                Msg::BackupUnit(match key { "hours" => "hours", "weeks" => "weeks", _ => "days" })
+            });
+            if let Node::El(group) = &mut unit {
+                group.attrs.push(("aria-label".into(), "Unit".into()));
+            }
             fields.push(div().class("flex flex-wrap items-start gap-3")
                 .child(div().class("w-36").child(field(cx, "backup-every", Some("Repeat every"), &d.every, None, d.interval_error, Msg::BackupEvery)))
-                .child(segmented(cx, "backup-unit", Some("Unit"), &units, d.unit, |key| {
-                    Msg::BackupUnit(match key { "hours" => "hours", "weeks" => "weeks", _ => "days" })
-                })).into());
+                .child(div().class("pt-7").child(unit)).into());
         }
         if d.unit != "hours" {
             fields.push(div().class("w-52").child(field(cx, "backup-time", Some("Local time"), &d.time,
@@ -584,7 +638,7 @@ fn backup_schedule(v: &ServerView, cx: &mut Cx<Msg>) -> Node {
         }
         fields.push(div().class("flex justify-end gap-2")
             .child(btn("backup-schedule-cancel", button("Cancel").disabled(saving)))
-            .child(btn("backup-schedule-save", button("Save schedule").loading(saving))).into());
+            .child(btn("backup-schedule-save", button("Save").loading(saving))).into());
         rows.push(div().class("grid gap-3 border-t border-kumo-hairline px-4 py-3").children(fields).into());
     }
     let options = [("7", "7 days"), ("14", "14 days"), ("30", "30 days"), ("custom", "Custom")].map(|(a, b)| (a.to_string(), b.to_string()));
@@ -608,7 +662,7 @@ fn backup_schedule(v: &ServerView, cx: &mut Cx<Msg>) -> Node {
 fn backups(v: &ServerView, cx: &mut Cx<Msg>) -> Vec<Node> {
     let busy = v.busy() || v.bk.creating || v.bk.deleting;
     if !busy {
-        cx.on_click("restore-file", Msg::RestoreAsk(None, "the backup file you choose next".into()));
+        cx.on_click("restore-file", Msg::RestoreFile);
     }
     if !busy { cx.on_click("backup-create", Msg::BackupCreate); }
     let mut out = vec![page_heading(
@@ -616,7 +670,7 @@ fn backups(v: &ServerView, cx: &mut Cx<Msg>) -> Vec<Node> {
         "Backups",
         true,
         vec![
-            btn("restore-file", button("Open a backup").disabled(busy)),
+            btn("restore-file", button("Restore from a file").disabled(busy)),
             btn("backup-create", primary("Back up now").disabled(busy).loading(v.bk.creating)),
         ],
     )];
@@ -625,14 +679,7 @@ fn backups(v: &ServerView, cx: &mut Cx<Msg>) -> Vec<Node> {
 
     cx.on_click("backups-folder", Msg::OpenBackupsFolder);
     cx.tooltip("backups-folder", "Open folder");
-    if !v.bk.refreshing && !v.bk.deleting {
-        cx.on_click("backups-refresh", Msg::BackupsRefresh);
-    }
-    cx.tooltip("backups-refresh", "Refresh");
-    let list = div()
-        .class("flex items-center gap-1")
-        .child(btn("backups-refresh", ghost_icon(icon("arrow-clockwise"), "Refresh backups").disabled(v.bk.deleting).loading(v.bk.refreshing)))
-        .child(btn("backups-folder", ghost_icon(icon("folder-open"), "Open the backups folder")));
+    let folder = btn("backups-folder", ghost_icon(icon("folder-open"), "Open the backups folder"));
     let rows = if v.backups.is_empty() {
         vec![row(vec![span().class("text-sm text-kumo-subtle").text("No backups yet").into()])]
     } else {
@@ -666,7 +713,7 @@ fn backups(v: &ServerView, cx: &mut Cx<Msg>) -> Vec<Node> {
             })
             .collect()
     };
-    out.push(section("Saved backups", Some(list.into()), rows));
+    out.push(section("Saved backups", Some(folder), rows));
     out
 }
 
@@ -690,7 +737,7 @@ fn updates(v: &ServerView, cx: &mut Cx<Msg>, version: &str) -> Node {
         checked_at: u.at.map(|t| (fmt::time(v.local(t)), std::time::Duration::from_secs_f64((v.now() - t).max(0.0)))),
         checking: u.running,
         check: Msg::CheckUpdate,
-        action: ("Install update", Msg::InstallAsk),
+        action: ("Update", Msg::InstallAsk),
         automatic: v.auto_update,
         toggle: Msg::AutoUpdate,
         stopped: None,
@@ -721,7 +768,7 @@ fn settings(v: &ServerView, cx: &mut Cx<Msg>, s: &Status, c: &ConfigInfo) -> Vec
     let sign_in = if v.windows() { "Start with Windows" } else { "Start when I sign in" };
     let sign_in = setting_row(cx, "startup", sign_in, at_sign_in, Msg::SignIn);
     let appearance = appearance_row(cx, v.appearance, Msg::Appearance);
-    items.push(section("General", None, vec![about(cx, "startup", sign_in), about(cx, "appearance", appearance)]));
+    items.push(section("General", None, vec![sign_in, appearance]));
 
     items.push(updates(v, cx, &s.version));
     items.push(remote_ui::advanced_button(cx, v.advanced, Msg::Advanced));
@@ -740,7 +787,7 @@ fn settings(v: &ServerView, cx: &mut Cx<Msg>, s: &Status, c: &ConfigInfo) -> Vec
                 .class("flex flex-wrap items-center justify-end gap-2 border-t border-kumo-line py-3")
                 .child(span().attr("role", "status").class("mr-auto text-sm text-kumo-subtle").text("Unsaved changes"))
                 .child(btn("discard", button("Discard").disabled(v.st.saving)))
-                .child(btn("save", primary("Save changes").loading(v.st.saving))),
+                .child(btn("save", primary(if v.cuts_off() { "Save and restart" } else { "Save changes" }).loading(v.st.saving))),
         )
     });
     let mut out: Vec<Node> = vec![main_el("main-settings", items).into()];
@@ -769,7 +816,7 @@ fn advanced(v: &ServerView, cx: &mut Cx<Msg>, s: &Status, c: &ConfigInfo) -> Vec
         vec![span().attr("data-key", "status-Data folder").class("block min-w-0 truncate").text(s.data_dir.clone()).into()],
         Some(row_actions(vec![], vec![btn("data-folder", row_icon(icon("folder-open"), "Open the data folder"))])),
     );
-    rows.push(about(cx, "data-folder", folder));
+    rows.push(folder);
 
     let none = s.database.bytes <= 0.0;
     let mut database = |key: &str, glyph: &str, does: &str, label: &str, msg: Msg| {
@@ -787,5 +834,5 @@ fn advanced(v: &ServerView, cx: &mut Cx<Msg>, s: &Status, c: &ConfigInfo) -> Vec
     ];
     let size = if none { "Empty".to_string() } else { fmt::size(s.database.bytes) };
     rows.push(about(cx, "database", fact("Activity database", vec![text(size)], Some(row_actions(vec![], icons)))));
-    vec![section("This computer", None, rows)]
+    vec![section("Network and data", None, rows)]
 }

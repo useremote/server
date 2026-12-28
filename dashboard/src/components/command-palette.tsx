@@ -13,6 +13,7 @@ import {
 } from "@phosphor-icons/react";
 import { deviceStatus } from "./common";
 import { navigate } from "../lib/router";
+import { deviceIcon } from "../lib/icons";
 import { accessLabel, isAdmin, mainAccess } from "../lib/access";
 import { getState, openDialog, setState, useStore } from "../lib/store";
 import { connectModeUnavailable, startConnect } from "../pages/connect";
@@ -21,7 +22,6 @@ interface Item {
   id: string;
   title: string;
   hint: string;
-  unavailable?: string;
   icon: ReactNode;
   run: () => void;
 }
@@ -53,14 +53,21 @@ export function AppCommandPalette() {
       {
         id: "devices",
         label: "Devices",
-        // One entry per device, at what its Connect button asks for.
+        // One entry per device, at what its Connect button asks for. One that can't be connected to opens its page.
         items: devices.map((d) => {
           const access = mainAccess(d.access);
+          const Icon = deviceIcon(d.type);
+          if (connectModeUnavailable(d, access)) return {
+            id: d.id,
+            title: d.name,
+            hint: d.status === "offline" || d.health?.enabled === false ? deviceStatus(d) : accessLabel[d.access],
+            icon: <Icon size={16} />,
+            run: () => navigate(`/devices/${d.id}`),
+          };
           return {
             id: d.id,
             title: `Connect to ${d.name}`,
-            hint: d.status === "offline" || d.health?.enabled === false ? deviceStatus(d) : accessLabel[connectModeUnavailable(d, access) ? d.access : access],
-            unavailable: connectModeUnavailable(d, access),
+            hint: accessLabel[access],
             // The same icon as the Connect button.
             icon: <PowerIcon size={16} />,
             run: () => startConnect(d.id, access),
@@ -97,7 +104,6 @@ export function AppCommandPalette() {
     setSearch("");
   };
   const select = (item: Item) => {
-    if (item.unavailable) return;
     close();
     item.run();
   };
@@ -129,7 +135,7 @@ export function AppCommandPalette() {
                     </span>
                   );
                   return (
-                    <CommandPalette.Item key={item.id} value={item} disabled={!!item.unavailable} aria-description={item.unavailable} onClick={() => select(item)}>
+                    <CommandPalette.Item key={item.id} value={item} onClick={() => select(item)}>
                       {label}
                     </CommandPalette.Item>
                   );

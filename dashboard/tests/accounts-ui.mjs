@@ -56,7 +56,7 @@ try {
   assert.equal(await row("Owner").locator("td:visible").nth(1).innerText(), "Owner");
   // Shared and owned devices have their own column. The last sign-in column owns full dates.
   assert.equal(await row("Owner").locator("td:visible").nth(2).innerText(), "Test desktop");
-  assert.equal(await row("Kim Lee").locator("td:visible").nth(2).innerText(), "Test desktop (View only)");
+  assert.equal(await row("Kim Lee").locator("td:visible").nth(2).innerText(), "Kim’s laptop (owner), Test desktop (View only)");
   assert.doesNotMatch(await row("Kim Lee").locator("td:visible").nth(0).innerText(), /Test desktop/);
   assert.doesNotMatch(await page.getByRole("table").innerText(), /Signed in |Access ends /);
   assert.equal(await button("Transfer ownership").count(), 0, "ownership is handed over in the server settings, not on this page");
@@ -252,6 +252,19 @@ try {
     await button("Confirm", confirmDialog(p)).click();
     await p.getByText("Passkey deleted").first().waitFor();
     assert.equal(kim().passkeys.length, 0);
+    // The last way to sign in can't be deleted, so the dialog leads to setting a password instead.
+    update(d => { const m = d.members.find(x => x.id === "account-kim"); m.password = null; m.passkeys = [{ id: "k3", name: "Only key", kind: "manager", publicKey: "x", counter: 0, createdAt: new Date().toISOString() }]; });
+    await p.reload();
+    await button("More for Only key", p).click();
+    await p.getByRole("menuitem", { name: "Delete" }).click();
+    const last = p.getByRole("dialog").filter({ hasText: "Delete Only key?" });
+    await last.getByText("This is your only way to sign in. Set a password first.").waitFor();
+    assert.equal(await button("Delete", last).count(), 0);
+    if (process.env.REMOTE_EVIDENCE) await p.screenshot({ path: join(process.env.REMOTE_EVIDENCE, "passkey-last.png") });
+    await button("Set password", last).click();
+    await button("Cancel", p.getByRole("dialog", { name: "Set a password" })).click();
+    update(d => { const m = d.members.find(x => x.id === "account-kim"); m.password = real; m.passkeys = []; });
+    await p.reload();
     // Setting up the authenticator app from an old sign-in asks the same way, over its own dialog.
     update(d => { for (const s of Object.values(d.sessions)) if (s.member === "account-kim") s.verifiedAt = Date.now() - 3600_000; });
     await button("Set up", p).click();

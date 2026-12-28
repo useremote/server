@@ -16,8 +16,8 @@ import { Card, ConfirmDialog, DialogClose, LocalTimestamp, Row, RowAction } from
 import { tipLabel } from "./tip";
 
 const SWITCHES = [
-  { key: "clipboard", label: "Clipboard sync", needsControl: false },
-  { key: "files", label: "File transfers", needsControl: true },
+  { key: "clipboard", label: "Copy and paste", needsControl: false },
+  { key: "files", label: "Send and receive files", needsControl: true },
   { key: "terminal", label: "Terminal", needsControl: true },
 ] as const;
 
@@ -33,7 +33,7 @@ export function PeopleWithAccess({ device }: { device: Device }) {
     <section className="grid min-w-0 content-start gap-2.5" aria-labelledby="people-access">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Text as="h2" variant="heading"><span id="people-access">People with access</span></Text>
-        <Button icon={<PlusIcon />} onClick={() => openDialog("share", { deviceId: device.id })}>Share with...</Button>
+        <Button icon={<PlusIcon />} onClick={() => openDialog("share", { deviceId: device.id })}>Share</Button>
       </div>
       <Card>
         {device.owner && (
@@ -42,7 +42,7 @@ export function PeopleWithAccess({ device }: { device: Device }) {
               <span className="text-base font-medium text-kumo-default [overflow-wrap:anywhere]">{device.owns ? "You" : device.owner.name}</span>
               <span className="text-base text-kumo-subtle">Device owner</span>
             </div>
-            {device.owns && <Button size="sm" onClick={() => setTransfer(true)}>Transfer</Button>}
+            {device.owns && <Button className="shrink-0" onClick={() => setTransfer(true)}>Transfer ownership</Button>}
           </Row>
         )}
         {people.map(p => {
@@ -64,7 +64,7 @@ export function PeopleWithAccess({ device }: { device: Device }) {
             </Row>
           );
         })}
-        {!people.length && <Row><span className="text-base text-kumo-subtle">No other users</span></Row>}
+        {!device.owner && !people.length && <Row><span className="text-base text-kumo-subtle">No other users</span></Row>}
       </Card>
       <PersonDialog device={device} person={editing} onClose={() => setEditing(undefined)} />
       <ConfirmDialog open={!!removing} onOpenChange={open => !open && setRemoving(undefined)}

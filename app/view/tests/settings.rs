@@ -1,5 +1,5 @@
-//! What the Settings page and the settings on Backups promise: every setting has an info button that opens a popup and changes nothing, and
-//! updates are looked for only when the person lets the app.
+//! What the Settings page and the settings on Backups promise: the few settings that need more than a name have an
+//! info button that opens a popup and changes nothing, and updates are looked for only when the person lets the app.
 
 mod fixtures;
 use fixtures::{click, find, key, words, Harness};
@@ -43,9 +43,9 @@ fn infos(n: &Laid, out: &mut Vec<String>) {
 }
 
 #[test]
-fn every_setting_has_an_info_named_after_it() {
+fn an_info_is_named_after_its_setting() {
     let mut shown = std::collections::BTreeSet::new();
-    for (page, flags, least) in [("settings", "", 8), ("settings", "two", 9), ("backups", "custom", 2)] {
+    for (page, flags, least) in [("settings", "", 2), ("settings", "two", 3), ("backups", "custom", 1)] {
         let mut h = if page == "settings" { all(flags) } else { Harness::new(page, flags) };
         h.ui.resize((960.0, 4000.0), 1.0);
         let tree = h.ui.accessibility("Settings");
@@ -56,17 +56,11 @@ fn every_setting_has_an_info_named_after_it() {
             let (mut text, mut keys) = (String::new(), vec![]);
             words(row, &mut text);
             infos(row, &mut keys);
-            // The page's own heading, and the button for the advanced settings.
-            if text.starts_with("Settings\n") || find(row, "advanced").is_some() {
-                continue;
-            }
-            // On Backups only what says how long they are kept needs one.
-            if page == "backups" && keys.is_empty() {
-                assert!(!text.contains("keep"), "{text}");
+            if keys.is_empty() {
                 continue;
             }
             settings += 1;
-            assert_eq!(keys.len(), 1, "{flags}: not one info button in {text:?}");
+            assert_eq!(keys.len(), 1, "{flags}: more than one info button in {text:?}");
             let i = info::find(&keys[0]).unwrap();
             assert!(text.starts_with(i.name), "{flags}: {:?} is not how {text:?} starts", i.name);
             let name = format!("About {}", i.name);
@@ -85,8 +79,8 @@ fn every_setting_has_an_info_named_after_it() {
 
 #[test]
 fn an_info_opens_over_the_page_and_changes_nothing() {
-    for i in info::INFO.iter().filter(|i| ["startup", "keep-days", "port", "database"].contains(&i.key)) {
-        let page = if i.key == "keep-days" { Page::Backups } else { Page::Settings };
+    for i in info::INFO.iter().filter(|i| i.key != "lan") {
+        let page = if i.key == "keep" { Page::Backups } else { Page::Settings };
         let mut h = if page == Page::Settings { all("") } else { Harness::new("backups", "custom") };
         let sent = h.server.calls.lock().unwrap().len();
         let button = format!("info-{}", i.key);
@@ -192,7 +186,7 @@ fn settings_draws_to_look_at() {
                     h.ui.scroll_to("main-settings", 5000.0);
                 }
                 if state == "info" {
-                    h.send(Msg::Info(Some("startup")));
+                    h.send(Msg::Info(Some("port")));
                 }
                 std::fs::write(out.join(format!("{theme}-{size}-{state}.png")), h.png_at(w, h_)).unwrap();
             }

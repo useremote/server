@@ -168,7 +168,7 @@ test("the computer's opt-in, the lock and an offline computer refuse, with a rea
   const { id, credential } = await pair("Opted out");
   let state = await (await api(`/api/devices/${id}/terminal`)).json() as { available: boolean; reason?: string };
   assert.equal(state.available, false);
-  assert.match(state.reason ?? "", /isn.t reachable/);
+  assert.match(state.reason ?? "", /Turn this device on/);
   assert.equal((await ticket(id)).status, 409);
 
   const host = await connect(id, credential, false);

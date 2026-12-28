@@ -30,9 +30,13 @@ pub fn set_mono_is_sans(on: bool) {
     MONO_IS_SANS.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+pub(crate) fn mono_is_sans() -> bool {
+    MONO_IS_SANS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 impl FontId {
     pub fn pick(weight: u16, mono: bool) -> FontId {
-        if mono && !MONO_IS_SANS.load(std::sync::atomic::Ordering::Relaxed) {
+        if mono {
             return FontId::Mono400;
         }
         match weight {

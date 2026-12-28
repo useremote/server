@@ -63,6 +63,8 @@ pub struct Para {
     pub runs: Vec<Run>,
     pub align: Option<Align>,
     pub nowrap: bool,
+    /// Break a word that is wider than the box.
+    pub break_long: bool,
     pub truncate: bool,
     pub line_height: f32,
     pub pieces: Vec<Piece>,
@@ -140,6 +142,7 @@ struct Inherit {
     weight: u16,
     mono: bool,
     nowrap: bool,
+    break_long: bool,
     align: Option<Align>,
     tabular: bool,
     underline: bool,
@@ -318,6 +321,9 @@ fn style_tree(node: &Node, parent: &Inherit, theme: &Theme, opts: &Opts, first: 
             }
             if let Some(n) = st.nowrap {
                 inh.nowrap = n;
+            }
+            if let Some(b) = st.break_long {
+                inh.break_long = b;
             }
             if st.text_align.is_some() {
                 inh.align = st.text_align;
@@ -696,7 +702,7 @@ impl Builder {
 
     fn para_leaf(&mut self, runs: Vec<Run>, inh: &Inherit, truncate: bool, extra: taffy::Style) -> Built {
         let idx = self.paras.len();
-        self.paras.push(Para { runs, align: inh.align, nowrap: inh.nowrap || truncate, truncate, line_height: inh.lh_px(), pieces: vec![] });
+        self.paras.push(Para { runs, align: inh.align, nowrap: inh.nowrap || truncate, break_long: inh.break_long, truncate, line_height: inh.lh_px(), pieces: vec![] });
         let id = self.tree.new_leaf_with_context(extra, Leaf::Para(idx)).unwrap();
         Built { id: Some(id), payload: Payload::Para(idx), children: vec![] }
     }
@@ -893,7 +899,9 @@ fn measure_para(p: &Para, known: taffy::Size<Option<f32>>, avail: taffy::Size<Av
     if p.nowrap {
         return taffy::Size { width: known.width.unwrap_or(full), height: known.height.unwrap_or(p.line_height) };
     }
-    let lines = break_lines(&p.runs, max_w);
+    // As in CSS, a word that may break still counts whole towards the smallest width.
+    let break_long = p.break_long && (known.width.is_some() || avail.width != AvailableSpace::MinContent);
+    let lines = break_lines(&p.runs, max_w, break_long);
     let w = lines.iter().map(|l| l.iter().map(|(_, _, w)| *w).sum::<f32>()).fold(0.0, f32::max);
     taffy::Size { width: known.width.unwrap_or(w.min(full)), height: known.height.unwrap_or(lines.len().max(1) as f32 * p.line_height) }
 }
@@ -902,8 +910,16 @@ fn runs_width(runs: &[Run]) -> f32 {
     runs.iter().map(|r| text::measure(&r.text, &r.ts)).sum()
 }
 
-/// Break runs into lines; each line is a list of (run index, text, width).
-fn break_lines(runs: &[Run], max_w: Option<f32>) -> Vec<Vec<(usize, String, f32)>> {
+/// How many bytes of `word` fit in `max_w`: at least one character.
+fn fitting(word: &str, ts: &TextStyle, max_w: f32) -> usize {
+    let ends: Vec<usize> = word.char_indices().map(|(i, c)| i + c.len_utf8()).collect();
+    let n = ends.partition_point(|&e| text::measure(&word[..e], ts) <= max_w);
+    ends.get(n.saturating_sub(1)).copied().unwrap_or(word.len())
+}
+
+/// Break runs into lines; each line is a list of (run index, text, width). `break_long` also breaks inside a word that
+/// is wider than a whole line.
+fn break_lines(runs: &[Run], max_w: Option<f32>, break_long: bool) -> Vec<Vec<(usize, String, f32)>> {
     let mut lines: Vec<Vec<(usize, String, f32)>> = vec![vec![]];
     let mut line_w = 0.0f32;
     for (ri, r) in runs.iter().enumerate() {
@@ -928,14 +944,33 @@ fn break_lines(runs: &[Run], max_w: Option<f32>) -> Vec<Vec<(usize, String, f32)
         if !cur.is_empty() {
             tokens.push(cur);
         }
-        for t in tokens {
+        for mut t in tokens {
             if t == "\n" {
                 lines.push(vec![]);
                 line_w = 0.0;
                 continue;
             }
-            let tw = text::measure(&t, &r.ts);
-            let trimmed_w = text::measure(t.trim_end(), &r.ts);
+            let mut tw = text::measure(&t, &r.ts);
+            let mut trimmed_w = text::measure(t.trim_end(), &r.ts);
+            if let Some(m) = max_w.filter(|_| break_long) {
+                while trimmed_w > m + 0.5 {
+                    let at = fitting(t.trim_end(), &r.ts, m);
+                    if at >= t.trim_end().len() {
+                        break;
+                    }
+                    let rest = t.split_off(at);
+                    if line_w > 0.0 {
+                        lines.push(vec![]);
+                    }
+                    let w = text::measure(&t, &r.ts);
+                    lines.last_mut().unwrap().push((ri, t, w));
+                    lines.push(vec![]);
+                    line_w = 0.0;
+                    t = rest;
+                    tw = text::measure(&t, &r.ts);
+                    trimmed_w = text::measure(t.trim_end(), &r.ts);
+                }
+            }
             if let Some(m) = max_w {
                 if line_w > 0.0 && line_w + trimmed_w > m + 0.5 {
                     lines.push(vec![]);
@@ -968,7 +1003,7 @@ fn break_lines(runs: &[Run], max_w: Option<f32>) -> Vec<Vec<(usize, String, f32)
 
 fn place_para(p: &mut Para, rect: Rect, content_w: f32) {
     let mut pieces = Vec::new();
-    let lines = if p.nowrap { break_lines(&p.runs, None) } else { break_lines(&p.runs, Some(content_w)) };
+    let lines = if p.nowrap { break_lines(&p.runs, None, false) } else { break_lines(&p.runs, Some(content_w), p.break_long) };
     for (li, line) in lines.iter().enumerate() {
         let lw: f32 = line.iter().map(|(_, _, w)| *w).sum();
         let mut x = rect.x
@@ -1039,6 +1074,7 @@ pub fn layout(node: &Node, opts: &Opts) -> Laid {
         weight: 400,
         mono: false,
         nowrap: false,
+        break_long: false,
         align: None,
         tabular: false,
         underline: false,
@@ -1052,7 +1088,7 @@ pub fn layout(node: &Node, opts: &Opts) -> Laid {
     let styled = style_tree(node, &root_inh, theme, opts, true, true);
     let mut b = Builder { tree: TaffyTree::new(), paras: vec![], cross_stretch: vec![] };
     let Some(styled) = styled else {
-        return Laid { rect: Rect::default(), scroll: (0.0, 0.0), kind: Kind::Para(Para { runs: vec![], align: None, nowrap: true, truncate: false, line_height: 0.0, pieces: vec![] }), children: vec![] };
+        return Laid { rect: Rect::default(), scroll: (0.0, 0.0), kind: Kind::Para(Para { runs: vec![], align: None, nowrap: true, break_long: false, truncate: false, line_height: 0.0, pieces: vec![] }), children: vec![] };
     };
     // Wrap in a root container so the component sizes like it would inside a page.
     let mut built = b.build(&styled, Display::Block);

@@ -14,6 +14,7 @@ import { createSecureContext, type SecureContext } from "node:tls";
 import { AsnConvert } from "@peculiar/asn1-schema";
 import * as asn from "@peculiar/asn1-x509";
 import { privateDir, refuseLink, system32, writePrivateFile } from "./private-files.ts";
+import { step, typed } from "./steps.ts";
 import { issueCertificate, RENEW_DAYS, TLS_DIR, VALID_DAYS } from "./tls.ts";
 
 export const LOCALHOST_FILE = "localhost.pem";
@@ -99,9 +100,9 @@ export function localhostContext(dataDir: string): () => SecureContext {
 /** This account's trusted root certificates. Tests use their own, never the real one. */
 export type Store = { has(thumbprint: string): Promise<boolean>; add(file: string): Promise<void>; remove(thumbprint: string): Promise<void> };
 
-const run = (exe: string, args: string[], timeout: number) => new Promise<boolean>((resolve) => {
-  execFile(system32(exe), args, { windowsHide: true, timeout }, (e) => resolve(!e));
-});
+const run = async (exe: string, args: string[], timeout: number) => await step(typed(system32(exe), args), () => new Promise<number>((resolve) => {
+  execFile(system32(exe), args, { windowsHide: true, timeout }, (e) => resolve(!e ? 0 : typeof e.code === "number" ? e.code : -1));
+}), (code) => `Exit code ${code}`) === 0;
 /** Windows shows its own question for each change, and waits for the answer. */
 const ANSWER_MS = 5 * 60_000;
 export const windowsStore: Store = {
@@ -113,8 +114,10 @@ export const canTrust = () => process.platform === "win32";
 
 /** Whether browsers on this computer accept the pair being served. */
 export async function localhostTrusted(dataDir: string, store: Store = windowsStore): Promise<boolean> {
-  const l = readLocalhost(dataDir);
-  return !!l && l.notAfter.getTime() > Date.now() && asked(dataDir).includes(l.thumbprint) && store.has(l.thumbprint);
+  const l = step("Read tls/localhost.pem", () => readLocalhost(dataDir), (p) => (p ? `valid until ${p.notAfter.toLocaleDateString()}` : "none that can be read"));
+  if (!l || l.notAfter.getTime() <= Date.now()) return false;
+  const was = step(`Look for it in tls/${TRUST_FILE}, the ones Windows was asked to trust`, () => asked(dataDir).includes(l.thumbprint), (yes) => (yes ? "found" : "not there"));
+  return was && store.has(l.thumbprint);
 }
 
 /** Asks Windows to trust the pair, read and checked again for this. False when the person said no. */

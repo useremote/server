@@ -12,6 +12,7 @@ import { request } from "node:https";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { writePrivateFile } from "./private-files.ts";
+import { step } from "./steps.ts";
 
 export const CHECK_PATH = "/.well-known/remote-server/";
 const FILE = "domain-check.json", SEEN = "domain-seen", PROBE = "domain-probe.json";
@@ -103,7 +104,8 @@ export async function checkDomain(origin: string, q: Question, get: Fetch = fetc
   const failed = (problem: Problem, detail: string): Outcome => ({ state: "failed", problem, detail });
   let res: Response, body = "";
   try {
-    res = await get(origin + CHECK_PATH + q.id, { redirect: "manual", signal: AbortSignal.timeout(12_000), headers: { accept: "text/html" } });
+    // The log never says the id, what came back or where a redirect leads.
+    res = await step(`GET ${origin}${CHECK_PATH}[one-time code]`, () => get(origin + CHECK_PATH + q.id, { redirect: "manual", signal: AbortSignal.timeout(12_000), headers: { accept: "text/html" } }), (r) => `HTTP ${r.status}`);
     body = (await res.text()).slice(0, 20_000);
   } catch (e) {
     const code = String((e as { cause?: { code?: string } }).cause?.code ?? (e as Error).name);
@@ -113,8 +115,8 @@ export async function checkDomain(origin: string, q: Question, get: Fetch = fetc
     if (/CERT|SELF_SIGNED|TLS|SSL|ALTNAME|UNABLE_TO/.test(code)) return failed("certificate", `${name} has no valid security certificate, so browsers warn about it or don't open it.`);
     return failed("silent", `${name} didn't answer.`);
   }
-  if (res.status === 200 && body.includes(q.answer)) {
-    return await sockets(origin) ? { state: "connected" }
+  if (res.status === 200 && step("Look for this server's own answer in it", () => body.includes(q.answer), (yes) => (yes ? "found" : "not there"))) {
+    return await step(`Open a WebSocket at ${origin}`, () => sockets(origin), (ok) => (ok ? "nothing blocks it" : "blocked")) ? { state: "connected" }
       : failed("sockets", `${name} opens Remote Server, but blocks the live connection it needs (WebSockets).`);
   }
   let to: URL | undefined;

@@ -13,7 +13,7 @@ import { deviceFields, type Field } from "../lib/settings";
 import { navigate } from "../lib/router";
 import { actions, openDialog, toasts, useStore } from "../lib/store";
 import { deviceIcon } from "../lib/icons";
-import { AdvancedSection, Card, DashboardRefreshButton, LocalTimestamp, Meta, PinToggle, Row, SaveBar, SettingRow, SettingsSection, StatusBadge } from "../components/common";
+import { AdvancedSection, Card, LocalTimestamp, Meta, PinToggle, Row, SaveBar, SettingRow, SettingsSection, StatusBadge } from "../components/common";
 import { DeviceMenu } from "../components/dialogs";
 import { ScopeSettings } from "../components/scope-settings";
 import { AppShell } from "../components/shell";
@@ -76,18 +76,14 @@ export function DeviceHeader({ device, tab }: { device: Device; tab: DeviceTab }
           <StatusBadge device={device} pill />
         </div>
         <div className="ml-2 flex items-center gap-2">
-          {tab === "overview" && <span className="flex max-sm:hidden"><DashboardRefreshButton /></span>}
           <PinToggle size="base" pinned={device.pinned} name={device.name} onToggle={() => actions.togglePin(device.id)} />
-          <DeviceMenu device={device} trigger="secondary" />
+          <DeviceMenu device={device} header />
         </div>
         {tab === "overview" && <div className="flex empty:hidden sm:ml-2 max-sm:order-last max-sm:col-span-full max-sm:mt-4.5 max-sm:*:flex-1">
           <DeviceAction device={device} />
         </div>}
         <Meta className="col-span-full">
           {device.status === "offline" && Number.isFinite(Date.parse(device.lastUsed)) && <>Last seen <LocalTimestamp timestamp={device.lastUsed} inline /></>}
-          {device.os}
-          {device.address}
-          {device.host}
         </Meta>
         {tabs.length > 1 && <div className="col-span-full mt-4.5 min-w-0"><Tabs
           variant="underline"
@@ -155,7 +151,8 @@ export function DeviceFilesPage({ id }: { id: string }) {
 // automatic, so neither has a control here.
 const advancedFields: Field[] = deviceFields
   .filter(f => !["displayId", "focus_throttle", "mute_host_audio"].includes(f.key))
-  .map(f => ({ ...f, section: f.section === "Sound" ? "Sound" : "Video" }));
+  .sort((a, b) => Number(a.section === "Sound") - Number(b.section === "Sound"))
+  .map(f => ({ ...f, section: "Video and sound" }));
 
 export function DeviceSettingsPage({ id }: { id: string }) {
   const device = useStore((s) => s.devices.find((d) => d.id === id));
@@ -183,12 +180,12 @@ export function DeviceSettingsPage({ id }: { id: string }) {
   const color = colorCapabilities(draft, device.health?.codecs, decoders);
   const colorReason = (host: boolean, browser: boolean, feature: string) =>
     !device.health?.codecs ? device.status === "offline" ? "Turn the device on to check what it can do." : "The device hasn't reported what it can do yet."
-      : !host ? `The selected encoder and codec cannot stream ${feature}.`
+      : !host ? `This device can't send ${feature} with these settings.`
       : !decoders ? "Checking browser support."
-      : !browser ? `This browser cannot decode ${feature}.` : undefined;
+      : !browser ? `This browser can't show ${feature}.` : undefined;
   const colorReasons = {
     hdr_enabled: colorReason(color.hdrHost.length > 0, color.hdr.length > 0, "HDR"),
-    chroma_444_enabled: colorReason(color.chromaHost, color.chroma, "4:4:4 video"),
+    chroma_444_enabled: colorReason(color.chromaHost, color.chroma, "full colour detail"),
   };
   const saved = normalizeSettings(defaultDeviceSettings, device.settings);
   const savedPolicy = policyValues(device);
@@ -216,13 +213,13 @@ export function DeviceSettingsPage({ id }: { id: string }) {
             <Button onClick={() => openDialog("edit-device", { deviceId: device.id })}>Edit</Button>
           </SettingRow>
           <DeviceExpiry device={device} />
-          <SettingRow label="Require session approval" tip="A device manager must approve each connection.">
-            <Switch aria-label="Require session approval" checked={policy.requireApproval} onCheckedChange={on => setPolicy(p => p && { ...p, requireApproval: on })} />
+          <SettingRow label="Approve each connection">
+            <Switch aria-label="Approve each connection" checked={policy.requireApproval} onCheckedChange={on => setPolicy(p => p && { ...p, requireApproval: on })} />
           </SettingRow>
           <SettingRow label="Mute the device while connected">
             <Switch aria-label="Mute the device while connected" checked={draft.mute_host_audio} onCheckedChange={on => setDraft(d => d && { ...d, mute_host_audio: on })} />
           </SettingRow>
-          <SettingRow label="Online and offline alerts" tip={device.owns ? "Show a pop-up when this device goes offline or comes back. The bell always lists these changes." : "Show a pop-up when this device goes offline or comes back."}>
+          <SettingRow label="Online and offline alerts" tip="A pop-up here when it goes offline or comes back.">
             <Switch aria-label="Online and offline alerts" checked={notify} onCheckedChange={setNotify} />
           </SettingRow>
         </SettingsSection>

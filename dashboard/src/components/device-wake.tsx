@@ -49,9 +49,8 @@ export function openWake(device: Device) {
   setTarget({ open: true, deviceId: device.id, name: device.name });
 }
 
-/** The Wake item of the device menu. Offered for offline computers; the dialog explains whether it can work. */
+/** The Wake item of the device menu, for a computer that is off. The dialog explains whether it can work. */
 export function DeviceWakeItem({ device }: { device: Device }) {
-  if (device.status !== "offline") return <DropdownMenu.Item icon={<SunHorizonIcon />} disabled>Wake</DropdownMenu.Item>;
   return (
     <DropdownMenu.Item icon={<SunHorizonIcon />} onClick={() => openWake(device)}>
       Wake
@@ -114,9 +113,7 @@ export function DeviceWakeDialog() {
 
         {!wake && !error && <p className="text-base text-kumo-subtle" role="status">Checking {t.name}…</p>}
 
-        {wake && !sent && !wake.available && (
-            <Banner variant="alert" size="sm" title={`Can't wake ${t.name} now`} description={wake.reason} />
-        )}
+        {wake && !sent && !wake.available && <Banner variant="alert" size="sm" description={wake.reason} />}
 
         {sent && (
           <div role="status" className="grid gap-3">
@@ -132,7 +129,7 @@ export function DeviceWakeDialog() {
 
         <DismissibleBanner show={!!error} variant="error" size="sm" title={`Couldn't wake ${t.name}`} description={error} />
 
-        {!!wake?.warnings.length && (
+        {wake?.available && wake.warnings.length > 0 && (
           <div className="grid gap-1.5">
             <h3 className="text-base font-medium text-kumo-default">Possible problems</h3>
             <ul className="grid list-disc gap-1 pl-5 text-base text-kumo-subtle">
@@ -141,7 +138,7 @@ export function DeviceWakeDialog() {
           </div>
         )}
 
-        <details className="group text-base">
+        {sent && !woke && <details className="group text-base">
           <summary className="cursor-pointer rounded-md font-medium text-kumo-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-brand">
             What waking needs
           </summary>
@@ -161,15 +158,15 @@ export function DeviceWakeDialog() {
               </ul>
             </div>
           )}
-        </details>
+        </details>}
 
         <div className="flex justify-end gap-2">
           <Button onClick={close} disabled={busy}>
-            {sent ? "Close" : "Cancel"}
+            {sent || (wake && !wake.available) ? "Close" : "Cancel"}
           </Button>
-          <Button variant="primary" icon={<SunHorizonIcon />} loading={busy} disabled={!wake?.available || woke} onClick={send}>
+          {(!wake || wake.available) && !woke && <Button variant="primary" icon={<SunHorizonIcon />} loading={busy} disabled={!wake} onClick={send}>
             {sent ? "Try again" : "Wake"}
-          </Button>
+          </Button>}
         </div>
         <DialogClose disabled={busy} />
       </Dialog>

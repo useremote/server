@@ -167,6 +167,8 @@ pub struct Power {
     /// Start rather than Stop.
     pub starts: bool,
     pub enabled: bool,
+    /// How the server is, as Home says it. Empty before the first look.
+    pub word: &'static str,
 }
 
 impl Power {
@@ -177,7 +179,13 @@ impl Power {
 
 /// `state` is empty before the first look.
 pub fn power(state: &str, working: bool) -> Power {
-    Power { starts: state != "running", enabled: !working && matches!(state, "running" | "stopped") }
+    let word = match state {
+        "running" => "Running",
+        "starting" => "Starting",
+        "stopped" => "Stopped",
+        _ => "",
+    };
+    Power { starts: state != "running", enabled: !working && matches!(state, "running" | "stopped"), word }
 }
 
 fn show_power() {

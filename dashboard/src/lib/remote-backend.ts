@@ -18,7 +18,7 @@ export class ReverificationRequired extends Error {
   }
 }
 
-type StepUpHandler = (reason: string, proof?: string) => Promise<boolean>;
+type StepUpHandler = (reason: string | undefined, proof?: string) => Promise<boolean>;
 let stepUpHandler: StepUpHandler | null = null;
 
 /** The mounted "Confirm it's you" dialog registers here. Returns the function that unregisters it. */
@@ -29,13 +29,10 @@ export function setStepUpHandler(handler: StepUpHandler) {
   };
 }
 
-const LASTING = "This gives someone lasting access.";
-const ADMINISTRATOR = "This decides what can change on the device.";
-const SIGN_IN = "This changes how you sign in.";
 const DELETING = "Deleting an account can't be undone.";
 
-/** Runs an action that may need a recent sign-in. If the server asks for one, the owner confirms and it runs once more. */
-export async function withStepUp<T>(action: () => Promise<T>, reason = LASTING): Promise<T> {
+/** Runs an action that may need a recent sign-in. If the server asks for one, the owner confirms and it runs once more. `reason` is only for what can't be taken back or lets someone in. */
+export async function withStepUp<T>(action: () => Promise<T>, reason?: string): Promise<T> {
   try {
     return await action();
   } catch (e) {
@@ -171,7 +168,7 @@ const auth: AuthPart = {
   },
 
   async addPasskey(name, kind) {
-    const body = await withStepUp(() => register("/api/passkeys", { kind, name }, kind, name), SIGN_IN);
+    const body = await withStepUp(() => register("/api/passkeys", { kind, name }, kind, name));
     await show(call("POST", "/api/passkeys/verify", body));
   },
 
@@ -180,19 +177,19 @@ const auth: AuthPart = {
   },
 
   async deletePasskey(id) {
-    await withStepUp(() => call<void>("DELETE", `/api/passkeys/${encodeURIComponent(id)}`), SIGN_IN);
+    await withStepUp(() => call<void>("DELETE", `/api/passkeys/${encodeURIComponent(id)}`));
   },
 
   async changePassword(current, next) {
-    if (getState().me?.primaryOwner) await show(withStepUp(() => call("PUT", "/api/password", { current, next }), SIGN_IN));
+    if (getState().me?.primaryOwner) await show(withStepUp(() => call("PUT", "/api/password", { current, next })));
     else {
-      await withStepUp(() => call("PUT", "/api/member/password", { current, next }), SIGN_IN);
+      await withStepUp(() => call("PUT", "/api/member/password", { current, next }));
       await show(call("GET", "/api/auth/settings"));
     }
   },
 
   async startAuthenticator() {
-    return withStepUp(() => call<{ qr: string; secret: string }>("POST", "/api/totp/setup", {}), SIGN_IN);
+    return withStepUp(() => call<{ qr: string; secret: string }>("POST", "/api/totp/setup", {}));
   },
 
   async confirmAuthenticator(code) {
@@ -200,7 +197,7 @@ const auth: AuthPart = {
   },
 
   async disableAuthenticator() {
-    await show(withStepUp(() => call("DELETE", "/api/totp"), SIGN_IN));
+    await show(withStepUp(() => call("DELETE", "/api/totp")));
   },
 
   async checkForUpdates() {
@@ -233,8 +230,7 @@ export async function setSessionAccess(sessionId: string, level: Access): Promis
   const deviceId = getState().sessions.find(s => s.id === sessionId)?.deviceId;
   if (deviceId && level !== "view" && !(await checkAllowed(deviceId, level === "full" ? "elevated" : "input")))
     throw new Error("Your account can't use " + (level === "full" ? "Administrative mode" : "Control") + " on this device any more.");
-  return withStepUp(() => change("POST", "/api/sessions/" + encodeURIComponent(sessionId) + "/access", { level }),
-    "This gives the session more access.");
+  return withStepUp(() => change("POST", "/api/sessions/" + encodeURIComponent(sessionId) + "/access", { level }));
 }
 
 const devices = {
@@ -243,15 +239,13 @@ const devices = {
   approveInvite: (id, userId) => withStepUp(() => change("POST", "/api/invitations/" + encodeURIComponent(id) + "/approve", { userId })),
   declineInvite: (id, userId) => change("POST", "/api/grants/" + encodeURIComponent(id) + "/decline", { userId }),
   async changeUsername(username) {
-    const result = await withStepUp(() => call<{ username: string }>("PUT", "/api/account/username", { username }),
-      SIGN_IN);
+    const result = await withStepUp(() => call<{ username: string }>("PUT", "/api/account/username", { username }));
     await snapshot.keep(call<{ me: Me | null }>("GET", "/api/auth/session"), ({ me }) => (me ? { me } : {}));
     await snapshot.refresh();
     return result.username;
   },
   async renameUser(accountId, username) {
-    const result = await withStepUp(() => call<{ username: string }>("PUT", "/api/users/" + encodeURIComponent(accountId) + "/username", { username }),
-      "This changes how they sign in.");
+    const result = await withStepUp(() => call<{ username: string }>("PUT", "/api/users/" + encodeURIComponent(accountId) + "/username", { username }));
     await snapshot.refresh();
     return result.username;
   },
@@ -274,8 +268,8 @@ const devices = {
     "Whoever has the code can pair a device with your dashboard."),
   cancelPairingCode: id => call("DELETE", "/api/devices/codes/" + encodeURIComponent(id)).then(() => {}, () => {}),
   setDeviceExpiry: (id, removeAfter) => withStepUp(() => change("PATCH", "/api/devices/" + encodeURIComponent(id) + "/expiry", { removeAfter })),
-  answerPrompt: (deviceId, id, approve) => withStepUp(() => call("POST", "/api/devices/" + encodeURIComponent(deviceId) + "/prompt", { id, approve }), ADMINISTRATOR),
-  confirmPermissionPrompts: (deviceId, code) => withStepUp(() => change("POST", "/api/devices/" + encodeURIComponent(deviceId) + "/permission-prompts", { code }), ADMINISTRATOR),
+  answerPrompt: (deviceId, id, approve) => withStepUp(() => call("POST", "/api/devices/" + encodeURIComponent(deviceId) + "/prompt", { id, approve })),
+  confirmPermissionPrompts: (deviceId, code) => withStepUp(() => change("POST", "/api/devices/" + encodeURIComponent(deviceId) + "/permission-prompts", { code })),
   savePolicies: policies => withStepUp(() => change("PUT", "/api/policies", policies)),
   removeDevice: id => change("DELETE", "/api/devices/" + id),
   setDevicePerson: (id, account, edit) => changePermissions("PUT", "/api/devices/" + encodeURIComponent(id) + "/people/" + encodeURIComponent(account), edit),
@@ -288,7 +282,7 @@ const devices = {
   async savePreferences(settings) {
     await snapshot.keep(call<PersonalSettings>("PUT", "/api/preferences", settings), (personal) => ({ personal }));
   },
-  saveServer: settings => withStepUp(() => change("PUT", "/api/settings", settings), "Asking for your passkey less often needs a recent sign-in."),
+  saveServer: settings => withStepUp(() => change("PUT", "/api/settings", settings)),
   async inviteUser(req) {
     const result = await withStepUp(() => call<{ url: string; pin: string }>("POST", "/api/invitations", req));
     await snapshot.refresh();
@@ -296,8 +290,7 @@ const devices = {
   },
   listInvitations: async () => (await call<{ invitations: OutgoingInvitation[] }>("GET", "/api/invitations")).invitations,
   copyInvitation: async (id, what) => {
-    const result = await withStepUp(() => call<{ url?: string; pin?: string }>("POST", "/api/invitations/" + encodeURIComponent(id) + "/copy", { what }),
-      "Whoever gets the invitation can ask for access.");
+    const result = await withStepUp(() => call<{ url?: string; pin?: string }>("POST", "/api/invitations/" + encodeURIComponent(id) + "/copy", { what }));
     return (what === "link" ? result.url : result.pin) ?? "";
   },
   deleteInvitation: id => change("DELETE", "/api/invitations/" + encodeURIComponent(id)),
@@ -306,9 +299,9 @@ const devices = {
   async endOwnSession(id) { closeStream(id); },
   async sendKeys(id, combo) { sendKeys(id, combo); },
   disconnect: id => change("DELETE", "/api/sessions/" + id),
-  deleteHistorySession: id => withStepUp(() => change("DELETE", "/api/history/sessions/" + encodeURIComponent(id)), "Deleting history needs a recent sign-in."),
-  clearHistory: () => withStepUp(() => change("DELETE", "/api/history/sessions", { confirm: "clear" }), "Clearing history needs a recent sign-in."),
-  clearActivity: () => withStepUp(() => change("DELETE", "/api/history/activity", { confirm: "clear" }), "Clearing activity needs a recent sign-in."),
+  deleteHistorySession: id => withStepUp(() => change("DELETE", "/api/history/sessions/" + encodeURIComponent(id))),
+  clearHistory: () => withStepUp(() => change("DELETE", "/api/history/sessions", { confirm: "clear" })),
+  clearActivity: () => withStepUp(() => change("DELETE", "/api/history/activity", { confirm: "clear" })),
   approveSession: id => change("POST", "/api/sessions/" + id + "/approve"),
 } satisfies Partial<Backend>;
 

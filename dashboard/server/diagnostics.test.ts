@@ -1,9 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createServer } from "node:net";
+import { hostname, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
-import { allowFirewall, applyFix, firewallFixCommand, FIXES, judgeFirewall, redact, redactText, runDiagnostics, SAFE_FIXES, type Context } from "./diagnostics.ts";
+import { allowFirewall, applyFix, firewallFixCommand, FIXES, judgeFirewall, portOwner, redact, runDiagnostics, SAFE_FIXES, type Context } from "./diagnostics.ts";
+import { redactText } from "./scrub.ts";
+import { recorded } from "./steps.ts";
 import { createBackup } from "./backup.ts";
 import { writeSettings, defaultSettings } from "./server-config.ts";
 
@@ -142,4 +146,53 @@ test("exports remove secrets and keep what helps", () => {
   assert.equal(out.status.origin, "https://10.0.0.2:8443");
   assert.equal(out.auth.devices[0].id, "d1");
   assert.equal(redactText("a8f3c2d1e4b5a6978877665544332211aabbccddeeff00112233"), "[redacted]");
+});
+
+test("every check's log says what it did and how it ended, without names or addresses", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "remote-diag-"));
+  writeFileSync(join(dir, "auth.json"), JSON.stringify({ schema: 4, owner: { name: "Ada Lovelace", username: "ada" } }));
+  writeSettings(dir, { ...defaultSettings("proxy"), port: 5397, publicUrl: "https://remote.invalid" });
+  // Without the times: a busy computer can take a millisecond anywhere.
+  const lines = (checks: { id: string; log?: string[] }[], id: string) => checks.find((c) => c.id === id)!.log!.map((l) => l.replace(/, \d+ ms$/, ""));
+  // Nothing listens there, so the port check asks for a connection and gets none.
+  const checks = await runDiagnostics(ctx(dir, { running: { pid: 4242 } }));
+  for (const c of checks) {
+    assert.doesNotMatch(c.id, /^check-/, `a check threw: ${c.detail}`);
+    assert.ok(c.log!.length > 1, c.id);
+    assert.match(c.log!.at(-1)!, /^Result: /, c.id);
+    assert.doesNotMatch(c.log!.join("\n"), new RegExp(`Ada|Lovelace|remote\\.invalid|(?<![a-z])${userInfo().username}(?![a-z])|${hostname()}`, "i"), c.id);
+  }
+  assert.match(lines(checks, "process")[0]!, /process 4242 runs$/);
+  assert.match(lines(checks, "port").join("|"), /^Read server\.json: valid\|Connect to 127\.0\.0\.1, port 5397: no connection/);
+  // The one-time code of the domain check stays out. An address that can't be found is named in no other way either.
+  const domain = lines(checks, "public-url").join("|");
+  assert.match(domain, /GET https:\/\/\[address\]\/\.well-known\/remote-server\/\[one-time code\]: \w+/);
+  assert.match(domain, /Result: \[address\] couldn't be found|Result: \[address\] didn't answer/);
+  assert.deepEqual(lines(checks, "owner"), ["Look for an owner in auth.json: found", "Result: Created"]);
+  assert.match(lines(checks, "data-folder").join("|"), /^Look for the data folder: found\|Write a file there, then delete it: worked/);
+  // A parse error can quote the file.
+  writeFileSync(join(dir, "auth.json"), "hunter2-hash {");
+  const unread = lines(await runDiagnostics(ctx(dir)), "owner").join("|");
+  assert.match(unread, /isn't valid JSON/);
+  assert.doesNotMatch(unread, /hunter2/);
+  // A check that throws keeps the steps up to there.
+  writeFileSync(join(dir, "server.json"), "{ nope");
+  const broken = await runDiagnostics(ctx(dir));
+  assert.match(lines(broken, "settings")[0]!, /^Read server\.json: .*isn't valid JSON/);
+  assert.equal(lines(broken, "settings").at(-1)!.startsWith("Result: "), true);
+});
+
+test("who uses a port is told from the one matching line", async () => {
+  const server = createServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as { port: number };
+  const log: string[] = [];
+  try {
+    assert.match(await recorded(log, () => portOwner(port)), new RegExp(`process ${process.pid}`));
+  } finally {
+    server.close();
+  }
+  if (process.platform !== "win32") return;
+  assert.equal(log[0], "$ netstat -ano -p TCP");
+  assert.match(log.slice(1, 4).join("|"), new RegExp(`^ {2}(\\d+ lines\\| {2})?.*Exit code 0, \\d+ ms\\| {2}TCP 127\\.0\\.0\\.1:${port} \\S+ LISTENING ${process.pid}$`));
 });

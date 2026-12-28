@@ -151,7 +151,7 @@ try {
   // Everyone else hears that it waits, for whom, and what to do when it isn't turned on.
   await receive({ secureDesktop: "uac", permissionPrompts: true });
   await receive({ uacPrompt: { kind: "consent" } });
-  await page.getByText("The device's owner can approve or deny it from their notifications.").waitFor();
+  await page.getByText("The device's owner can approve or decline it from their notifications.").waitFor();
   assert.equal(await prompt.count(), 0);
   await shot("waiting");
   await receive({ uacPrompt: { kind: "other" } });
@@ -316,7 +316,7 @@ try {
   await page.waitForFunction(() => document.querySelector("li img")?.naturalWidth > 0);
   await shot("notification");
   asked.length = 0;
-  await page.getByRole("button", { name: "Deny", exact: true }).click();
+  await page.getByRole("button", { name: "Decline", exact: true }).click();
   await page.waitForFunction(() => !document.querySelector("li button[disabled]"));
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await page.waitForTimeout(200);

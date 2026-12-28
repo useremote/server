@@ -84,7 +84,7 @@ try {
   await rows.nth(3).waitFor();
   assert.equal(await rows.count(), 4, "the Owner sees every invitation");
   const text = await owner.locator("section", { has: owner.getByRole("heading", { name: "Invitations" }) }).innerText();
-  for (const shown of ["Studio desktop", "Invitation", "Admin invitation", "Alice Admin", "Olive Owner (you)", "No devices", "Living room PC, Build server"])
+  for (const shown of ["Studio desktop", "Admin", "Alice Admin", "Olive Owner (you)", "No devices", "Living room PC, Build server"])
     assert.ok(text.includes(shown), shown);
   assert.doesNotMatch(text, /Ignored label|Archived label|nobody has used yet/);
   // The link and PIN are never on the page.
@@ -108,14 +108,14 @@ try {
 
   // Copy PIN and Copy link put exactly what was made on the clipboard.
   const danaRow = rows.filter({ hasText: "Studio desktop" });
-  await danaRow.getByRole("button", { name: "Copy PIN for Invitation" }).click();
+  await danaRow.getByRole("button", { name: "Copy PIN for Studio desktop" }).click();
   await owner.getByText("PIN copied", { exact: true }).waitFor();
   assert.equal(await owner.evaluate(() => navigator.clipboard.readText()), dana.pin);
-  await danaRow.getByRole("button", { name: "Copy link for Invitation" }).click();
+  await danaRow.getByRole("button", { name: "Copy link for Studio desktop" }).click();
   await owner.getByText("Link copied", { exact: true }).waitFor();
   assert.equal(await owner.evaluate(() => navigator.clipboard.readText()), dana.url);
   // The old link offers no copy.
-  const oldRow = rows.filter({ hasText: "Admin invitation" });
+  const oldRow = rows.filter({ hasText: "No devices" }).filter({ has: owner.getByText("Admin", { exact: true }) });
   assert.equal(await oldRow.getByRole("button", { name: /^Copy/ }).count(), 0);
   await oldRow.getByText("Can't copy").waitFor();
 
@@ -174,9 +174,9 @@ try {
   await guest.close();
 
   // Delete asks first, then the link stops working.
-  await danaRow.getByRole("button", { name: "Delete Invitation" }).click();
+  await danaRow.getByRole("button", { name: "Delete the invitation for Studio desktop" }).click();
   const confirm = owner.getByRole("dialog", { name: "Delete invitation?" });
-  await confirm.getByText(/for Invitation stop working now/).waitFor();
+  await confirm.getByText("Its link and PIN stop working now.", { exact: true }).waitFor();
   await shot(owner, "invitations-delete-1280");
   await confirm.getByRole("button", { name: "Delete invitation" }).click();
   await owner.getByText("Invitation deleted", { exact: true }).waitFor();
@@ -202,6 +202,7 @@ try {
   const approval = narrow.getByRole("row").filter({ hasText: "approve-me" });
   await approval.getByText("Waiting for approval").waitFor();
   const approve = approval.getByRole("button", { name: "Approve", exact: true });
+  assert.equal(await approval.getByRole("button", { name: /^More for/ }).count(), 0, "Approve and Decline are all there is to do");
   const [badge, button] = await Promise.all([approval.getByText("Waiting for approval").boundingBox(), approve.boundingBox()]);
   assert.ok(badge && button && badge.y + badge.height <= button.y);
   assert.ok(button.width >= 24 && button.height >= 24);
@@ -222,7 +223,7 @@ try {
   await narrow.getByRole("button", { name: /^Notifications/ }).press("Enter");
   const notification = narrow.getByRole("listitem").filter({ hasText: "decline-me" });
   await notification.getByRole("button", { name: "Decline" }).click();
-  await notification.getByText("Denied", { exact: true }).waitFor();
+  await notification.getByText("Declined", { exact: true }).waitFor();
   assert.ok(!load().members.some(m => m.username === "decline-me"));
   assert.deepEqual(errors, []);
   console.log("invitations UI: list, countdown, copy, Admin view, narrow, dark and delete verified");

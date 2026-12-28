@@ -90,7 +90,7 @@ const pictureFields: Field[] = [
   { section: QUALITY, hidden: true, key: "stream_custom_height", label: "Height", control: "number", min: SIZE_MIN, max: SIZE_MAX, step: 1, unit: "px", when: on("stream_resolution", "custom") },
   { section: QUALITY, key: "stream_fps", label: "Frame rate", control: "select", options: fps, custom: { min: 1, max: 240, unit: "fps" } },
   { section: QUALITY, hidden: true, key: "stream_bitrate_auto", label: "Automatic bitrate", control: "switch" },
-  { section: QUALITY, ui: "bitrate", with: ["stream_bitrate_auto"], key: "stream_bitrate", label: "Bitrate", tip: "A bitrate you set is the most the stream uses. Adaptation can still lower it.", control: "number", min: 1, max: 150, step: 1, scale: 1000, unit: "Mbps" },
+  { section: QUALITY, ui: "bitrate", with: ["stream_bitrate_auto"], key: "stream_bitrate", label: "Bitrate", control: "number", min: 1, max: 150, step: 1, scale: 1000, unit: "Mbps" },
   { section: QUALITY, key: "stream_latency", label: "Latency", tip: latencyTip, control: "select", options: [["auto", "Automatic"], ["lowest", "Lowest"]] },
   { section: ADVANCED, key: "stream_adaptive", label: "Adapt to the connection", tip: adaptTip, control: "switch" },
 ];

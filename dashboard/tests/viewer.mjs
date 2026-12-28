@@ -575,7 +575,7 @@ viewerChecks: try {
     await page.getByText(/Quality keeps at least 1080p and gives up frame rate first/).waitFor();
     await page.getByRole("button", { name: "Reset to automatic" }).click();
     assert.deepEqual(await page.evaluate(() => [settings().stream_preset, settings().stream_latency]), ["quality", "auto"]);
-    assert.equal(await page.getByRole("button", { name: "Reset to automatic" }).isDisabled(), true);
+    assert.equal(await page.getByRole("button", { name: "Reset to automatic" }).count(), 0);
     await presets.getByRole("button", { name: "Balanced" }).click();
     // Watch only asks for View only and back again, without a question.
     const watch = page.getByRole("switch", { name: "Watch only" });

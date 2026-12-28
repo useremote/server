@@ -77,12 +77,13 @@ const inputs = () => received.filter(m => m.op === "terminal-input").map(m => m.
 
 async function dashboard() {
   const page = await pageFor(1280, ownerToken);
-  await page.goto(`${origin}/devices/${id}`);
+  await page.goto(`${origin}/devices`);
   await page.getByRole("button", { name: `More actions for ${name}` }).click();
   await page.getByRole("menuitem", { name: "Terminal" }).click();
   await page.waitForURL(`${origin}/devices/${id}/terminal`);
   const open = page.getByRole("button", { name: "Open terminal" });
   await page.waitForFunction(() => [...document.querySelectorAll("button")].some(b => b.textContent === "Open terminal" && !b.disabled));
+  assert.equal(await page.locator("#terminal-help").count(), 0, "key help waits for a terminal");
   await capture(page, "dashboard-terminal-ready");
   update(d => { d.sessions[hashToken(ownerToken)].verifiedAt = Date.now() - 301_000; });
   await open.click();

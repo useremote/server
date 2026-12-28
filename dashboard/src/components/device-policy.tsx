@@ -11,10 +11,10 @@ export type PolicyKey = keyof DevicePolicy["privacy"] | "requireApproval";
 export type PolicyValues = Record<PolicyKey, boolean>;
 
 const fields: ReadonlyArray<{ key: PolicyKey; label: string; help?: string; tip?: string }> = [
-  { key: "clipboard", label: "Allow clipboard sync" },
-  { key: "files", label: "Allow file transfers" },
-  { key: "audio", label: "Share device audio" },
-  { key: "elevated", label: "Allow Ctrl+Alt+Del and other protected keys", tip: "Keys Windows keeps for itself. They can lock the computer or open Task Manager." },
+  { key: "clipboard", label: "Copy and paste" },
+  { key: "files", label: "Send and receive files" },
+  { key: "audio", label: "Hear this device's sound" },
+  { key: "elevated", label: "Ctrl+Alt+Del and other protected keys", tip: "Keys Windows keeps for itself. They can lock the computer or open Task Manager." },
 ];
 
 /** The device's saved policy as flat switches. */

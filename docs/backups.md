@@ -24,11 +24,11 @@ Backups you make yourself stay until you delete them, and leave the automatic sc
 
 ## Delete a backup
 
-In **Backups**, choose the trash button beside a backup and confirm. **Refresh backups** rereads the saved list. In a terminal, run `remote-server backup list` to find the ID, then run `remote-server backup delete <id>` and confirm.
+In **Backups**, choose the trash button beside a backup and confirm. In a terminal, run `remote-server backup list` to find the ID, then run `remote-server backup delete <id>` and confirm.
 
 ## Restore a backup
 
-In the app, open **Backups** and choose **Restore** beside a backup, or **Open a backup** for a file. In a terminal:
+In the app, open **Backups** and choose **Restore** beside a backup, or **Restore from a file** for one kept elsewhere. In a terminal:
 
 ```sh
 remote-server backup list
@@ -43,7 +43,7 @@ Restoring also brings back anything you revoked since the backup was made. Remov
 
 1. On the old computer choose **Save a copy** beside a backup, or run `remote-server backup export <id> <file>`. Then stop the server there.
 2. Install Remote Server on the new one and start it once.
-3. There, choose **Open a backup** and pick the file, or run `remote-server backup restore <file>`.
+3. There, choose **Restore from a file** and pick it, or run `remote-server backup restore <file>`.
 
 If computers connect over your home network, the address changes and they need pairing again, unless you give the new computer the old address.
 

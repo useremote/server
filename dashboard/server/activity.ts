@@ -199,7 +199,7 @@ export function recordEmergencyLock(owner: string, deviceId: string, name: strin
   journal(db => db.prepare(`INSERT INTO activity (id,owner,time,user,tag,text,target,ip,deviceId)
     VALUES (?,?,?,'Host app','Power',?,?,?,?) ON CONFLICT(id) DO NOTHING`)
     .run(`emergency-lock:${deviceId}:${id}`, owner, new Date(at).toISOString(),
-      locked ? "Emergency lock turned on" : "Emergency lock turned off", name, ip, deviceId));
+      locked ? "Remote Connect stopped" : "Remote Connect started", name, ip, deviceId));
 }
 
 // A logging failure must never prevent revocation or disconnect. Call it after the change it records is saved.

@@ -56,20 +56,15 @@ import {
 
 // ---------- helpers ----------
 
-const initialsOf = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join("") || "?";
+/** One letter, as devices.ts gives everyone else. */
+const initialOf = (name: string) => name.trim().slice(0, 1).toUpperCase() || "?";
 
 /** What the page knows about whoever is signed in, here and in the dashboard snapshot (devices.ts). */
 export function selfView(d: AuthData, person: Person, token?: string) {
   const role: Role = roleOf(d, person.id);
   const end = role === "Owner" ? null : accessEnd(d, person.id);
   return {
-    id: person.id, name: person.name, initials: initialsOf(person.name), username: person.username, role, primaryOwner: role === "Owner",
+    id: person.id, name: person.name, initials: initialOf(person.name), username: person.username, role, primaryOwner: role === "Owner",
     // When their access ends, so the person sees the countdown too. The Owner never has one.
     expiresAt: end === null ? null : new Date(end).toISOString(),
     ...(token === undefined ? {} : { pendingApproval: pendingApproval(d, token) }),

@@ -311,12 +311,13 @@ export function ScopeSettings({ fields, values, onChange, defaults, onResetMany,
           const customOff = !custom || Object.entries(custom.entries).every(([k, v]) => values[k] === v);
           return (
             <SettingsSection key={s.title} title={s.title} tip={tips?.[s.title]}
-              action={custom && onResetMany ? (
-                <Button variant="ghost" size="sm" disabled={customOff} onClick={() => setResetting({ title: s.title, entries: custom.entries, custom })}>
+              // Only while there is something to reset.
+              action={custom && onResetMany ? !customOff && (
+                <Button variant="ghost" size="sm" onClick={() => setResetting({ title: s.title, entries: custom.entries, custom })}>
                   {custom.label}
                 </Button>
-              ) : defaults && onResetMany && live.length > 1 ? (
-                <Button variant="ghost" size="sm" disabled={keys.length === 0} aria-label={`Reset ${s.title} section to defaults`}
+              ) : defaults && onResetMany && live.length > 1 && keys.length > 0 ? (
+                <Button variant="ghost" size="sm" aria-label={`Reset ${s.title} section to defaults`}
                   onClick={() => setResetting({ title: s.title, entries: Object.fromEntries(keys.map(k => [k, defaults[k]])) })}>
                   Reset section
                 </Button>

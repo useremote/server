@@ -230,7 +230,7 @@ test("the computer's switches decide: changes need write, everything closes when
   assert.match(closed.reason, /turned off on the computer/);
   const state = await (await api(`/api/devices/${id}/files`)).json() as { available: boolean; reason: string };
   assert.equal(state.available, false);
-  assert.match(state.reason, /turned off on the computer/);
+  assert.match(state.reason, /Turn on Send and receive files/);
   assert.equal((await ticket(id)).status, 409);
   host.close();
 });
@@ -259,7 +259,7 @@ test("members need a grant with files in a mode with control, and no approval ru
   const noFiles = member("nofiles", id, "full");
   const asked = await ticket(id, noFiles);
   assert.equal(asked.status, 403);
-  assert.match(asked.body.error ?? "", /doesn't include file transfers/);
+  assert.match(asked.body.error ?? "", /doesn't include sending and receiving files/);
   const viewer = member("viewer", id, "view", true);
   const viewing = await ticket(id, viewer);
   assert.equal(viewing.status, 403, "file transfer needs Control: a stored permission on a View Only grant is ignored");
@@ -305,7 +305,7 @@ test("members need a grant with files in a mode with control, and no approval ru
   const { b: mine } = await open(id, host);
   update(d => { (d as unknown as { devicePolicies: Record<string, unknown> }).devicePolicies = { [id]: { privacy: { files: false } } }; });
   await api("/api/dashboard");
-  assert.match((await mine.closed).reason, /turned off for this device/);
+  assert.match((await mine.closed).reason, /off in this device's settings/);
   update(d => { (d as unknown as { devicePolicies: Record<string, unknown> }).devicePolicies = {}; });
 
   const refusals = (await events()).filter(e => e.text.startsWith("File manager refused"));
@@ -325,7 +325,7 @@ test("the computer going away ends the file manager, and a computer that never a
   host.close();
   await wait(50);
   const state = await (await api(`/api/devices/${id}/files`)).json() as { available: boolean; reason: string };
-  assert.match(state.reason, /isn.t reachable/);
+  assert.match(state.reason, /Turn this device on/);
   assert.equal(openFileManagers().length, 0);
 });
 

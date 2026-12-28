@@ -101,6 +101,15 @@ pub fn day(local: f64, local_now: f64) -> String {
     format!("{name} at {}", hour_minute(h, m))
 }
 
+/// A file's name for a sentence: a long one without its middle, as the end says more than that.
+pub fn short(name: &str) -> String {
+    let letters: Vec<char> = name.chars().collect();
+    if letters.len() <= 44 {
+        return name.into();
+    }
+    letters[..24].iter().chain(&['\u{2026}']).chain(&letters[letters.len() - 19..]).collect()
+}
+
 /// "today at ..." inside a sentence; other days keep their capital.
 pub fn lower_first(s: &str) -> String {
     if s.starts_with("Today") || s.starts_with("Yesterday") {

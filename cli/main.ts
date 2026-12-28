@@ -17,11 +17,12 @@ import { BackupError, createBackup, deleteBackup, exportBackup, findBackup, list
 import { ensureSetupSecret } from "../dashboard/server/setup-secret.ts";
 import { holdMaintenance, MaintenanceError } from "../dashboard/server/maintenance.ts";
 import { PrivateFileError, writePrivateFile } from "../dashboard/server/private-files.ts";
-import { applyFix, FIXES, FixError, redact, redactText, runDiagnostics, type Check, type Context } from "../dashboard/server/diagnostics.ts";
+import { applyFix, FIXES, FixError, redact, runDiagnostics, type Check, type Context } from "../dashboard/server/diagnostics.ts";
 import { LOG_FILE, START_LOG } from "../dashboard/server/managed.ts";
 import { ADDRESS_FILE, CliError, currentCrash, freePort, lastCrash, readAddress, serverState, startServer, stopServer, type Paths } from "./lifecycle.ts";
 import { checkAddress, connectDomain, disconnectDomain, domainOrigin, forgetDomain, forgettable, inUse, listAddresses } from "./domain.ts";
-import { markdown, privateHere, scrub } from "./report.ts";
+import { privateHere, redactText, scrub } from "../dashboard/server/scrub.ts";
+import { markdown } from "./report.ts";
 import { applyAutostart, launch, openFolderCommand, resources, revealCommand, signInCommand } from "./system.ts";
 
 /** Left by `stop --remember` for the `resume` after an upgrade. */

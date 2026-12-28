@@ -8,7 +8,7 @@ The settings in the dashboard, devices, streaming, people and invitations. How t
 
 - **Preferences** holds the theme (System, Light or Dark) and your streaming defaults for every device. Times follow the browser's locale.
 - **Account** holds your profile, sign-in methods, signed-in browsers and account deletion.
-- **Server** is for the Owner and Admins: the installed version and, under **Advanced**, the idle timeout and stream limits. The Owner also sets **Admins can add devices**, runs diagnostics and transfers ownership.
+- **Server** is for the Owner and Admins: the installed version, **Check for updates** and, under **Advanced**, the idle timeout and stream limits. The Owner also sets **Admins can add devices**, runs diagnostics and transfers ownership.
 - A device's **Settings** tab is for people who manage it: name and icon, automatic removal, session approval, muting, removal and, under **Advanced**, video, sound and privacy settings.
 - What a computer allows is set in Remote Connect on that computer. See [its configuration page](https://github.com/useremote/connect/blob/main/docs/configuration.md).
 
@@ -16,13 +16,13 @@ Account preferences and server settings are stored in `auth.json`. Device settin
 
 ## Devices
 
-Install Remote Connect on the computer you want to reach, then choose **Add device** on **Devices**. For the computer you're on, choose **This computer** and **Pair on this device**. Otherwise choose **Another computer** and paste the pairing code under **Pair** in Remote Connect there. Both offer the Remote Connect download. Remote Connect asks you to confirm the dashboard address. Choose **Get a new code** if the code expires. The Owner can always add devices; Admins can while **Admins can add devices** is on.
+Install Remote Connect on the computer you want to reach, then choose **Add device** on **Devices**. For the computer you're on, choose **This computer** and **Pair this computer**. Otherwise choose **Another computer** and paste the pairing code under **Pair** in Remote Connect there. Both offer the Remote Connect download. Remote Connect asks you to confirm the dashboard address. Choose **Get a new code** if the code expires. The Owner can always add devices; Admins can while **Admins can add devices** is on.
 
 New devices stay paired until removed. To set a time limit later, use **Remove automatically** in the device settings.
 
 Whoever pairs a device owns it. A role alone never gives access: you reach a device because you paired it or someone who manages it shared it. A device is managed by its owner and by Admins who have access to it. The device page lists **People with access**, where they can be shared with, changed and removed. Only the owner can transfer a device, to the server Owner or an Admin. The server Owner also sees other people's devices and may remove them or end their sessions, but not connect.
 
-The **Devices** list shows who is connected and offers **End** where you are allowed to. A device that is **Not reachable** shows when it was last seen, with **Wake** when waking can work.
+The **Devices** list shows who is connected and offers **End** where you are allowed to. A device that is **Offline** shows when it was last seen, with **Wake** when waking can work.
 
 ## Notifications
 
@@ -63,7 +63,7 @@ Automatic bitrate follows the picture size: Performance streams a third less, Qu
 - The statistics panel shows bitrate, the round trip from browser to host, picture and frame rate. Turn on **Advanced** for the dashboard and host round trips, added delay, decode timing and what adaptation holds. Host engine measurements are available to the Owner with **Share system details** enabled on the host.
 - The viewer retries eligible drops 8 times over about a minute. If those run out because the computer went offline, the stream starts again by itself when the computer is back. If the host stops sharing, start it again and choose **Reconnect** in the viewer.
 - When an authorized Owner or Admin connects to a busy device, **End their session and connect?** names the person they would replace. If that session changes before confirmation, connect again to confirm the new session.
-- While Windows shows a permission prompt or the lock screen, remote input pauses. The session says so and offers **Ask for help**, which notifies the other people who manage the device. With **Answer Windows permission prompts remotely** on in Remote Connect, the owner can approve or deny a prompt from their notifications, and an Administrative session can use it. With **Use the lock screen remotely** on there too, an Administrative session can also unlock the computer ([permission prompts and the lock screen](https://github.com/useremote/connect/blob/main/docs/uac.md)).
+- While Windows shows a permission prompt or the lock screen, remote input pauses. The session says so and offers **Ask for help**, which notifies the other people who manage the device. With **Answer Windows permission prompts remotely** on in Remote Connect, the owner can approve or decline a prompt from their notifications, and an Administrative session can use it. With **Use the lock screen remotely** on there too, an Administrative session can also unlock the computer ([permission prompts and the lock screen](https://github.com/useremote/connect/blob/main/docs/uac.md)).
 - On a phone or tablet, a keyboard button types into the computer (US layout). A tap clicks, holding right-clicks and two fingers scroll. View only offers none of these.
 
 ### Hidden tabs
@@ -103,7 +103,7 @@ No role gives access to a device by itself. In **Users > Permissions**, pick eac
 
 Clipboard, files, elevated keys and terminal are separate permissions. Files, elevated keys and the terminal need Control. The relay requires Administrative for elevated input.
 
-On a device with **Require session approval** on, a session waits until someone who manages it approves it. The host can restrict access further.
+On a device with **Approve each connection** on, a session waits until someone who manages it approves it. The host can restrict access further.
 
 ### Access that ends
 
@@ -115,7 +115,7 @@ The Owner picks an approved account with a password, passkey or security key und
 
 ### Diagnostics
 
-The Owner runs Remote Server's checks from **Settings > Server > Diagnostics > Run tests** (`/settings/diagnostics`, hidden from everyone else). The tests start when the page opens and are grouped by Server, Network, Data and Security, each passed, a warning, a problem or not checked. **Fix issues** runs the fixes the dashboard may run (renew the HTTPS certificate, back up now) after saying what each one does, and asks the owner to confirm it's them when the last confirmation is old. Other problems say what to do, usually in the Remote Server app on the server computer. **Copy report** copies the checks, server settings and recent problems as plain text, without names, addresses or secrets, to give to whoever is helping. The checks and fixes are listed in [troubleshooting](troubleshooting.md#checks-and-fixes).
+The Owner runs Remote Server's checks from **Settings > Server > Diagnostics > Run tests** (`/settings/diagnostics`, hidden from everyone else). The tests start when the page opens and are listed under **Needs attention**, **Passed** and **Not tested**. **Renew** makes a new HTTPS certificate, the one fix the dashboard may run, and asks the owner to confirm it's them when the last confirmation is old. Other problems say what to do, usually in the Remote Server app on the server computer. **View log** shows what each test did, with names, addresses and secrets replaced. **Copy report** copies the checks, server settings and recent problems as plain text, without names, addresses or secrets, to give to whoever is helping. The checks and fixes are listed in [troubleshooting](troubleshooting.md#checks-and-fixes).
 
 ### Sign-in
 
@@ -125,7 +125,7 @@ New people join only through an invitation: there is no "Create an account" butt
 
 The Owner and Admins invite people from **Users** with **Invite someone** (`/users`). Only the Owner can invite an Admin.
 
-The dialog asks for the devices and the access, which starts at Control. Only devices you manage are offered, and choosing none makes an account with no access yet. **Advanced** holds the role (Owner only), extra permissions and the access duration.
+The dialog asks for the devices and the access, which starts at Control. Only devices you manage are offered, and choosing none makes an account with no access yet. **Advanced** holds the role (Owner only), what else to allow and when access ends, counted from the approval.
 
 - Copy the invitation link and send it privately. It works once and expires after 10 minutes (`INVITE_MS` in `server/invites.ts`). Pairing codes for devices last 10 minutes.
 - The link carries its token in the URL fragment. The recipient chooses a name and a username, then a way to sign in: passkey, security key or password. They enter the PIN when there is one. An existing account can sign in and take the invitation instead.

@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { cookies, HttpError, jsonBody, send, type Routes } from "./http.ts";
 import {
-  accessEnd, administrator, approved, identity, memberAccount, memberLabel, ownerUserId, pendingApproval, requireStepUp, roleOf, update,
+  accessEnd, active, administrator, approved, identity, memberAccount, memberLabel, ownerUserId, pendingApproval, requireStepUp, roleOf, update,
   type Access, type AuthData, type Grant, type MemberRole, type Person,
 } from "./store.ts";
 import { grantFor, grantPermissions, held, isAccess, lower, manages, mayShare, NEEDS_CONTROL, NO_PERMISSIONS, owns, PERMISSION_KEYS, rank, standing, type Held, type Permissions } from "./access.ts";
@@ -320,11 +320,16 @@ export const userPermissionRoutes: Routes = {
       }
       if (devices !== undefined) {
         for (const deviceId of devices) managed(d, actor.id, deviceId);
-        const template = grants()[0];
+        // Only what all their devices have in common: the dialog shows no single level or switch where they differ.
+        const live = grants().filter(active);
+        const template = live.length ? {
+          access: live.map(g => g.access).reduce(lower),
+          permissions: Object.fromEntries(PERMISSION_KEYS.map(k => [k, live.every(g => grantPermissions(g)[k])])) as Permissions,
+        } : undefined;
         for (const g of grants()) if (!devices.includes(g.deviceId)) endGrant(d, actor.id, g.deviceId, id);
         for (const deviceId of new Set(devices)) {
           if (grantFor(d, id, deviceId) || owns(d, id, deviceId)) continue;
-          // A new device gets what the person has on the others, and never more than the caller has on it.
+          // A new device gets what the person has on all the others, and never more than the caller has on it.
           const mine = held(d, actor.id, deviceId)!;
           const access = lower(all.access ?? template?.access ?? "user", mine.access);
           const like = template ? grantPermissions({ access, permissions: { ...template.permissions, ...all.permissions } }) : grantPermissions({ access, permissions: all.permissions });

@@ -57,14 +57,20 @@ const SCENARIOS: &[(&str, &str)] = &[
     ("dialog-stop", "overview"),
     ("dialog-fix", "help"),
     ("dialog-report", "help"),
+    ("dialog-test-log", "help"),
+    ("dialog-fix-reset", "help"),
     ("dialog-restore", "backups"),
+    ("dialog-restore-file", "backups"),
+    ("dialog-apply", "settings"),
+    ("dialog-apply-lan", "overview+local"),
+    ("dialog-apply-lan-off", "overview"),
     ("settings-update", "settings+update"),
     ("dialog-update", "settings+update"),
 ];
 
 fn firewall() -> Check {
     serde_json::from_value(serde_json::json!({
-        "id": "firewall", "area": "network", "title": "Windows Firewall", "status": "warn", "detail": "Other computers may be blocked from port 5173",
+        "id": "firewall", "area": "network", "title": "Windows Firewall", "status": "warn", "detail": "Your other devices are blocked from port 5173",
         "fix": { "id": "allow-firewall", "label": "Allow", "needsConfirmation": true, "needsAdmin": true }
     }))
     .unwrap()
@@ -86,10 +92,19 @@ fn harness(name: &str, hash: &str) -> Harness {
         "settings-advanced" => vec![Msg::Advanced],
         "settings-unsaved" => vec![Msg::Advanced, Msg::DraftPort("5200".into())],
         "dialog-report" => vec![Msg::CopyReport],
+        "dialog-test-log" => vec![Msg::TestLog(true)],
         "settings-update" => vec![Msg::CheckUpdate],
         "dialog-update" => vec![Msg::CheckUpdate, Msg::InstallAsk],
         "dialog-stop" => vec![Msg::StopAsk],
         "dialog-fix" => vec![Msg::FixAsk(vec![firewall()])],
+        "dialog-fix-reset" => vec![Msg::FixAsk(vec![serde_json::from_value(serde_json::json!({
+            "id": "settings", "area": "server", "title": "Settings file", "status": "fail", "detail": "server.json line 4: port must be a number",
+            "fix": { "id": "reset-settings", "label": "Reset settings", "needsConfirmation": true, "needsAdmin": false }
+        }))
+        .unwrap()])],
+        "dialog-restore-file" => vec![Msg::RestoreFile],
+        "dialog-apply" => vec![Msg::Advanced, Msg::DraftPort("5200".into()), Msg::SaveSettings],
+        "dialog-apply-lan" | "dialog-apply-lan-off" => vec![Msg::Address(Do::Lan)],
         "dialog-restore" => vec![Msg::RestoreAsk(Some("remote-20261218-030012-automatic".into()), "the backup from today at 11:24 AM".into())],
         "backups-schedule" => vec![Msg::BackupScheduleEdit(true), Msg::BackupPreset("custom"), Msg::BackupEvery("2".into()), Msg::BackupUnit("weeks")],
         "dialog-delete-backup" => vec![Msg::BackupDeleteAsk("remote-20261218-030012-automatic".into(), "today at 11:24 AM".into())],

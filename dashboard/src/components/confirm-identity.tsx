@@ -16,7 +16,7 @@ export type Methods = AuthSettings & { passkeys: unknown[] };
 
 /** The dialog itself. `methods` opens it. */
 export function ConfirmIdentity({ methods, description, proof, cancel, retry }: {
-  methods?: Methods; description: string; proof?: string; cancel: () => void; retry: () => void;
+  methods?: Methods; description?: string; proof?: string; cancel: () => void; retry: () => void;
 }) {
   const signInMethods = useStore(s => s.signInMethods);
   const [busy, setBusy] = useState<"passkey" | "password" | null>(null);
@@ -51,28 +51,33 @@ export function ConfirmIdentity({ methods, description, proof, cancel, retry }: 
   // A strong confirmation (deleting an account, when the account has a passkey or an authenticator app) refuses a
   // password alone, so the password form is offered only with its authenticator code.
   const showPassword = !!methods?.password && (proof !== "strong" || !!methods.totp);
+  const showPasskey = !!methods?.passkeys.length && passkeysUsable(signInMethods);
+  // Only a passkey would do, and the browser can't use one at this address.
+  const stuck = !!methods?.passkeys.length && !showPassword && !showPasskey;
   return (
     <Dialog.Root open={!!methods} onOpenChange={open => { if (!open && !busy) close(); }}>
-      <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-5 p-5 sm:p-8">
+      <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-6 p-5 sm:p-8">
         <div className="grid gap-1.5">
           <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Confirm it's you</Dialog.Title>
-          <Dialog.Description className="text-base text-kumo-subtle">{description}</Dialog.Description>
+          {(stuck || description) && <Dialog.Description className="text-base text-kumo-subtle">
+            {stuck ? "Your passkey doesn't work at this address. Open Remote at the address where you added it, then try again." : description}
+          </Dialog.Description>}
         </div>
         {showPassword && methods && (
-          <form className="grid gap-4" onSubmit={e => { e.preventDefault(); void confirm("password"); }}>
+          <form id="confirm-identity" className="grid gap-4" onSubmit={e => { e.preventDefault(); void confirm("password"); }}>
             <CurrentPassword value={password} onChange={setPassword} />
             {methods.totp && <AuthenticatorCode value={code} onChange={setCode} />}
-            <Button className="w-full justify-center" variant="primary" type="submit" disabled={!!busy} loading={busy === "password"}>Confirm</Button>
           </form>
         )}
         {error && <p role="alert" className="text-base text-kumo-danger">{error}</p>}
-        <div className="grid gap-2">
-          {!!methods?.passkeys.length && passkeysUsable(signInMethods) && (
-            <Button className="w-full justify-center" variant={showPassword ? "secondary" : "primary"} icon={<FingerprintIcon />} disabled={!!busy} loading={busy === "passkey"} onClick={() => void confirm("passkey")}>
-              Continue with passkey
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button disabled={!!busy} onClick={close}>{stuck ? "Close" : "Cancel"}</Button>
+          {showPasskey && (
+            <Button variant={showPassword ? "secondary" : "primary"} icon={<FingerprintIcon />} disabled={!!busy} loading={busy === "passkey"} onClick={() => void confirm("passkey")}>
+              {showPassword ? "Use passkey" : "Continue with passkey"}
             </Button>
           )}
-          <Button className="w-full justify-center" variant="ghost" disabled={!!busy} onClick={close}>Cancel</Button>
+          {showPassword && <Button variant="primary" type="submit" form="confirm-identity" disabled={!!busy} loading={busy === "password"}>Confirm</Button>}
         </div>
         <DialogClose disabled={!!busy} />
       </Dialog>
@@ -85,7 +90,7 @@ export function ConfirmIdentity({ methods, description, proof, cancel, retry }: 
  * retried once the owner has confirmed, or given up when they cancel.
  */
 export function StepUpDialog() {
-  const [pending, setPending] = useState<{ methods: Methods; reason: string; proof?: string; done: (confirmed: boolean) => void }>();
+  const [pending, setPending] = useState<{ methods: Methods; reason?: string; proof?: string; done: (confirmed: boolean) => void }>();
   useEffect(() => setStepUpHandler(async (reason, proof) => {
     const methods = await call<Methods>("GET", "/api/auth/settings");
     return new Promise<boolean>(resolve => setPending({ methods, reason, proof, done: resolve }));
@@ -97,7 +102,7 @@ export function StepUpDialog() {
   return (
     <ConfirmIdentity
       methods={pending?.methods}
-      description={pending?.reason ?? ""}
+      description={pending?.reason}
       proof={pending?.proof}
       cancel={() => finish(false)}
       retry={() => finish(true)}

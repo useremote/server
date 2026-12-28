@@ -44,7 +44,7 @@ export function dashboardReport(checks: Check[], generatedAt: string) {
     "",
     "## Checks",
     "",
-    ...checks.map(c => `- ${({ pass: "Passed", warn: "Warning", fail: "Problem", skip: "Not checked" })[c.status]}: ${c.title}${c.detail ? `. ${c.detail}` : ""}`),
+    ...checks.map(c => `- ${({ pass: "Passed", warn: "Warning", fail: "Problem", skip: "Not tested" })[c.status]}: ${c.title}${c.detail ? `. ${c.detail}` : ""}`),
     "",
     "## Server settings",
     "",

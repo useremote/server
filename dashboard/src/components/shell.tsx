@@ -22,12 +22,11 @@ import {
 import { LinkProvider } from "@cloudflare/kumo/utils";
 import { AppLink, navigate, useLocation } from "../lib/router";
 import { actions, setState, useStore } from "../lib/store";
-import { isAdmin } from "../lib/access";
 import { deviceIcon } from "../lib/icons";
 import { Avatar, cx } from "./common";
 import { AccessCountdown } from "./access-countdown";
 import { RoleBadge } from "./role-badge";
-import { UpdateButton } from "./update";
+import { UpdateButton, useUpdateNotice } from "./update";
 import { BRAND } from "../lib/brand";
 import { Banner } from "@cloudflare/kumo/components/banner";
 import { useStaleSince } from "../lib/reachability";
@@ -98,6 +97,7 @@ export function BrandHeader() {
  * height eases from 34px to 40px. The icon keeps its 12px inset, which centres it in the 40px square.
  */
 function SearchTrigger({ collapsed }: { collapsed: boolean }) {
+  const { isMobile } = useSidebar();
   return (
     <Tooltip
       content="Search (Ctrl+K)"
@@ -119,7 +119,7 @@ function SearchTrigger({ collapsed }: { collapsed: boolean }) {
           <MagnifyingGlassIcon size={16} className="shrink-0" />
           <span className={cx("flex w-[calc(var(--sidebar-width)-61px)] shrink-0 items-center gap-2.5", FADE)}>
             <span className="flex-1">Search</span>
-            <Keys keys="Ctrl+K" />
+            {!isMobile && <Keys keys="Ctrl+K" />}
           </span>
         </button>
       }
@@ -156,10 +156,7 @@ function AccountMenu({ collapsed }: { collapsed: boolean }) {
           <div className="grid min-w-0 gap-0.5">
             <span className="truncate text-base text-kumo-default">{me ? me.username || me.name : "Not signed in"}</span>
             {me && (
-              <span className="flex flex-wrap items-center gap-1.5">
-                <RoleBadge role={me.role} />
-                <AccessCountdown expiresAt={me.expiresAt} />
-              </span>
+              <span className="flex"><RoleBadge role={me.role} /></span>
             )}
           </div>
         </div>
@@ -183,10 +180,9 @@ function AppSidebar() {
   const devices = useStore((s) => s.devices);
   const collapsed = useCollapsed();
   const waiting = useStore((s) => s.waiting);
-  const admin = useStore((s) => isAdmin(s.me));
+  const update = useUpdateNotice();
   const pinned = devices.filter((d) => d.pinned);
   const onSettings = path.startsWith("/settings");
-  // The update check is the owner's. The server refuses it for members.
   return (
     <Sidebar data-icons={collapsed ? "" : undefined}>
       <Sidebar.Header className="h-[58px] border-b border-kumo-line px-4">
@@ -245,8 +241,8 @@ function AppSidebar() {
         )}
       </Sidebar.Content>
       {/* Reserve 40px per action (36px plus a 4px gap) in the expanded row. */}
-      <Sidebar.Footer className={cx("h-auto items-start border-t border-kumo-line", admin ? "[--footer-actions-width:80px]" : "[--footer-actions-width:40px]")}>
-        <div className={cx("relative h-9 w-[calc(var(--sidebar-width)-17px)] shrink-0 transition-[height]", admin ? "group-data-[icons]/sidebar:h-29" : "group-data-[icons]/sidebar:h-19", EASE)}>
+      <Sidebar.Footer className={cx("h-auto items-start border-t border-kumo-line", update ? "[--footer-actions-width:80px]" : "[--footer-actions-width:40px]")}>
+        <div className={cx("relative h-9 w-[calc(var(--sidebar-width)-17px)] shrink-0 transition-[height]", update ? "group-data-[icons]/sidebar:h-29" : "group-data-[icons]/sidebar:h-19", EASE)}>
           <div className={cx("absolute top-0 left-0 h-9 w-[calc(100%-var(--footer-actions-width))] transition-[width]", "group-data-[icons]/sidebar:w-9", EASE)}>
             <AccountMenu collapsed={collapsed} />
           </div>
@@ -267,9 +263,8 @@ function AppSidebar() {
               }
             />
           </div>
-          {admin && <div className={cx("absolute top-0 left-[calc(100%-36px)] size-9 transition-[left,top]", "group-data-[icons]/sidebar:top-20 group-data-[icons]/sidebar:left-0", EASE)}>
-            <UpdateButton tooltipSide={collapsed ? "right" : undefined} />
-          </div>}
+          <UpdateButton tooltipSide={collapsed ? "right" : undefined}
+            className={cx("absolute top-0 left-[calc(100%-36px)] size-9 transition-[left,top]", "group-data-[icons]/sidebar:top-20 group-data-[icons]/sidebar:left-0", EASE)} />
         </div>
       </Sidebar.Footer>
     </Sidebar>
@@ -295,7 +290,6 @@ function StaleBanner() {
       variant="alert"
       title="Can't reach Remote right now"
       description={`Last loaded at ${formatTime(since)}. It updates once the connection is back.`}
-      action={<Button size="sm" onClick={() => location.reload()}>Reload</Button>}
     />
   );
 }
@@ -337,17 +331,20 @@ export function AppShell({ crumbs, children }: { crumbs: Crumb[]; children: Reac
             <BuildChannelBadge />
           </div>
           <LinkProvider component={BreadcrumbAnchor}>
-            <Breadcrumbs className="[&_a]:rounded-sm [&_a:hover]:underline [&_a:focus-visible]:underline">
+            {/* One crumb only repeats the page's title, which a phone shows right below. */}
+            <Breadcrumbs className={cx("[&_a]:rounded-sm [&_a:hover]:underline [&_a:focus-visible]:underline", crumbs.length === 1 && "max-md:hidden")}>
               {crumbs.map((c, i) => {
                 const last = i === crumbs.length - 1;
                 // A crumb that names no page links to the matching part of the address, so every segment is a real link.
                 const href = c.href ?? (last ? path : "/" + path.split("/").filter(Boolean).slice(0, i + 1).join("/"));
                 // Below 768px only the parent and the current page show, so the current page is never cut off.
                 const early = i < crumbs.length - 2;
+                // The second crumb is what a person named, so it alone gives way when there is no room.
+                const named = i === 1;
                 return (
                   <span key={i} className={early ? "hidden md:contents" : "contents"}>
                     {i > 0 && <span className={i === crumbs.length - 2 ? "hidden md:contents" : "contents"}><Breadcrumbs.Separator /></span>}
-                    <span aria-current={last ? "page" : undefined} className={cx("flex min-w-0 items-center", last && "font-medium [&_a]:text-kumo-default")}>
+                    <span aria-current={last ? "page" : undefined} className={cx("flex items-center", named ? "min-w-0 [&_a]:min-w-0 [&_a]:shrink [&_a>span]:truncate" : "shrink-0", last && "font-medium [&_a]:text-kumo-default")}>
                       <Breadcrumbs.Link href={href}>{c.label}</Breadcrumbs.Link>
                     </span>
                   </span>

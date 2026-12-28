@@ -48,10 +48,6 @@ pub fn radio<M: Clone + 'static>(cx: &mut Cx<M>, key: &str, radio: Radio, pick: 
             let k = format!("{key}-{}", radio.items[i].value);
             label.attrs.push(("data-key".into(), k.clone()));
             label.class.push_str(" focus-visible:ring-2 focus-visible:ring-kumo-brand");
-            // Cards sit in a box that clips them, so their ring goes inside, with the box's corners.
-            if radio.appearance == RadioAppearance::Card {
-                label.class.push_str(" focus-visible:ring-inset first:rounded-t-lg last:rounded-b-lg");
-            }
             cx.on_radio(&k, at == selected, pick(i));
             let prev = pick(enabled[(at + enabled.len() - 1) % enabled.len()]);
             let next = pick(enabled[(at + 1) % enabled.len()]);
@@ -488,11 +484,6 @@ pub fn warning_line(text: &str) -> Node {
         .into()
 }
 
-/// A label with the red required marker, as in the dashboard's forms.
-pub fn required(label: &str) -> El {
-    span().text(label).child(span().class("ml-0.5 text-kumo-danger").text("*"))
-}
-
 /// "3 days 4 hours", in the two largest units. "0 minutes" is left for what doesn't run.
 pub fn format_uptime(seconds: u64) -> String {
     let unit = |n: u64, name: &str| format!("{n} {name}{}", if n == 1 { "" } else { "s" });
@@ -516,21 +507,31 @@ pub struct Test<'a> {
     pub fix: Option<Node>,
 }
 
-/// Every test in one card, grouped by result: what needs attention first (failures, then warnings), then the rest.
-pub fn tests(list: Vec<Test>) -> Node {
-    let (mut fail, mut warn, mut pass, mut other) = (vec![], vec![], vec![], vec![]);
-    for t in list {
-        match t.status {
-            "fail" => &mut fail,
-            "warn" => &mut warn,
-            "pass" => &mut pass,
-            _ => &mut other,
-        }
-        .push(test_row(t));
+/// Where a test stands in a list, its group, and the group's color: what needs attention first (failures, then
+/// warnings), then the rest.
+fn test_group(status: &str) -> (u8, &'static str, &'static str) {
+    match status {
+        "fail" => (0, "Needs attention", "text-kumo-danger"),
+        "warn" => (1, "Needs attention", "text-kumo-warning"),
+        "pass" => (2, "Passed", "text-kumo-success"),
+        _ => (3, "Not tested", "text-kumo-subtle"),
     }
-    fail.append(&mut warn);
-    let groups = [("Needs attention", fail), ("Passed", pass), ("Not tested", other)];
-    card(groups.into_iter().filter(|(_, rows)| !rows.is_empty()).flat_map(|(title, rows)| std::iter::once(group(title)).chain(rows)).collect())
+}
+
+/// Every test in one card, grouped by result.
+pub fn tests(mut list: Vec<Test>) -> Node {
+    list.sort_by_key(|t| test_group(t.status).0);
+    let mut rows = vec![];
+    let mut last = "";
+    for t in list {
+        let title = test_group(t.status).1;
+        if title != last {
+            rows.push(group(title));
+            last = title;
+        }
+        rows.push(test_row(t));
+    }
+    card(rows)
 }
 
 fn test_row(t: Test) -> Node {
@@ -549,6 +550,69 @@ fn test_row(t: Test) -> Node {
         .into()];
     r.extend(t.fix);
     control_row(r)
+}
+
+/// What one test did, for [`test_log_dialog`]. A line that starts with two spaces answers the one above it.
+pub struct TestLog<'a> {
+    pub status: &'a str,
+    pub title: &'a str,
+    pub lines: &'a [String],
+}
+
+/// "View log", which is off until there are results. `idle` is whether no test runs now.
+pub fn view_log<M: Clone>(cx: &mut Cx<M>, tested: bool, idle: bool, open: M) -> Node {
+    if tested {
+        cx.on_click("view-log", open);
+        return btn("view-log", button("View log"));
+    }
+    let off = btn("view-log", button("View log").disabled(true));
+    if idle { with_reason(cx, "view-log", "View log", "Run the tests first", off) } else { off }
+}
+
+/// The log as Copy gives it: what [`test_log_dialog`] shows, under a line with the app, its version and the time.
+pub fn test_log_text(app: &str, time: &str, mut list: Vec<TestLog>) -> String {
+    list.sort_by_key(|t| test_group(t.status).0);
+    let mut out = format!("{app}, tests at {time}\n");
+    for t in list {
+        out += &format!("\n{}: {}\n", t.title, test_group(t.status).1);
+        for line in t.lines {
+            out += &format!("  {line}\n");
+        }
+    }
+    out
+}
+
+/// What the tests did, in the order of the page. Not a `log` for assistive tech: that is read out whole when it changes.
+pub fn test_log_dialog<M: Clone>(cx: &mut Cx<M>, class: &str, time: &str, mut list: Vec<TestLog>, close: M, copy: M) -> Node {
+    list.sort_by_key(|t| test_group(t.status).0);
+    cx.on_click("test-log-close", close.clone());
+    cx.on_click("test-log-copy", copy);
+    let tests = list.into_iter().map(|t| {
+        let (_, says, color) = test_group(t.status);
+        let lines = t.lines.iter().map(|l| match l.strip_prefix("  ") {
+            Some(answer) => div().class("pl-8 text-kumo-subtle").text(answer).into(),
+            None => div().class("pl-4").text(l.clone()).into(),
+        });
+        div()
+            .class("grid grid-cols-1")
+            .child(el("h3").class("m-0 font-sans text-sm font-medium").text(format!("{} ", t.title)).child(span().class(color).text(says)))
+            .children(lines.collect::<Vec<Node>>())
+            .into()
+    });
+    let text = div().class("grid grid-cols-1 gap-3 px-4 py-3 font-terminal text-sm break-words text-kumo-default").children(tests.collect::<Vec<Node>>());
+    let shown = scroll_box(cx, "test-log-box", vec![text.into()]);
+    dialog(
+        cx,
+        "test-log-dialog",
+        DialogSize::Xl,
+        class,
+        Some(close),
+        vec![
+            dialog_heading("Test log", Some(Node::Text(format!("Run at {time}. Names, addresses and secrets are replaced.").into()))),
+            shown,
+            dialog_actions(vec![btn("test-log-close", button("Close")), btn("test-log-copy", primary("Copy"))]),
+        ],
+    )
 }
 
 /// The report as it will be copied, so nothing leaves the computer unseen. None while it is written.

@@ -1,7 +1,7 @@
 import { Children, Fragment, useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
 import { Badge } from "@cloudflare/kumo/components/badge";
 import { Banner } from "@cloudflare/kumo/components/banner";
-import { Button, RefreshButton } from "@cloudflare/kumo/components/button";
+import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
 import { InputGroup } from "@cloudflare/kumo/components/input-group";
 import { Label } from "@cloudflare/kumo/components/label";
@@ -11,7 +11,7 @@ import { Tooltip } from "@cloudflare/kumo/components/tooltip";
 import { Collapsible } from "@cloudflare/kumo/components/collapsible";
 import { CaretRightIcon, CheckIcon, CopyIcon, MagnifyingGlassIcon, StarIcon, XIcon } from "@phosphor-icons/react";
 import type { Device, DeviceStatus } from "../lib/types";
-import { actions, failed, toasts } from "../lib/store";
+import { toasts } from "../lib/store";
 import { formatDateTime, formatWhen } from "../lib/clock";
 import { guardPage, navigate } from "../lib/router";
 import { InfoTip } from "./tip";
@@ -20,7 +20,7 @@ export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
 }
 
-const statusLabel: Record<DeviceStatus, string> = { online: "Ready", connected: "In use", offline: "Not reachable" };
+const statusLabel: Record<DeviceStatus, string> = { online: "Online", connected: "In use", offline: "Offline" };
 
 /** A field label with a red asterisk. Pair it with `required` on the input, which tells screen readers. */
 export function req(label: string) {
@@ -119,32 +119,6 @@ export function DismissibleBanner({ show = true, action, onDismiss, ...banner }:
   return <Banner {...banner} className={cx(!!action && BANNER_WRAP, banner.className)} action={<>{action}<BannerClose onClick={() => { setClosed(text); onDismiss?.(); }} /></>} />;
 }
 
-export function DashboardRefreshButton() {
-  const [refreshing, setRefreshing] = useState(false);
-
-  async function refresh() {
-    setRefreshing(true);
-    try {
-      await actions.refreshDashboard();
-    } catch (error) {
-      failed("Couldn't refresh devices", error);
-    } finally {
-      setRefreshing(false);
-    }
-  }
-
-  return (
-    <RefreshButton
-      variant="secondary"
-      aria-label="Refresh devices"
-      title={refreshing ? "Refreshing devices" : "Refresh devices"}
-      disabled={refreshing}
-      aria-busy={refreshing}
-      onClick={refresh}
-    />
-  );
-}
-
 /** Run-on metadata separated by 1×12 px vertical rules, never dots. */
 export function Meta({ children, className }: { children: ReactNode; className?: string }) {
   const items = Children.toArray(children).filter(Boolean);
@@ -170,7 +144,7 @@ export function PageHeader({ title, description, actions, children }: { title: R
         {description && <Text variant="secondary">{description}</Text>}
         {children}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
