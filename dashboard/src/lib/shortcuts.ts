@@ -23,7 +23,7 @@ export const combos: readonly Combo[] = [
   { id: "PrtSc", label: "Screenshot", codes: [44] },
   { id: "Ctrl+Esc", label: "Start menu (Ctrl+Esc)", codes: [17, 27] },
   { id: "Ctrl+Shift+Esc", label: "Task manager", codes: [17, 16, 27] },
-  { id: "Ctrl+Alt+Del", label: "Security screen", warning: "Needs Control with elevated keys." },
+  { id: "Ctrl+Alt+Del", label: "Security screen", warning: "Needs Administrative mode." },
   { id: "Win+L", label: "Lock screen", codes: [91, 76], warning: "Locks the computer. Sign in on it again to continue." },
 ];
 

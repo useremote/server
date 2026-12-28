@@ -56,9 +56,9 @@ export const isCloseReason = (value: unknown): value is CloseReason => typeof va
 /** Words for the activity log and both UIs. */
 export function closeText(reason: CloseReason) {
   switch (reason) {
-    case "owner": return "ended by the owner";
-    case "browser": return "the owner's browser disconnected";
-    case "signed-out": return "the owner's sign-in ended";
+    case "owner": return "ended in the dashboard";
+    case "browser": return "the browser disconnected";
+    case "signed-out": return "the sign-in ended";
     case "removed": return "the computer was removed or hosting was turned off";
     case "local": return "ended on the computer";
     case "disabled": return "turned off on the computer";

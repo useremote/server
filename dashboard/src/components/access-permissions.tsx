@@ -8,6 +8,7 @@ import { isOwner, userAccessLabel } from "../lib/access";
 import { actions, useStore } from "../lib/store";
 import type { GrantPermissions, User, UserPermissionEdit } from "../lib/types";
 import { AccessEnd, type EndChoice } from "./access-end";
+import { DialogClose } from "./common";
 
 type Switches = Required<GrantPermissions>;
 const labels: Record<keyof Switches, string> = { clipboard: "Clipboard sync", files: "File transfers", elevated: "Elevated keys", terminal: "Terminal" };
@@ -96,7 +97,7 @@ export function UserPermissions({ user, open, onOpenChange }: { user: User; open
       <Dialog.Root open={open} onOpenChange={show}>
         <Dialog size="base" className="grid max-h-[90svh] gap-5 overflow-y-auto p-6">
           <div className="grid gap-1">
-            <Dialog.Title className="text-lg font-semibold">Permissions for {user.name}</Dialog.Title>
+            <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Permissions for {user.name}</Dialog.Title>
             {user.username && <Dialog.Description className="text-base text-kumo-subtle">{user.username}</Dialog.Description>}
           </div>
 
@@ -142,6 +143,7 @@ export function UserPermissions({ user, open, onOpenChange }: { user: User; open
               Save permissions
             </Button>
           </div>
+          <DialogClose disabled={saving} />
         </Dialog>
       </Dialog.Root>
     </>

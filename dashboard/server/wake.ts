@@ -8,7 +8,7 @@
 // - network details that computer reported while it was online: its adapters' MAC addresses, IPv4 networks and what
 //   Windows says about wake. They are kept with the device and removed when the computer stops sharing them;
 // - another computer the same person manages, online now, on the same IPv4 network (same address prefix and network bits), with its
-//   own local opt-in "Let this computer wake others on its network" on and outside its emergency lock;
+//   own local opt-in "Wake other computers on this network" on and outside its emergency lock;
 // - at most a few requests per computer, and a few more for the dashboard, in ten minutes;
 // - room in the activity journal: the request is recorded before anything is sent.
 // The relay checks again (Remote Connect's src/wake.rs): its opt-in, its lock, the request's id and lifetime, the MAC
@@ -198,12 +198,12 @@ function directAdapter(target: PairedDevice): WakeAdapter | undefined {
 function blocked(d: AuthData, target: PairedDevice, plans: Plan[], person: string): string | undefined {
   if (connectedHost(target)) return `${target.name} is already online.`;
   if (!target.wake?.adapters.length)
-    return `The dashboard doesn’t know ${target.name}’s network adapter. Connect it once with an up-to-date Remote and Share system details on.`;
+    return `Remote doesn’t know how to reach ${target.name} while it’s off. Turn it on once with an up-to-date Remote Connect and Share system details on.`;
   if (plans.length || directAdapter(target)) return;
   const relays = d.devices.filter(x => x.id !== target.id && connectedHost(x)?.wake.relay && manages(d, person, x.id));
   return relays.length
-    ? `No relay is on ${target.name}’s network. ${relays.map(r => r.name).join(", ")} can wake computers, but on a different network.`
-    : `No computer on ${target.name}’s network can send the wake packet. Turn on “Let this computer wake others on its network” in Remote on a computer there that stays on.`;
+    ? `No computer that can wake others is on ${target.name}’s network. ${relays.map(r => r.name).join(", ")} can wake computers, but on a different network.`
+    : `No computer on ${target.name}’s network can wake it. Turn on “Wake other computers on this network” in Remote Connect on a computer there that stays on.`;
 }
 
 const pick = (info: WakeInfo | undefined) => info && {
@@ -313,7 +313,7 @@ export const wakeRoutes: Routes = {
       const network = directAdapter(target);
       if (!network) {
         audit("Wake request refused: the dashboard server isn't on this computer's network");
-        throw new HttpError(409, `The dashboard server isn’t on ${target.name}’s network, so it can’t send the wake packet.`);
+        throw new HttpError(409, `The computer running Remote Server isn’t on ${target.name}’s network, so it can’t wake it.`);
       }
       const macs = adapters.filter(a => sameSubnet(a, network)).map(a => a.mac).slice(0, WAKE_MAX_MACS);
       try {
@@ -322,7 +322,7 @@ export const wakeRoutes: Routes = {
         return send(res, 200, { result: "sent", via: "direct", relay: null, packets, broadcast: network.broadcast, sentAt });
       } catch {
         audit("Wake packet could not be sent by the dashboard server");
-        throw new HttpError(502, "The dashboard server couldn't send the wake packet.");
+        throw new HttpError(502, "The computer running Remote Server couldn't send the wake signal.");
       }
     }
 
@@ -337,7 +337,7 @@ export const wakeRoutes: Routes = {
         throw new HttpError(409, `${relay.name} refused: ${answer.reason}`);
       case "timeout":
         audit(`Wake not answered by ${relay.name}`);
-        throw new HttpError(504, `${relay.name} didn’t answer in time. The packet may not have been sent.`);
+        throw new HttpError(504, `${relay.name} didn’t answer in time. The wake signal may not have been sent.`);
       case "disconnected":
         audit(`Wake not answered: ${relay.name} disconnected`);
         throw new HttpError(502, `${relay.name} disconnected before it answered.`);

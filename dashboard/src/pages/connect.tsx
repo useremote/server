@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Text } from "@cloudflare/kumo/components/text";
 import { HandIcon, WarningCircleIcon } from "@phosphor-icons/react";
-import { backend, NotConnectedError } from "../lib/backend";
+import { backend } from "../lib/backend";
 import { accessAtMost, accessLabel, isOwner } from "../lib/access";
 import type { Access, ConnectPhase, Device } from "../lib/types";
 import { AppLink, navigate } from "../lib/router";
@@ -90,7 +90,7 @@ export function ConnectPage({ id, requestedAccess }: { id: string; requestedAcce
       .then(() => !ctrl.signal.aborted && navigate(`/session/${id}?access=${requestedAccess}`, { replace: true }))
       .catch((e: unknown) => {
         if (ctrl.signal.aborted) return;
-        setError(e instanceof NotConnectedError ? "No backend is connected yet." : e instanceof Error ? e.message : String(e));
+        setError(e instanceof Error ? e.message : String(e));
       });
     return () => ctrl.abort();
   }, [id, requestedAccess, attempt, !!device]);
@@ -140,7 +140,7 @@ export function ConnectPage({ id, requestedAccess }: { id: string; requestedAcce
             Couldn't connect to {device.name}
           </Text>
           <Text variant="secondary">{error}</Text>
-          {owner && <AppLink className="text-kumo-link hover:underline" href="/settings/diagnostics">Troubleshoot</AppLink>}
+          {owner && <AppLink className="text-base text-kumo-link hover:underline" href="/settings/diagnostics">Troubleshoot</AppLink>}
         </div>
         <div className="flex gap-2">
           <Button onClick={() => navigate(`/devices/${device.id}`)}>Back</Button>

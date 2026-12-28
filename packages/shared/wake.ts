@@ -94,9 +94,9 @@ export function magicPacket(mac: string): Uint8Array {
 
 /** Shown when the dashboard can't wake a computer, and in the wake dialog. Plain text, one line each. */
 export const WAKE_REQUIREMENTS = [
-  "Wake on LAN is turned on in the computer’s BIOS or UEFI settings (sometimes called Power On by PCI-E or Resume by LAN).",
-  "In Windows, the network adapter allows Wake on Magic Packet and may wake the computer (Device Manager, adapter, Power Management and Advanced).",
-  "Windows Fast Startup is off, or the computer is asleep or hibernating rather than shut down. Many adapters can’t wake a computer from a full shutdown with Fast Startup on.",
-  "The computer is connected by cable. Few Wi-Fi adapters can wake a computer.",
-  "Another computer with Remote is online on the same network, with “Let this computer wake others on its network” turned on. Routers don’t forward broadcasts between networks, so the packet can’t come from the internet.",
+  "The computer’s startup settings (BIOS or UEFI) let the network turn it on. Look for Wake on LAN, Power On by PCI-E or Resume by LAN.",
+  "Windows lets the network adapter wake the computer. In Device Manager, open the adapter: allow it to wake the computer under Power Management, and turn on Wake on Magic Packet under Advanced.",
+  "The computer is asleep or hibernating, or Windows Fast Startup is off. With Fast Startup on, many computers can’t be woken after a shutdown.",
+  "The computer is connected by a network cable. Waking over Wi-Fi rarely works.",
+  "Another computer with Remote Connect is online in the same home or office network, with “Wake other computers on this network” turned on. It sends the wake signal, because one from the internet doesn’t get through.",
 ] as const;

@@ -78,7 +78,7 @@ async function dashboard() {
   await more.click();
   await restart.click();
   await confirm.click();
-  await page.getByText(`${name} accepted the restart request`, { exact: true }).waitFor();
+  await page.getByText(`${name} is restarting`, { exact: true }).waitFor();
   assert.deepEqual(requests.map(request => request.action), ["restart"]);
   await page.close();
 

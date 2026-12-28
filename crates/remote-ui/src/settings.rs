@@ -50,7 +50,7 @@ pub fn info_dialog<M: Clone>(cx: &mut Cx<M>, info: &Info, close: M) -> Node {
     cx.on_click(INFO_CLOSE, close.clone());
     let heading = div()
         .class("grid gap-1.5")
-        .child(el("h2").class("text-pretty text-lg font-semibold").text(info.name))
+        .child(el("h2").class("pr-6 text-pretty text-lg font-semibold").text(info.name))
         .child(el("p").class("m-0 text-base text-kumo-subtle").text(info.text));
     dialog(
         cx,
@@ -131,11 +131,12 @@ pub fn updates_section<M: Clone>(cx: &mut Cx<M>, u: Updates<M>, about: impl Fn(&
     };
     let when = u.checked_at.filter(|_| u.state != UpdateState::Checking).map(|(t, ago)| checked(&t, ago));
     let state = div()
-        .class("flex min-w-0 items-start gap-2 text-sm")
+        // It wraps beside the buttons, which go under it only where it would get too narrow to read.
+        .class("flex min-w-48 flex-1 items-start gap-2 text-sm")
         .child_opt(mark.map(|i| span().class("flex h-lh shrink-0 items-center").child(i)))
         .child(
             div()
-                .class("grid min-w-0 gap-0.5")
+                .class("grid min-w-0 flex-1 gap-0.5")
                 .child(span().attr("role", "status").text(says))
                 .child_opt(when.map(|w| span().class("text-kumo-subtle tabular-nums").text(w))),
         );
@@ -153,7 +154,6 @@ pub fn updates_section<M: Clone>(cx: &mut Cx<M>, u: Updates<M>, about: impl Fn(&
         cx.on_click("check-updates", u.check);
     }
     buttons.push(btn("check-updates", button("Check for updates").loading(u.checking).disabled(busy)));
-    // The buttons go under what they are about where both don't fit.
     let status = control_row(vec![
         span().class("w-32 shrink-0 py-1 text-sm text-kumo-subtle").text("Status").into(),
         div()

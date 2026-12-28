@@ -10,6 +10,7 @@ import { CLIP_MAX_BYTES, utf8Length } from "@remote/shared/transfer";
 import type { StreamPermissions } from "../lib/types";
 import { actions, toasts } from "../lib/store";
 import { forgetCopied, readText, sendText, useTransfer } from "../lib/transfer";
+import { copyText, DialogClose } from "./common";
 
 /** The toolbar menu. Hidden when the session may not use the clipboard. */
 export function TransferMenu({ deviceId, permissions, connected }: { deviceId: string; permissions?: StreamPermissions; connected: boolean }) {
@@ -58,7 +59,7 @@ function SendTextDialog({ deviceId, open, onOpenChange }: { deviceId: string; op
     <Dialog.Root open={open} onOpenChange={close}>
       <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-6 p-8">
         <div className="grid gap-1.5">
-          <Dialog.Title className="text-lg font-semibold">Send text to the computer</Dialog.Title>
+          <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Send text to the computer</Dialog.Title>
           <Dialog.Description className="text-base text-kumo-subtle">
             The text replaces what is on the computer's clipboard. Only text is sent, up to 64 KB.
           </Dialog.Description>
@@ -77,6 +78,7 @@ function SendTextDialog({ deviceId, open, onOpenChange }: { deviceId: string; op
             else close(false);
           }}>Send</Button>
         </div>
+        <DialogClose />
       </Dialog>
     </Dialog.Root>
   );
@@ -86,11 +88,10 @@ function SendTextDialog({ deviceId, open, onOpenChange }: { deviceId: string; op
 export function TransferOverlay({ deviceId, deviceName }: { deviceId: string; deviceName: string }) {
   const view = useTransfer(deviceId);
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(view.copied ?? "");
+    if (await copyText(view.copied ?? "")) {
       toasts.add({ title: "Copied to this device's clipboard", timeout: 5000 });
       forgetCopied(deviceId);
-    } catch {
+    } else {
       toasts.add({ title: "Select the text and copy it with Ctrl+C", timeout: 8000 });
     }
   };
@@ -99,7 +100,7 @@ export function TransferOverlay({ deviceId, deviceName }: { deviceId: string; de
       <Dialog.Root open={view.copied !== undefined} onOpenChange={o => { if (!o) forgetCopied(deviceId); }}>
         <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-6 p-8">
           <div className="grid gap-1.5">
-            <Dialog.Title className="text-lg font-semibold">Clipboard of {deviceName}</Dialog.Title>
+            <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Clipboard of {deviceName}</Dialog.Title>
             <Dialog.Description className="text-base text-kumo-subtle">
               {view.copied ? "Copy it to this device, or close to discard it." : "The computer's clipboard has no text."}
             </Dialog.Description>
@@ -109,6 +110,7 @@ export function TransferOverlay({ deviceId, deviceName }: { deviceId: string; de
             <Button onClick={() => forgetCopied(deviceId)}>Close</Button>
             {!!view.copied && <Button variant="primary" icon={<CopyIcon />} onClick={copy}>Copy</Button>}
           </div>
+          <DialogClose />
         </Dialog>
       </Dialog.Root>
     </>

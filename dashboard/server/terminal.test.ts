@@ -261,7 +261,7 @@ test("a terminal relays input and output, never logs either, and the owner ends 
   const log = await events();
   const mine = log.filter(e => e.tag === "Terminal").map(e => e.text);
   assert.ok(mine.includes("Terminal opened"));
-  assert.ok(mine.includes("Terminal closed: ended by the owner"));
+  assert.ok(mine.includes("Terminal closed: ended in the dashboard"));
   assert.ok(log.filter(e => e.tag === "Terminal").every(e => e.kind === "security"));
   // Neither what was typed nor what was shown is anywhere in the journal or the account file.
   const journal = readFileSync(authFile + ".activity.sqlite");
@@ -323,7 +323,7 @@ test("signing out or revoking the owner's browser ends its terminal", async () =
   const closed = await b.closed;
   assert.equal(closed.code, 4001);
   assert.match(closed.reason, /sign-in ended/);
-  assert.ok((await events()).some(e => e.text === "Terminal closed: the owner's sign-in ended"));
+  assert.ok((await events()).some(e => e.text === "Terminal closed: the sign-in ended"));
   host.close();
 });
 

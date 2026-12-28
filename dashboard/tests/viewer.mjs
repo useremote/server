@@ -454,7 +454,7 @@ viewerChecks: try {
   assert.equal(await page.evaluate(() => ws.hello.access), "view", "retries keep the lowered mode");
   // An intro granting more than was asked for is refused.
   await page.evaluate(() => ws.start("full"));
-  await page.getByText("Invalid stream response.").waitFor();
+  await page.getByText("The device sent something this page can't read. Reload the page, then try again.").waitFor();
   await page.evaluate(() => unmount());
 
   // Approval: the owner has to approve, and the page waits without timing out.

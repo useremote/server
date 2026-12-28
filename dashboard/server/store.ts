@@ -10,7 +10,6 @@ import { dirname } from "node:path";
 import { HttpError } from "./http.ts";
 import { config } from "./config.ts";
 import type { WakeInfo } from "@remote/shared/wake";
-import type { Channel } from "@remote/shared/releases";
 import { alive, AUTH_SCHEMA } from "./data-dir.ts";
 import { replacePrivateFile } from "./private-files.ts";
 import { dropDeadInvites } from "./access.ts";
@@ -182,8 +181,6 @@ export interface AuthData {
   elevatedOptIn?: true;
   /** The data schema that wrote the file (data-dir.ts checks and migrates it at startup). */
   schema?: number;
-  /** The release channel the owner follows (update.ts). Unset: REMOTE_UPDATE_CHANNEL, then the build's own. */
-  updateChannel?: Channel;
   /** Makes the stand-in passkey ids that sign-in offers for names without one (standInCredential in auth.ts). */
   standInKey?: string;
   ownerPreferences?: Record<string, unknown>;
@@ -243,8 +240,6 @@ export function load(): AuthData {
     const key = `${config.authFile}:${stat.mtimeMs}:${stat.size}:${stat.ino}`;
     if (cached?.key !== key) {
       const data = JSON.parse(readFileSync(config.authFile, "utf8")) as Partial<AuthData>;
-      const storedChannel: unknown = data.updateChannel;
-      if (storedChannel === "beta" || storedChannel === "experimental") data.updateChannel = "dev";
       normalizeElevated(data);
       // Unclaimed legacy links have no server-generated, invite-bound PIN.
       data.grants = (data.grants ?? []).filter(g => !g.digest || g.pinBound === true);

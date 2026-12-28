@@ -65,7 +65,7 @@ export class FileConnection {
       for (const answer of this.requests.values()) answer({ t: "error", reason: "unavailable" });
       this.requests.clear();
       this.finish({ ok: false, reason: "unavailable" });
-      const reason = e.reason ? e.reason[0]!.toUpperCase() + e.reason.slice(1) : e.code === 1006 ? "The connection to the dashboard was lost." : "The file manager closed.";
+      const reason = e.reason ? e.reason[0]!.toUpperCase() + e.reason.slice(1) : e.code === 1006 ? "The connection to Remote Server was lost." : "The file manager closed.";
       on.closed(/[.!?]$/.test(reason) ? reason : reason + ".");
     };
   }

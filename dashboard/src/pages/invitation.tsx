@@ -176,6 +176,10 @@ export function InvitationPage() {
           )}
           {pinField}
           {error && <p role="alert" className="text-kumo-danger">{error}</p>}
+          {exhausted && <>
+            <Text variant="secondary">Ask the person who invited you for a new link and PIN.</Text>
+            <Button type="button" onClick={() => location.assign(me ? "/devices" : "/sign-in")}>{me ? "Open devices" : "I already have an account"}</Button>
+          </>}
           <div className="grid gap-2" hidden={exhausted}>
             {me && <>
               <Button type="submit" variant="primary" loading={busy !== null} disabled={!!token && !preview}>{token ? "Accept invitation" : "Open devices"}</Button>
@@ -189,7 +193,7 @@ export function InvitationPage() {
             {!me && mode === "create-password" && <>
               <Button type="submit" variant="primary" loading={busy === "password"} disabled={!preview} className="w-full justify-center">Create account</Button>
               {passkeys && <Button type="button" className="w-full justify-center" onClick={() => switchMode("create")}>Use a passkey instead</Button>}
-              {!passkeys && <Button type="button" variant="ghost" className="w-full justify-center" onClick={() => switchMode("password")}>I already have an account</Button>}
+              <Button type="button" variant="ghost" className="w-full justify-center" onClick={() => switchMode("password")}>I already have an account</Button>
             </>}
             {!me && (mode === "password" || mode === "authenticator") && <>
               <Button type="submit" variant="primary" loading={busy === "password"} className="w-full justify-center">{mode === "password" ? "Sign in" : "Verify"}</Button>

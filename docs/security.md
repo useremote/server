@@ -60,6 +60,7 @@ What the dashboard checks before it asks a computer:
 ## Pairing and device credentials
 
 - **Who makes codes.** Add device asks the server for a pairing code after a recent sign-in (step-up). The Owner can always; Admins can while **Admins can add devices** is on (Settings, on by default). Turning it off withdraws Admins' waiting codes, and the server checks the policy again when a code is used. Each account has at most one waiting code: a new one replaces it, and closing Add device withdraws it. The server journals each code made, but never the code.
+- **On the same computer.** Remote Connect can pair directly with a dashboard behind a sign-in page. It confirms and saves the local address. Only a direct request from this computer can use the local alternative, and both proofs cover that address. Pinned codes keep their original address and key.
 - **The code.** `RMT1-` followed by unpadded base64url of: a flags byte (bit 0: a pin follows; the others must be 0), a 128-bit random secret, the dashboard's 32-byte certificate pin when it has one, the dashboard origin (ASCII, at most 255 bytes) and the first 4 bytes of the SHA-256 of all that, which catches typos. `remote-host://pair?k=<code>` carries the same code, for **Pair on this device**. A code works once, for 10 minutes. The server keeps the secret in memory only for that time, with a digest for its records, and never writes it to disk, logs or history. A restart withdraws every code. Codes and links are secrets: anyone who has one can pair a computer until it is used or expires. Windows passes a pairing link to Remote Connect on its command line, which other programs running as the same user can read while it starts. Without a pin (a server with a Windows-trusted certificate), a party that terminates TLS on the path with a certificate Windows trusts, such as a corporate inspection proxy, could relay the exchange: the secret never crosses the wire, but the relay sees the session.
 - **Reading a code.** Remote Connect asks "Pair with" and the address before it uses a code or link, and moves to a new dashboard only after pairing there succeeded.
 - **The exchange.** The host connects to the code's origin at `/api/enroll`: with a pin, it accepts only that key (no fallback to Windows' verifier); without one, the certificate must be one Windows trusts. It sends `{op:"enroll", v:2, name, type}`; the server answers with a 256-bit nonce; the host sends `HMAC-SHA256(secret, "remote-enroll-id-v2|" + nonce + "|" + origin + "|" + pin)`. The server compares it in constant time against each waiting code (with its own pin) and, on a match, deletes the code, creates the device with a random id and a 256-bit credential, and sends both with `HMAC(secret, "remote-enroll-proof-v2|...")`. The host saves nothing until that proof checks. The secret never crosses the wire, a relay can't answer for it, and a used, withdrawn or wrong code is refused with close code 4003. Remote Connect from before this exchange is told to update (4426). Pairings made before keep working.
@@ -84,7 +85,7 @@ An Admin sees, copies and deletes only the invitations they made, and can't edit
 
 ## Update checks
 
-Only the Owner and Admins can see update status, check for updates and choose the update channel. Users get no update information, and the server answers their update requests as if the routes don't exist. The personal setting "Show available updates" is offered to Admins and the Owner only.
+Only the Owner and Admins can see update status and check for updates. Users get no update information, and the server answers their update requests as if the routes don't exist. The personal setting "Show available updates" is offered to Admins and the Owner only.
 
 ### Roles and permissions
 
@@ -138,7 +139,7 @@ The format, the keys, how to set them up and how to replace them are in [release
 
 ## Temporary devices
 
-**Remove automatically after** in Add device (1 hour, 1 day or 7 days) pairs the computer for a limited time. The server saves `expiresAt` with the device and sends it to Remote Connect with the credential. A sweep removes the device when the time comes, which closes its connection and revokes its credential like any removal, and journals it. Only the account that made the code, or the Owner, can change the time or keep the device, from its settings, after a recent sign-in. Each change is journaled. Remote Connect remembers that it was paired for a limited time and asks before every connection until it is paired again, whatever the dashboard later changes.
+New devices stay paired until removed. Existing removal times still apply. In device settings, the device owner or the server Owner with access can change the removal time after a recent sign-in. The server records the change and revokes the credential when the time comes. Computers originally paired for a limited time still ask before every connection until paired again.
 
 ## Ask before each connection
 

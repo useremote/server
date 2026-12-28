@@ -5,16 +5,15 @@ import { useEffect, useState } from "react";
 import { Badge } from "@cloudflare/kumo/components/badge";
 import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button, LinkButton } from "@cloudflare/kumo/components/button";
-import { Select } from "@cloudflare/kumo/components/select";
 import { Tabs } from "@cloudflare/kumo/components/tabs";
 import { ArrowSquareOutIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
-import { backend, REMOVE_AFTER, type PairingSetup, type RemoveAfter } from "../lib/backend";
+import { backend, type PairingSetup } from "../lib/backend";
 import { call } from "../lib/remote-backend";
 import { isAdmin, isOwner, mainAccess } from "../lib/access";
 import { AppLink } from "../lib/router";
+import { copyText } from "./common";
 import { openDialog, useStore } from "../lib/store";
 import { connectUnavailable, startConnect } from "../pages/connect";
-import { CopyButton } from "./common";
 
 type SetupStatus = { status: "waiting"; expiresIn: number } | { status: "expired" | "failed" } | { status: "added"; deviceId: string };
 
@@ -29,9 +28,33 @@ type Where = "this" | "another";
 
 function Download({ label = "Download Remote Connect" }: { label?: string }) {
   return (
-    <a className="flex items-center gap-1.5 justify-self-start text-base text-kumo-link hover:underline" href={HOST_DOWNLOAD} target="_blank" rel="noreferrer">
+    <a className="flex items-center gap-1.5 justify-self-start text-sm text-kumo-link hover:underline" href={HOST_DOWNLOAD} target="_blank" rel="noreferrer">
       <DownloadSimpleIcon aria-hidden />{label}
     </a>
+  );
+}
+
+function PairingCode({ code }: { code: string }) {
+  const [result, setResult] = useState("");
+  useEffect(() => {
+    if (!result) return;
+    const timer = setTimeout(() => setResult(""), 2500);
+    return () => clearTimeout(timer);
+  }, [result]);
+
+  const copy = async () => setResult(await copyText(code) ? "Copied" : "Select the code and copy it manually.");
+
+  return (
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
+      <p className="text-sm font-medium">Pairing code</p>
+      <div className="flex min-w-0 items-center gap-2 rounded-lg bg-kumo-recessed px-3 py-2 ring ring-kumo-line">
+        <span className="min-w-0 flex-1 select-all truncate font-mono text-sm" data-testid="setup-code">{code}</span>
+        <Button className="shrink-0" aria-label="Copy pairing code" onClick={() => void copy()}>
+          {result === "Copied" ? "Copied" : "Copy"}
+        </Button>
+      </div>
+      <span role="status" className={result && result !== "Copied" ? "text-sm text-kumo-danger" : "sr-only"}>{result}</span>
+    </div>
   );
 }
 
@@ -43,8 +66,6 @@ export function PairingSetupProgress({ open, where: start, onClose }: { open: bo
   const [status, setStatus] = useState<SetupStatus>();
   const [error, setError] = useState("");
   const [unreachable, setUnreachable] = useState(false);
-  const [removeAfter, setRemoveAfter] = useState<RemoveAfter>("never");
-  const [removeError, setRemoveError] = useState("");
   // Pair on this device was chosen, and when Remote Connect didn't answer in time, the other ways show.
   const [opened, setOpened] = useState(false);
   const [notOpened, setNotOpened] = useState(false);
@@ -56,7 +77,6 @@ export function PairingSetupProgress({ open, where: start, onClose }: { open: bo
 
   useEffect(() => {
     if (open) setWhere(start);
-    else setRemoveAfter("never");
   }, [open, start]);
 
   useEffect(() => {
@@ -71,7 +91,6 @@ export function PairingSetupProgress({ open, where: start, onClose }: { open: bo
     setUnreachable(false);
     setOpened(false);
     setNotOpened(false);
-    setRemoveError("");
     async function poll() {
       if (closed || !id) return;
       try {
@@ -91,7 +110,7 @@ export function PairingSetupProgress({ open, where: start, onClose }: { open: bo
       }
       timer = setTimeout(() => void poll(), 1000);
     }
-    void backend.createPairingCode(removeAfter).then(next => {
+    void backend.createPairingCode().then(next => {
       id = next.id;
       expiresAt = Date.now() + next.expiresIn * 1000;
       if (closed) {
@@ -117,19 +136,6 @@ export function PairingSetupProgress({ open, where: start, onClose }: { open: bo
     return () => clearTimeout(timer);
   }, [opened]);
 
-  const changeRemoveAfter = async (next: RemoveAfter) => {
-    const before = removeAfter;
-    setRemoveAfter(next);
-    setRemoveError("");
-    if (!setup || status?.status !== "waiting") return;
-    try {
-      await backend.setPairingRemoveAfter(setup.id, next);
-    } catch (failure) {
-      setRemoveAfter(before);
-      setRemoveError(failure instanceof Error ? failure.message : "Couldn't change it.");
-    }
-  };
-
   const online = !!device?.health && device.status !== "offline";
   const unavailable = device && connectUnavailable(device);
   const waiting = status?.status === "waiting";
@@ -144,10 +150,10 @@ export function PairingSetupProgress({ open, where: start, onClose }: { open: bo
         tabs={[{ value: "this", label: "This computer", className: "flex-1 justify-center" },
           { value: "another", label: "Another computer", className: "flex-1 justify-center" }]} />}
       {!added && blocked && <Banner variant="alert" title="This address only works on this computer"
-        description={'In Remote Server settings, turn on "Let devices on my home network connect directly" or connect your own domain. Then open the dashboard at its new address.'} />}
+        description={'In the Remote Server app, turn on "Let devices on my home network connect directly", or choose "Show me how" beside "Away from home". Then open the dashboard at its new address.'} />}
       {!added && where === "this" && (
         <div className="grid gap-3">
-          <p className="text-base text-kumo-subtle">Install Remote Connect, then pair. It asks you to confirm the dashboard address.</p>
+          <p className="text-sm text-kumo-subtle">Install Remote Connect on this computer. Choose Pair on this device, then check the address in Remote Connect and confirm.</p>
           <Download />
           {/* A link, so the browser hands it to Remote Connect. Nothing about it is sent anywhere else. */}
           {waiting && setup && (
@@ -158,48 +164,32 @@ export function PairingSetupProgress({ open, where: start, onClose }: { open: bo
           )}
           {waiting && notOpened && (
             <div className="grid gap-1.5 rounded-lg bg-kumo-recessed p-4 ring ring-kumo-line" data-testid="setup-fallback">
-              <p className="text-base font-medium">Remote Connect didn't open?</p>
-              <p className="text-base text-kumo-subtle">Install it with the link above, then choose Pair on this device again.</p>
+              <p className="text-sm font-medium">Remote Connect didn't open?</p>
+              <p className="text-sm text-kumo-subtle">Install it with the link above, then choose Pair on this device again.</p>
             </div>
           )}
         </div>
       )}
       {!added && where === "another" && !blocked && (
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
-          <p className="text-base text-kumo-subtle">On the other computer, install Remote Connect, choose Pair and paste this code. It works once.</p>
+          <p className="text-sm text-kumo-subtle">Install Remote Connect on the other computer. Choose Pair, paste this one-time code, then check the address and confirm. Keep this window open until pairing finishes.</p>
           <Download />
           {waiting && setup && (
-            <div className="grid gap-1.5">
-              <p className="text-base font-medium">Pairing code</p>
-              <div className="flex items-center gap-2 rounded-lg bg-kumo-recessed px-3 py-2 ring ring-kumo-line">
-                <span className="min-w-0 flex-1 select-all truncate font-mono text-sm" data-testid="setup-code" title="Pairing code">{setup.code}</span>
-                <CopyButton text={setup.code} label="Copy pairing code" />
-              </div>
-            </div>
+            <PairingCode key={setup.id} code={setup.code} />
           )}
-        </div>
-      )}
-      {!blocked && (waiting || !status) && !error && (
-        <div className="grid gap-1.5">
-          <Select label="Remove automatically after" className="w-full sm:w-56" items={REMOVE_AFTER} value={removeAfter}
-            disabled={!setup} onValueChange={value => { if (typeof value === "string" && value in REMOVE_AFTER) void changeRemoveAfter(value as RemoveAfter); }} />
-          <p className="text-sm text-kumo-subtle">{removeAfter === "never"
-            ? "The device stays paired until you remove it."
-            : "The device is removed after this time. Remote Connect asks its user before each connection."}</p>
-          {removeError && <p role="alert" className="text-sm text-kumo-danger">{removeError}</p>}
         </div>
       )}
       {!blocked && <div role="status" className="grid gap-1.5">
         {progress && <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={online ? "success" : "neutral"}>{progress}</Badge>
+          {online ? <Badge variant="success">{progress}</Badge> : <span className="text-sm font-medium">{progress}</span>}
           {added && device && <span className="min-w-0 break-all font-medium">{device.name}</span>}
         </div>}
-        {!setup && !error && <p className="text-base text-kumo-subtle">Getting a pairing code</p>}
-        {added && !online && <p className="text-base text-kumo-subtle">Keep Remote Connect open and connected. You can connect when the device comes online.</p>}
-        {online && unavailable && <p className="text-base text-kumo-subtle">{unavailable}</p>}
-        {waiting && unreachable && <p className="text-base text-kumo-subtle">Can't check pairing right now. Trying again automatically.</p>}
+        {!setup && !error && <p className="text-sm text-kumo-subtle">Getting a pairing code</p>}
+        {added && !online && <p className="text-sm text-kumo-subtle">Keep Remote Connect open and connected. You can connect when the device comes online.</p>}
+        {online && unavailable && <p className="text-sm text-kumo-subtle">{unavailable}</p>}
+        {waiting && unreachable && <p className="text-sm text-kumo-subtle">Can't check pairing right now. Trying again automatically.</p>}
       </div>}
-      {!blocked && waiting && <span role="timer" className="text-base text-kumo-subtle" data-testid="setup-expires">Code expires in {clock(status.expiresIn)}</span>}
+      {!blocked && waiting && <span role="timer" className="text-sm text-kumo-subtle" data-testid="setup-expires">Code expires in {clock(status.expiresIn)}</span>}
       {added && device && (
         <div className="flex flex-wrap items-center gap-2">
           {online && !unavailable && access && (
@@ -208,7 +198,7 @@ export function PairingSetupProgress({ open, where: start, onClose }: { open: bo
           {shareable && <Button onClick={() => openDialog("share", { deviceId: device.id })}>Share with...</Button>}
         </div>
       )}
-      {!blocked && error && <p role="alert" className="text-base text-kumo-danger">{error}</p>}
+      {!blocked && error && <p role="alert" className="text-sm text-kumo-danger">{error}</p>}
       {!blocked && (waiting || error || status?.status === "expired" || status?.status === "failed") && (
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="secondary" onClick={() => setRequest(value => value + 1)}>Get a new code</Button>

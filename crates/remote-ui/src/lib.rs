@@ -525,6 +525,8 @@ pub fn scroll_box<M: Clone>(cx: &mut Cx<M>, key: &str, kids: Vec<Node>) -> Node 
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
+    /// Good or neutral news.
+    Info,
     Alert,
     Error,
 }
@@ -532,6 +534,7 @@ pub enum Tone {
 /// Kumo's Banner as 2.20 draws it: tinted, an icon, a title, an optional description and actions.
 pub fn banner(tone: Tone, icon_name: &str, title: &str, description: Option<Node>, actions: Vec<Node>) -> Node {
     let tint = match tone {
+        Tone::Info => "bg-kumo-info-tint text-kumo-info",
         Tone::Alert => "bg-kumo-warning-tint text-kumo-warning",
         Tone::Error => "bg-kumo-danger-tint text-kumo-danger",
     };
@@ -554,9 +557,31 @@ pub fn banner(tone: Tone, icon_name: &str, title: &str, description: Option<Node
         .into()
 }
 
+/// A [`banner`] with a close button at its end, keyed `key`. Not for what must be dealt with: closing hides it only here.
+#[allow(clippy::too_many_arguments)]
+pub fn closable_banner<M: Clone>(cx: &mut Cx<M>, key: &str, close: M, tone: Tone, icon_name: &str, title: &str, description: Option<Node>, actions: Vec<Node>) -> Node {
+    // Level with the buttons, or else with the first line of text.
+    let x_class = if actions.is_empty() { "-my-0.5 -mr-1.5 flex shrink-0" } else { "-mr-1.5 flex shrink-0" };
+    let Node::El(root) = banner(tone, icon_name, title, description, actions) else { unreachable!("a banner is an element") };
+    cx.on_click(key, close);
+    let mut root = root;
+    let kids = std::mem::take(&mut root.children);
+    root.class = root.class.replace("flex-wrap items-center gap-y-2 ", "items-start gap-2 ");
+    let x = Button { variant: ButtonVariant::Ghost, size: Size::Sm, shape: ButtonShape::Square, aria_label: Some("Close".into()), ..Default::default() }
+        .icon_el(icon("x").class("size-4").class(match tone {
+            Tone::Info => "text-kumo-info",
+            Tone::Alert => "text-kumo-warning",
+            Tone::Error => "text-kumo-danger",
+        }));
+    root.child(div().class("flex min-w-0 flex-1 flex-wrap items-center gap-y-2").children(kids))
+        .child(div().class(x_class).child(btn(key, x)))
+        .into()
+}
+
 /// A banner's action button: secondary is an outline in the banner's colour, primary is filled with it.
 pub fn banner_action(tone: Tone, primary: bool, label: &str, icon_name: Option<&str>, busy: bool, disabled: bool) -> Button {
     let tok = match tone {
+        Tone::Info => "info",
         Tone::Alert => "warning",
         Tone::Error => "danger",
     };
@@ -577,6 +602,7 @@ pub fn banner_action(tone: Tone, primary: bool, label: &str, icon_name: Option<&
 /// hovered (`bg` at the top) included.
 pub fn banner_btn(key: &str, tone: Tone, b: Button) -> Node {
     let [ring, bg, start, end] = match tone {
+        Tone::Info => ["#1e40af", "#2563eb", "#1d4ed8", "#1e40af"].map(String::from),
         Tone::Alert => ["#8a4400", "#b35a00", "#a65300", "#994c00"].map(String::from),
         Tone::Error => {
             let tok = "var(--color-kumo-danger)";
@@ -609,7 +635,15 @@ pub enum DialogSize {
 
 /// Kumo's Dialog: a dimmed backdrop and the popup, keyed as a modal. `class` is what the app passes to
 /// `<Dialog className>`; `dismiss` is sent by Escape and by a press outside it.
-pub fn dialog<M: Clone>(cx: &mut Cx<M>, key: &str, size: DialogSize, class: &str, dismiss: Option<M>, children: Vec<Node>) -> Node {
+///
+/// What can be dismissed also has a close button in the corner, keyed `<key>-x`. It comes last, so Tab reaches what the
+/// dialog is about first.
+pub fn dialog<M: Clone>(cx: &mut Cx<M>, key: &str, size: DialogSize, class: &str, dismiss: Option<M>, mut children: Vec<Node>) -> Node {
+    if let Some(close) = dismiss.clone() {
+        let x = format!("{key}-x");
+        cx.on_click(&x, close);
+        children.push(div().class("absolute top-3 right-3 flex").child(btn(&x, ghost_icon(icon("x"), "Close"))).into());
+    }
     cx.modal(key, dismiss);
     cx.scroll(key);
     let w = match size {
@@ -639,15 +673,15 @@ pub fn dialog_heading(title: &str, description: Option<Node>) -> Node {
     match description {
         Some(d) => div()
             .class("grid gap-1.5")
-            .child(el("h2").class("text-pretty text-lg font-semibold").text(title))
+            .child(el("h2").class("pr-6 text-pretty text-lg font-semibold").text(title))
             .child(el("p").class("text-sm text-kumo-subtle").child(d))
             .into(),
-        None => div().class("grid gap-1.5").child(el("h2").class("text-pretty text-lg font-semibold").text(title)).into(),
+        None => div().class("grid gap-1.5").child(el("h2").class("pr-6 text-pretty text-lg font-semibold").text(title)).into(),
     }
 }
 
 pub fn dialog_title(title: &str) -> Node {
-    el("h2").class("text-pretty text-lg font-semibold").text(title).into()
+    el("h2").class("pr-6 text-pretty text-lg font-semibold").text(title).into()
 }
 
 /// Buttons at the end of a dialog.

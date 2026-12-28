@@ -133,6 +133,10 @@ pub enum Op {
     DomainOff,
     Links,
     LinksRefresh,
+    /// Looks whether this address works.
+    Look(String),
+    /// Looks again whether this one opens over https.
+    LinksAgain(String),
     Forget,
     /// Then opens this address.
     Trust(Option<String>),
@@ -166,6 +170,8 @@ pub enum Msg {
     Maximize,
     Close,
     CloseToast(u64),
+    /// Closes a banner, by its name in [`ServerView::closable`].
+    Hide(String),
     ToastTick,
     Copy(String, String),
     CopyReset(String),
@@ -210,13 +216,8 @@ pub enum Msg {
     CustomInput(String),
     CustomBlur,
     DraftPort(String),
-    /// Uses a link that was found, after checking that it reaches this server.
-    DomainUse(String),
-    /// Checks the connected domain again.
-    DomainConnect,
     /// Stops waiting for someone to sign in to a page in front of the domain.
     DomainCancel,
-    DomainOff,
     Address(address::Do),
     DraftLan(String),
     SignIn,
@@ -296,11 +297,11 @@ pub struct SettingsState {
     reset_on_config: bool,
 }
 
-/// Connecting the user's own domain.
+/// Switching to another address, or away from one.
 #[derive(Default)]
 pub struct DomainState {
+    /// Where to.
     pub value: String,
-    pub error: String,
     pub busy: bool,
     /// A sign-in page is in front: who shows it, and the address to open and sign in at.
     pub sign_in: Option<(String, String)>,
@@ -355,6 +356,8 @@ pub struct ServerView {
     pub name: &'static str,
     pub copied: Option<String>,
     pub toasts: Vec<Toast>,
+    /// Banners closed since what they say came up. One that goes away and comes back is shown again.
+    hidden: Vec<String>,
     next_toast: u64,
     pub maximized: bool,
     pub appearance: Appearance,
@@ -414,6 +417,7 @@ impl ServerView {
             name: "Remote Server",
             copied: None,
             toasts: vec![],
+            hidden: vec![],
             next_toast: 0,
             maximized: false,
             appearance: Appearance::System,
@@ -490,6 +494,28 @@ impl ServerView {
         let mut found: Vec<&Link> = self.links.iter().filter(|l| l.origin != used).collect();
         found.sort_by_key(|l| (!l.detected, !l.sure));
         found
+    }
+
+    /// The banners on Home that may be closed and have something to say now. The others say that the server doesn't work.
+    pub fn closable(&self) -> Vec<String> {
+        let running = self.running();
+        let mut out = vec![];
+        if self.restart_needed && running {
+            out.push("restart".to_string());
+        }
+        if self.checks.iter().flatten().any(|c| c.id == "firewall" && view::fixable(c)) {
+            out.push("firewall".into());
+        }
+        if self.status.as_ref().is_some_and(|s| running && s.mode == "lan" && s.origin.starts_with("https://localhost")) {
+            out.push("no-network".into());
+        }
+        out.extend(self.closable_addresses());
+        out
+    }
+
+    /// Whether the banner is one of them and wasn't closed.
+    pub(crate) fn shows(&self, name: &str) -> bool {
+        self.closable().iter().any(|n| n == name) && !self.hidden.iter().any(|n| n == name)
     }
 
     pub fn dirty(&self) -> bool {
@@ -684,17 +710,6 @@ impl ServerView {
         self.cli_owned(Op::SaveSettings, args);
     }
 
-    fn connect_domain(&mut self, wait: bool) {
-        self.domain.error.clear();
-        self.domain.notes.clear();
-        self.domain.busy = true;
-        let mut args = vec!["domain".to_string(), "connect".into(), self.domain.value.trim().into()];
-        if wait {
-            args.push("--wait".into());
-        }
-        self.cli_owned(Op::Domain, args);
-    }
-
     fn fix_next(&mut self, mut list: Vec<Check>) {
         if list.is_empty() {
             self.fixing = None;
@@ -824,6 +839,7 @@ impl ServerView {
                         self.refresh_status();
                         if restart {
                             self.restart_needed = true;
+                            self.hidden.retain(|h| h != "restart");
                         }
                     }
                     Err(e) => {
@@ -834,51 +850,14 @@ impl ServerView {
                     }
                 }
             }
-            Op::Domain => match r {
-                Ok(v) if v["state"] == "sign-in" => {
-                    let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
-                    self.domain.sign_in = Some((text("by"), text("url")));
-                    self.connect_domain(true);
-                }
-                r => {
-                    self.domain.busy = false;
-                    self.domain.sign_in = None;
-                    match r {
-                        Ok(v) => {
-                            self.domain.notes = parse(v["notes"].clone()).unwrap_or_default();
-                            self.restart_needed = false;
-                            self.tell("Your link is connected", None);
-                        }
-                        // Someone who chose Cancel knows.
-                        Err(e) if e.contains("Cancelled") => {}
-                        Err(e) => self.domain.error = e,
-                    }
-                    self.st.reset_on_config = true;
-                    self.refresh_config();
-                    self.refresh_status();
-                    self.run_checks();
-                }
-            },
+            Op::Domain => self.connect_reply(r),
+            Op::DomainOff => self.stop_reply(r),
+            Op::Look(origin) => self.look_reply(origin, r),
+            Op::LinksAgain(origin) => self.links_again_reply(origin, r),
             Op::Links => self.links_reply(r, false),
             Op::LinksRefresh => self.links_reply(r, true),
             Op::Forget => self.forget_reply(r, ctl),
             Op::Trust(open) => self.trust_reply(r, open),
-            Op::DomainOff => {
-                self.domain.busy = false;
-                match r {
-                    Ok(_) => {
-                        self.domain.value.clear();
-                        self.domain.notes.clear();
-                        self.restart_needed = false;
-                        self.tell("The link is disconnected", Some("Remote Server is on this computer only.".into()));
-                    }
-                    Err(e) => self.fail("The link wasn't disconnected", e),
-                }
-                self.st.reset_on_config = true;
-                self.refresh_config();
-                self.refresh_status();
-                self.run_checks();
-            }
             Op::CheckUpdate => {
                 self.updates.running = false;
                 if let Err(e) = r {
@@ -1035,6 +1014,7 @@ impl ServerView {
             Msg::Maximize => ctl.effect(Effect::ToggleMaximize),
             Msg::Close => ctl.effect(Effect::Close),
             Msg::CloseToast(id) => self.toasts.retain(|t| t.id != id),
+            Msg::Hide(name) => self.hidden.push(name),
             Msg::ToastTick => {
                 let now = Instant::now();
                 self.toasts.retain(|t| t.until.is_none_or(|u| u > now));
@@ -1254,26 +1234,7 @@ impl ServerView {
                 self.st.draft.port = v;
                 self.clear_errors();
             }
-            Msg::DomainUse(origin) => {
-                if !self.domain.busy {
-                    self.domain.value = origin;
-                    self.connect_domain(false);
-                }
-            }
-            Msg::DomainConnect => {
-                let used = self.config.as_ref().map(|c| c.settings.public_url.clone()).unwrap_or_default();
-                if !self.domain.busy && !used.is_empty() {
-                    self.domain.value = used;
-                    self.connect_domain(false);
-                }
-            }
             Msg::DomainCancel => self.cli_owned(Op::Ignore, vec!["domain".into(), "cancel".into()]),
-            Msg::DomainOff => {
-                if !self.domain.busy {
-                    self.domain.busy = true;
-                    self.cli_owned(Op::DomainOff, vec!["domain".into(), "disconnect".into()]);
-                }
-            }
             Msg::Address(what) => self.address(what, ctl),
             Msg::DraftLan(v) => {
                 ctl.focus(Some(&format!("lan-{v}")));
@@ -1325,6 +1286,11 @@ impl App for ServerView {
         self.maximized = ctl.is_maximized();
         let previous_toast = self.next_toast;
         self.handle(msg, ctl);
+        self.keep_looking();
+        if !self.hidden.is_empty() {
+            let now = self.closable();
+            self.hidden.retain(|h| now.contains(h));
+        }
         for next in self.toasts.iter().rev().take_while(|t| t.id > previous_toast).filter_map(|t| t.until) {
             ctl.after(next.saturating_duration_since(Instant::now()), Msg::ToastTick);
         }

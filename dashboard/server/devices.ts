@@ -23,6 +23,7 @@ import { filesDenied, filesServer, filesUpgrade, revalidateFiles } from "./files
 import { backgroundTune, focusStage, focusTimings, fullTune, HELD_REASON, Holds, readTune, sameTune, type Tune, type TuneCeiling } from "../src/lib/stream-focus.ts";
 import { adminsAddDevices, enrollUpgrade, mayAddDevices, pairingRoutes, removeAfterLabel, REMOVE_AFTER, type RemoveAfter } from "./pairing.ts";
 import { notify, pending, resolve } from "./notifications.ts";
+import { presence, sweepPresence } from "./presence.ts";
 import { keyframeRequests, viewerDelivery } from "./viewer-delivery.ts";
 import { blocks, mayTakeIdleSeat, type Media, type Seat } from "./sessions.ts";
 import { accessUntil, capabilities, devicePermissionRoutes, fullAccess, managesDevice, maxAccess, mayTerminal, permissionsFor, permitsLine, policy, type Capabilities } from "./permissions.ts";
@@ -65,6 +66,8 @@ function findSession(id: string | undefined) {
   for (const host of hosts.values()) for (const v of participantsOf(host)) if (v.id === id) return { host, v };
   return undefined;
 }
+/** The access levels as people see them. */
+const LEVEL: Record<Access, string> = { full: "Administrative", user: "Control", view: "View only" };
 const seatOf = (host: Host, v: Viewer): Seat => v === host.viewer && v.access !== "view" ? "control" : "view";
 /** A watcher never gets input, display changes, clipboard or files: those belong to the controller. */
 function watcherCaps(caps: Capabilities): Capabilities {
@@ -327,7 +330,7 @@ function promptOpened(deviceId: string, name: string, prompt: Prompt, isNew: boo
   if (isNew && d.owner) activity(d.owner.id, "Remote", "Device", prompt.kind === "consent" ? "Windows asked for permission" : "Windows asked for permission in a way only an Administrative session can answer", name, deviceId);
   const kind = prompt.kind === "consent" ? "approval" : "assistance";
   // A new picture is no news. One that can't be approved any more is.
-  const known = pending(promptKey(prompt.id)) && promptKinds.get(deviceId) === kind;
+  const known = (!isNew || pending(promptKey(prompt.id))) && promptKinds.get(deviceId) === kind;
   promptKinds.set(deviceId, kind);
   if (!known) notify([deviceOwner(d, deviceId)], { kind, key: promptKey(prompt.id), ref: prompt.id, deviceId, state: "pending", title: `Windows asks for permission on ${name}`,
     body: kind === "approval" ? "A program wants to make changes to this device." : "This prompt needs a password or can't be read. Answer it in an Administrative session." });
@@ -349,15 +352,6 @@ const answering = new Map<string, string>();
 
 /** The account that owns a device. */
 const deviceOwner = (d: AuthData, deviceId: string) => d.devices.find(x => x.id === deviceId)?.ownerId ?? "";
-
-/** Tells a device's owner it came online or went offline: one item per device, replaced each time. */
-function presence(deviceId: string, name: string, online: boolean) {
-  try {
-    const d = load();
-    if (!d.owner || !d.devices.some(x => x.id === deviceId)) return;
-    notify([deviceOwner(d, deviceId)], { kind: "presence", key: "presence:" + deviceId, deviceId, title: `${name} is ${online ? "online" : "offline"}` });
-  } catch { /* the account file is busy: presence is not worth failing for */ }
-}
 
 /**
  * One watcher leaves; the stream goes on for the others. `quiet` when the whole stream ends, which announces once.
@@ -532,6 +526,7 @@ export function revalidate() {
   const kept = new Set(holds.sessionIds());
   for (const id of heldViewers.keys()) if (!kept.has(id)) heldViewers.delete(id);
   sweepTemporary();
+  sweepPresence();
   try { syncApprovals(load()); } catch { /* the account file is unreadable: the next pass tries again */ }
   if (!hosts.size) return;
   try {
@@ -608,7 +603,7 @@ function register(socket: WebSocket, deviceId: string, owner: string, name: stri
     stop: h => stop(h, Close.hostOffline),
     presence(online) {
       activity(owner, name, "Device", online ? "Connected" : "Disconnected", name, deviceId, ip);
-      presence(deviceId, name, online);
+      presence(deviceId, online);
     },
     recheck: viewer => recheck(host, viewer),
     unpair() {
@@ -917,7 +912,7 @@ function attach(socket: WebSocket, token: string, deviceId: string, client: stri
       activity(viewer.owner, memberLabel(d, person.id), "User", `Approval requested for ${access} access`, device.name, deviceId, ip);
       // Shown to everyone who manages the device; the first answer resolves it for all of them.
       notify(managersOf(d, deviceId), { kind: "approval", key: "approval:" + id, ref: id, deviceId, state: "pending",
-        title: `${memberLabel(d, person.id)} asks to connect to ${device.name}`, body: access === "view" ? "View only" : access === "full" ? "Administrative" : "Control" });
+        title: `${memberLabel(d, person.id)} asks to connect to ${device.name}`, body: LEVEL[access] });
       socket.send(JSON.stringify({ pending: "approval" }));
       return;
     }
@@ -984,7 +979,7 @@ function begin(host: Host, viewer: Viewer, codec: string, options: string, displ
     delete host.viewer;
     return viewer.socket.close(1011, "Cannot record session");
   }
-  if (!restarted) activity(viewer.owner, viewer.user, "Session", viewer.access === "full" ? "Session started" : `Session started with ${viewer.access} access`, viewer.device, viewer.deviceId, viewer.ip);
+  if (!restarted) activity(viewer.owner, viewer.user, "Session", viewer.access === "full" ? "Session started" : `Session started with ${LEVEL[viewer.access]} access`, viewer.device, viewer.deviceId, viewer.ip);
   viewer.codec = codec;
   host.media = {};
   viewer.socket.send(JSON.stringify({ codec, sessionId: viewer.id, access: viewer.access, displayId, permissions: viewer.caps, liveTune: host.health?.liveTune === true, secureDesktop: host.health?.secureDesktop ?? null, permissionPrompts: promptsWork(viewer.deviceId) }));
@@ -1334,8 +1329,8 @@ export const deviceRoutes: Routes = {
         adminInput: host.health.adminInput, secureDesktop: host.health.secureDesktop } as Health;
       const system = systems.get(dev.id);
       const hw = manager ? system?.hardware : undefined;
-      const details = [["CPU", hw?.processor], ["GPU", hw?.graphics], ["Memory", hw?.ramMiB ? (hw.ramMiB / 1024).toFixed(1) + " GiB" : undefined],
-        ["Engine revision", hw?.engine?.slice(0, 12)], ["Connection", online ? "Dashboard relay" : undefined]].filter(([, value]) => value);
+      const details = [["Processor", hw?.processor], ["Graphics card", hw?.graphics], ["Memory", hw?.ramMiB ? (hw.ramMiB / 1024).toFixed(0) + " GB" : undefined],
+        ["Engine revision", hw?.engine?.slice(0, 12)], ["Connection", online ? "Through Remote Server" : undefined]].filter(([, value]) => value);
       // Fields nobody has reported stay empty, and the pages hide them. Streams always pass through this dashboard.
       return [{ id: dev.id, type: dev.type, name: dev.name,
         owns: dev.ownerId === account.id, manages: manager, owner: manager || server ? view.brief(dev.ownerId) : undefined, people: manager ? devicePeople(d, dev.id) : undefined, expiresAt: dev.expiresAt ? new Date(dev.expiresAt).toISOString() : null, askFirst: host?.health?.askFirst === true,
@@ -1351,7 +1346,7 @@ export const deviceRoutes: Routes = {
         // Every viewer sees what kind each display is and where it sits, so they can group and arrange them. The
         // owner-only virtual display offer is not part of it.
         displays: health && host?.health ? viewDisplays(host.health.monitors, host.health.virtualDisplay?.screens).map(d => ({ ...d, resolution: `${d.width} x ${d.height}` })) : undefined,
-        os: manager ? system?.os ?? "" : "", host: manager && system?.version ? "Remote " + system.version : "", pinned: false, address: "",
+        os: manager ? system?.os ?? "" : "", host: manager && system?.version ? "Remote Connect " + system.version : "", pinned: false, address: "",
         lastUsed: online ? new Date(host.seen).toISOString() : lastSeen.get(dev.id) ?? "",
         path: "Relayed", details, activity: events.filter(e => e.deviceId === dev.id).slice(0, 10).map(e => [e.text, e.time]) }];
     });
@@ -1499,7 +1494,7 @@ export const deviceRoutes: Routes = {
     const max = maxAccess(d, token, v.deviceId);
     if (!max || d.server.native_host_enabled === false ||
         rank(level) > rank(localMode(max, host.health))) throw denied();
-    if (!host.health?.liveAccess) throw new HttpError(409, "Update Remote on the host first.");
+    if (!host.health?.liveAccess) throw new HttpError(409, "Update Remote Connect on the device first.");
     if (rank(level) > rank(v.access)) {
       if (level === "full" || managesDevice(d, token, v.deviceId)) requireStepUp(d, token);
       else if (policy(d, v.deviceId).requireApproval && (!v.approved || rank(level) > rank(v.approved)))
@@ -1675,7 +1670,7 @@ export const deviceRoutes: Routes = {
     if (!live(host, v) || !v.pending) throw new HttpError(409, "That request ended before it was approved.");
     v.approved = v.access;
     const label = memberLabel(d, identity(v.token, d)!.id);
-    activity(d.owner.id, you.name, "User", `Approved ${label} with ${v.access} access`, v.device, v.deviceId, clientAddress(req));
+    activity(d.owner.id, you.name, "User", `Approved ${label} with ${LEVEL[v.access]} access`, v.device, v.deviceId, clientAddress(req));
     resolve("approval:" + v.id, "completed", you.name);
     proceed(host, v, v.pending.codec, v.pending.options, v.pending.displayId);
     send(res, 204);

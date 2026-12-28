@@ -565,6 +565,10 @@ test("personal settings are validated and isolated from the server and other use
     assert.equal((await api("/api/settings", "PUT", { instance_name: "Changed" }, member)).status, 404);
     assert.equal((await api("/api/devices/" + id, "PATCH", { name: "Changed" }, member)).status, 403);
     const dashboard = async (as: string) => (await api("/api/dashboard", "GET", undefined, as)).json() as Promise<{ personal: Record<string, unknown> }>;
+    // Preferences > Optimize for sends the bitrate profile along with the preset (src/lib/settings.ts changeSetting).
+    assert.equal((await api("/api/preferences", "PUT", { stream_preset: "quality", stream_bitrate_preset: "quality" }, other)).status, 200);
+    const streaming = (await dashboard(other)).personal;
+    assert.deepEqual([streaming.stream_preset, streaming.stream_bitrate_preset], ["quality", "quality"], "the engine's bitrate profile follows the preset");
     const personal = (await dashboard(member)).personal;
     assert.deepEqual([personal.theme, personal.fullscreen_on_start, personal.check_updates, personal.stream_fps, personal.mouse_sensitivity], ["light", false, false, 30, 1], "what the page no longer offers is ignored");
     assert.equal((await dashboard(other)).personal.theme, "system");

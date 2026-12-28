@@ -36,8 +36,19 @@ const SCENARIOS: &[(&str, &str)] = &[
     ("address-refused", "overview+local+found+refused"),
     ("address-proxy", "overview+proxy+found+untrusted"),
     ("address-broken", "overview+proxy+broken"),
+    ("address-broken-closed", "overview+proxy+broken+tail"),
+    ("address-plain", "overview+local+plain"),
+    ("address-guarded", "overview+proxy+guarded"),
+    ("address-stopped", "overview+proxy+tail+stopped"),
+    ("address-passkeys", "overview+local+found+passkeys"),
+    ("dialog-switch", "overview+found"),
+    ("dialog-switch-guarded", "overview+found+guarded+passkeys"),
+    ("dialog-stop-using", "overview+proxy"),
+    ("dialog-fix-address", "overview+proxy+broken"),
+    ("dialog-fix-plain", "overview+local+plain"),
+    ("dialog-away", "overview+local"),
+    ("dialog-away-cloudflare", "overview+local"),
     ("dialog-forget", "overview+local+found"),
-    ("dialog-forget-used", "overview+proxy"),
     ("dialog-trust", "overview+local+untrusted+owner"),
     ("settings-two", "settings+two"),
     ("settings-unsaved", "settings"),
@@ -60,8 +71,15 @@ fn firewall() -> Check {
 fn harness(name: &str, hash: &str) -> Harness {
     let (page, flags) = hash.split_once('+').unwrap_or((hash, ""));
     let steps: Vec<Msg> = match name {
-        "address-refused" => vec![Msg::DomainUse("https://remote.example.com".into())],
-        "dialog-forget" | "dialog-forget-used" => vec![Msg::Address(Do::ForgetAsk("https://remote.example.com".into()))],
+        "address-refused" | "address-passkeys" => vec![Msg::Address(Do::SwitchAsk("https://remote.example.com".into())), Msg::Address(Do::SwitchConfirm)],
+        "address-broken-closed" => vec![Msg::Hide("address-down".into())],
+        "dialog-switch" | "dialog-switch-guarded" => vec![Msg::Address(Do::SwitchAsk("https://remote.example.com".into()))],
+        "dialog-stop-using" => vec![Msg::Address(Do::StopAsk)],
+        "dialog-fix-address" => vec![Msg::Address(Do::Fix("https://remote.example.com".into()))],
+        "dialog-fix-plain" => vec![Msg::Address(Do::Fix(fixtures::PLAIN.into()))],
+        "dialog-away" => vec![Msg::Address(Do::Away)],
+        "dialog-away-cloudflare" => vec![Msg::Address(Do::Away), Msg::Address(Do::Way(1))],
+        "dialog-forget" => vec![Msg::Address(Do::ForgetAsk("https://remote.example.com".into()))],
         "dialog-trust" => vec![Msg::OpenDashboard("https://localhost:5173/#setup=1".into())],
         "setup-done" => vec![Msg::SetupGo, Msg::Tick],
         "settings-advanced" => vec![Msg::Advanced],
@@ -116,7 +134,9 @@ fn every_screen_draws_in_both_themes() {
                     png = screen.png_at(w, h);
                 }
                 if name.starts_with("address-") && size == "small" {
-                    screen.ui.scroll_to("main-overview", 170.0);
+                    // The ones about other addresses are further down.
+                    let below = matches!(name, "address-found" | "address-plain" | "address-refused" | "address-gone");
+                    screen.ui.scroll_to("main-overview", if below { 440.0 } else { 170.0 });
                     png = screen.png_at(w, h);
                 }
                 assert!(png.len() > 3000, "{name} drew next to nothing at {w}x{h}");

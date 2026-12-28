@@ -3,6 +3,7 @@ import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Select } from "@cloudflare/kumo/components/select";
+import { Tooltip } from "@cloudflare/kumo/components/tooltip";
 import { CheckIcon, MonitorIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { SelectWithCustom } from "@remote/ui/select-with-custom";
 import type { Screen, ViewDisplay } from "@remote/shared/displays";
@@ -13,6 +14,7 @@ import { isOwnerAccount } from "../lib/owner";
 import { commonSizes } from "../lib/settings";
 import { toasts, useStore } from "../lib/store";
 import type { Health } from "../lib/types";
+import { DialogClose } from "./common";
 
 const CUSTOM = "custom";
 const REFRESH_RATES = [30, 60, 75, 90, 120, 144, 165, 240];
@@ -60,7 +62,7 @@ function EditDisplayForm({ screen, label, onCancel, onApply }: {
   return (
     <div className="grid gap-5">
       <div>
-        <Dialog.Title className="text-lg font-semibold">Edit {label}</Dialog.Title>
+        <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Edit {label}</Dialog.Title>
         {/* The menus stay inside the dialog's focus boundary. */}
         <div ref={portal} className="relative z-10" />
       </div>
@@ -183,7 +185,7 @@ export function MonitorPicker({ id, selected, reason, offer }: {
   return (
     <>
       <DropdownMenu open={menuOpen} onOpenChange={open => { setMenuOpen(open); if (!open) setArmed(undefined); }}>
-        <DropdownMenu.Trigger render={<Button variant="ghost" shape="square" aria-label="Select monitor" icon={<MonitorIcon />} />} />
+        <Tooltip content="Monitors" side="bottom" render={<DropdownMenu.Trigger render={<Button variant="ghost" shape="square" aria-label="Select monitor" icon={<MonitorIcon />} />} />} />
         <DropdownMenu.Content align="end" className="max-h-[75svh] w-72 overflow-y-auto">
           <DropdownMenu.Group>
             <DropdownMenu.Label>Monitors</DropdownMenu.Label>
@@ -217,6 +219,7 @@ export function MonitorPicker({ id, selected, reason, offer }: {
               apply({ arrange: [next] });
               toasts.add({ title: `Updating ${editing.label}`, timeout: 4000 });
             }} />}
+          <DialogClose />
         </Dialog>
       </Dialog.Root>
     </>

@@ -1,7 +1,6 @@
 // Restart, sleep and shut down in the device menu, and the dialog that confirms them (server/power.ts).
 // The server offers only what the computer allows, so most items say why they are unavailable.
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
-import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
@@ -10,6 +9,7 @@ import { call } from "../lib/remote-backend";
 import { toasts } from "../lib/store";
 import type { Device } from "../lib/types";
 import { DeviceWakeItem } from "./device-wake";
+import { DialogClose, DismissibleBanner } from "./common";
 
 type Action = "restart" | "sleep" | "shutdown";
 type Availability = { available: boolean; reason?: string };
@@ -24,21 +24,21 @@ const ITEMS: { action: Action; label: string; icon: React.ReactElement }[] = [
 const COPY: Record<Action, { title: (name: string) => string; body: (name: string) => string; confirm: string; done: (name: string) => string }> = {
   restart: {
     title: name => `Restart ${name}?`,
-    body: name => `Restarting ${name} disconnects anyone streaming it. Apps with unsaved work can delay the restart.`,
+    body: name => `Restarting ${name} disconnects anyone using it from elsewhere. Apps with unsaved work can delay the restart.`,
     confirm: "Restart",
-    done: name => `${name} accepted the restart request`,
+    done: name => `${name} is restarting`,
   },
   sleep: {
     title: name => `Put ${name} to sleep?`,
-    body: name => `Putting ${name} to sleep disconnects anyone streaming it. Someone at the computer will need to wake it.`,
+    body: name => `Putting ${name} to sleep disconnects anyone using it from elsewhere. Someone at the computer will need to wake it.`,
     confirm: "Sleep",
-    done: name => `${name} accepted the sleep request`,
+    done: name => `${name} is going to sleep`,
   },
   shutdown: {
     title: name => `Shut down ${name}?`,
-    body: name => `Shutting down ${name} disconnects anyone streaming it. Someone at the computer will need to turn it back on.`,
+    body: name => `Shutting down ${name} disconnects anyone using it from elsewhere. Someone at the computer will need to turn it back on.`,
     confirm: "Shut down",
-    done: name => `${name} accepted the shutdown request`,
+    done: name => `${name} is shutting down`,
   },
 };
 
@@ -143,10 +143,10 @@ export function DevicePowerDialog() {
     <Dialog.Root role="alertdialog" open={t.open} onOpenChange={o => !o && !busy && close()}>
       <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-6 p-8">
         <div className="grid gap-1.5">
-          <Dialog.Title className="text-lg font-semibold">{copy.title(t.name)}</Dialog.Title>
-          <Dialog.Description className="text-sm text-kumo-subtle">{copy.body(t.name)}</Dialog.Description>
+          <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">{copy.title(t.name)}</Dialog.Title>
+          <Dialog.Description className="text-base text-kumo-subtle">{copy.body(t.name)}</Dialog.Description>
         </div>
-        {error && <Banner variant="error" size="sm" title={`Couldn't ${copy.confirm.toLowerCase()} ${t.name}`} description={error} />}
+        <DismissibleBanner show={!!error} variant="error" size="sm" title={t.action === "sleep" ? `Couldn't put ${t.name} to sleep` : `Couldn't ${copy.confirm.toLowerCase()} ${t.name}`} description={error} />
         <div className="flex justify-end gap-2">
           <Button onClick={close} disabled={busy}>
             Cancel
@@ -155,6 +155,7 @@ export function DevicePowerDialog() {
             {copy.confirm}
           </Button>
         </div>
+        <DialogClose disabled={busy} />
       </Dialog>
     </Dialog.Root>
   );

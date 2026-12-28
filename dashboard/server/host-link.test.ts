@@ -92,7 +92,8 @@ test("replacement retires the old connection even before its socket closes", () 
   second.socket.message("unpair");
   second.socket.emit("close");
   assert.equal(hosts.has("replace"), false);
-  assert.deepEqual(second.events, ["online", "consent", "offline"]);
+  // The computer was online all along, so the second connection announces nothing until it goes.
+  assert.deepEqual(second.events, ["consent", "offline"]);
 });
 
 test("one validated report updates all features without exposing their private fields", t => {

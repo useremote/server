@@ -23,21 +23,19 @@ export interface InviteRequest {
   delivery: "copy";
 }
 
-/** "Remove automatically after" for a computer paired with a code: never, or after 1 hour, 1 day or 7 days. */
+/** Automatic removal in device settings: never, or after 1 hour, 1 day or 7 days. */
 export type RemoveAfter = "never" | "1h" | "1d" | "7d";
 export const REMOVE_AFTER: Record<RemoveAfter, string> = { never: "Never", "1h": "1 hour", "1d": "1 day", "7d": "7 days" };
 
 /** A pairing code from Add device (RMT1-...), its remote-host://pair link, and how long it works. Secret: shown in the
  * dialog only, never stored or logged. */
 /** `elsewhere`: other computers can use the code. */
-export type PairingSetup = { elsewhere?: boolean; id: string; code: string; link: string; expiresIn: number; removeAfter: RemoveAfter; pinned: boolean };
+export type PairingSetup = { elsewhere?: boolean; id: string; code: string; link: string; expiresIn: number; pinned: boolean };
 
 export interface Backend {
   // devices
   /** A new pairing code for Add device, replacing this account's last one. May ask to confirm it's you first. */
-  createPairingCode(removeAfter: RemoveAfter): Promise<PairingSetup>;
-  /** Changes "Remove automatically after" while the code waits. */
-  setPairingRemoveAfter(id: string, removeAfter: RemoveAfter): Promise<void>;
+  createPairingCode(): Promise<PairingSetup>;
   /** Withdraws the code if it is still unused. Never fails. */
   cancelPairingCode(id: string): Promise<void>;
   /** Changes when a computer paired for a limited time is removed, or keeps it ("never"). May ask to confirm it's you. */
@@ -137,7 +135,14 @@ export interface Backend {
 
 export class NotConnectedError extends Error {
   constructor() {
-    super("No backend is connected yet.");
+    super("The dashboard isn't connected to Remote Server. Reload the page.");
+  }
+}
+
+/** The person closed "Confirm it's you". They know nothing changed, so no message follows. */
+export class ConfirmationCancelled extends Error {
+  constructor() {
+    super("You didn't confirm it's you, so nothing changed.");
   }
 }
 

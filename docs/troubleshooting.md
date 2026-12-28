@@ -52,7 +52,8 @@ Only one copy of the app runs for each Windows user, and opening it again shows 
 
 ## Your domain doesn't work
 
-- The app says whether the name doesn't exist, nothing answers, another program answers or WebSockets are blocked.
+- The app says what is wrong under **Address**, and **What to do** has the steps. **Check again** looks once more and changes nothing.
+- An address that starts with `http://` can't be used. Your tunnel or proxy has to serve https.
 - The tunnel or proxy has to send every path to `http://localhost:<port>` and pass WebSocket upgrades.
 - A computer stays offline behind a sign-in page such as Cloudflare Access, because Remote Connect can't sign in there.
 - `https://localhost:<port>` on the server's computer works even when the tunnel is down.

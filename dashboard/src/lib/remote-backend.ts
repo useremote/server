@@ -1,5 +1,5 @@
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
-import { notConnected, type Backend } from "./backend";
+import { ConfirmationCancelled, notConnected, type Backend } from "./backend";
 import { failed, getState, setState, snapshot } from "./store";
 import { authData, type ServerAuth } from "./snapshot";
 import { closeStream, connectStream, mountStream, sendKeys } from "./stream";
@@ -39,7 +39,7 @@ export async function withStepUp<T>(action: () => Promise<T>, reason = LASTING):
     return await action();
   } catch (e) {
     if (!(e instanceof ReverificationRequired) || !stepUpHandler) throw e;
-    if (!(await stepUpHandler(reason, e.proof))) throw new Error("You didn't confirm it's you, so nothing changed.");
+    if (!(await stepUpHandler(reason, e.proof))) throw new ConfirmationCancelled();
     // Asked again straight after confirming: the server wants more (a passkey or authenticator code), so say what.
     return action().catch(again => { throw again instanceof ReverificationRequired ? new Error(again.message) : again; });
   }
@@ -51,7 +51,7 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
     credentials: "same-origin",
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  }).catch(() => { throw new TypeError("Couldn't reach Remote Server. Check your connection, then try again."); });
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
   if (res.status === 403 && data?.reverify === true) throw new ReverificationRequired(typeof data.error === "string" ? data.error : "Confirm it's you.", typeof data.proof === "string" ? data.proof : undefined);
@@ -231,7 +231,7 @@ export async function setSessionAccess(sessionId: string, level: Access): Promis
   // The page asks first, so a revoked permission is said plainly instead of failing halfway.
   const deviceId = getState().sessions.find(s => s.id === sessionId)?.deviceId;
   if (deviceId && level !== "view" && !(await checkAllowed(deviceId, level === "full" ? "elevated" : "input")))
-    throw new Error("Your account can't use " + (level === "full" ? "elevated keys" : "Control") + " on this device any more.");
+    throw new Error("Your account can't use " + (level === "full" ? "Administrative mode" : "Control") + " on this device any more.");
   return withStepUp(() => change("POST", "/api/sessions/" + encodeURIComponent(sessionId) + "/access", { level }),
     "Confirm your identity to raise session access.");
 }
@@ -269,9 +269,8 @@ const devices = {
       "Handing over ownership is lasting, so confirm your identity first."), ({ me }) => (me ? { me } : {}));
     await snapshot.refresh();
   },
-  createPairingCode: removeAfter => withStepUp(() => call("POST", "/api/devices/codes", { removeAfter }),
+  createPairingCode: () => withStepUp(() => call("POST", "/api/devices/codes", {}),
     "Whoever uses this code pairs a device with your dashboard, so confirm your identity first."),
-  setPairingRemoveAfter: (id, removeAfter) => call("PATCH", "/api/devices/codes/" + encodeURIComponent(id), { removeAfter }),
   cancelPairingCode: id => call("DELETE", "/api/devices/codes/" + encodeURIComponent(id)).then(() => {}, () => {}),
   setDeviceExpiry: (id, removeAfter) => withStepUp(() => change("PATCH", "/api/devices/" + encodeURIComponent(id) + "/expiry", { removeAfter })),
   answerPrompt: (deviceId, id, approve) => withStepUp(() => call("POST", "/api/devices/" + encodeURIComponent(deviceId) + "/prompt", { id, approve }), ADMINISTRATOR),

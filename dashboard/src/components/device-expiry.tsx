@@ -29,7 +29,7 @@ export function DeviceExpiry({ device }: { device: Device }) {
             if (value === "never" && !device.expiresAt) return;
             setSaving(true);
             await run(() => backend.setDeviceExpiry(device.id, value as RemoveAfter), "Couldn't change when it's removed",
-              value === "never" ? "Device kept" : `Device removed after ${REMOVE_AFTER[value as RemoveAfter].toLowerCase()}`);
+              value === "never" ? "Device kept" : `This device will be removed in ${REMOVE_AFTER[value as RemoveAfter]}`);
             setSaving(false);
           }} />
       )}

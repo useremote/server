@@ -64,6 +64,11 @@ aside[data-state="collapsed"] [data-sidebar="footer"] {
 aside[data-state="collapsed"] [data-sidebar="menu-button"] {
   height: 40px;
 }
+/* Kumo marks a focused menu button by its text colour only, which can't be seen on this canvas. */
+[data-sidebar="menu-button"]:focus-visible {
+  outline: 2px solid var(--color-kumo-brand) !important;
+  outline-offset: -2px;
+}
 @media (prefers-reduced-motion: reduce) {
   [data-sidebar="menu-button"],
   .kumo-tabs-list > :not([role="tab"]),

@@ -2,6 +2,7 @@
 
 mod fixtures;
 use fixtures::Harness;
+use remote_server_view::address::Do;
 use remote_server_view::Msg;
 use remote_ui::kumo_native::accesskit::{Node, NodeId, Role, TreeUpdate};
 
@@ -44,13 +45,19 @@ fn controls(tree: &TreeUpdate) -> impl Iterator<Item = &(NodeId, Node)> {
 
 #[test]
 fn every_control_on_every_screen_has_a_name() {
-    let screens: [(&str, &str, Vec<Msg>); 16] = [
+    let screens: [(&str, &str, Vec<Msg>); 22] = [
         ("overview", "", vec![]),
         ("overview", "stopped+crash+gaveup", vec![]),
         ("overview", "settingserror+crash", vec![]),
         ("overview", "setup", vec![]),
         ("overview", "local+found+untrusted", vec![]),
         ("overview", "proxy+broken", vec![]),
+        ("overview", "proxy+broken", vec![Msg::Address(Do::Fix("https://remote.example.com".into()))]),
+        ("overview", "proxy+guarded+tail+gone", vec![]),
+        ("overview", "proxy+tail+stopped", vec![]),
+        ("overview", "found", vec![Msg::Address(Do::SwitchAsk("https://remote.example.com".into()))]),
+        ("overview", "local+plain", vec![Msg::Address(Do::Fix(fixtures::PLAIN.into()))]),
+        ("overview", "local", vec![Msg::Address(Do::Away)]),
         ("overview", "local+untrusted", vec![Msg::OpenDashboard("https://localhost:5173".into())]),
         ("help", "", vec![]),
         ("backups", "", vec![]),

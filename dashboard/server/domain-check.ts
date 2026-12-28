@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { writePrivateFile } from "./private-files.ts";
 
 export const CHECK_PATH = "/.well-known/remote-server/";
-const FILE = "domain-check.json", SEEN = "domain-seen";
+const FILE = "domain-check.json", SEEN = "domain-seen", PROBE = "domain-probe.json";
 /** How long a question is answered: enough to sign in to a page in front. */
 export const CHECK_MS = 5 * 60_000;
 
@@ -26,6 +26,24 @@ export function ask(dataDir: string, now = Date.now()): Question {
   writePrivateFile(join(dataDir, FILE), JSON.stringify(q));
   return q;
 }
+
+/**
+ * The question for only looking whether an address leads here. It is another one than `ask` gives out, and its arrival
+ * isn't noted: a look at the address in use must never finish the check of the one someone is signing in at.
+ */
+export function probe(dataDir: string, now = Date.now()): Question {
+  const kept = read(dataDir, PROBE);
+  if (kept && standing(kept, now)) return kept;
+  const q = { id: randomBytes(16).toString("hex"), answer: randomBytes(32).toString("hex"), until: now + CHECK_MS };
+  writePrivateFile(join(dataDir, PROBE), JSON.stringify(q));
+  return q;
+}
+
+function read(dataDir: string, file: string): Question | null {
+  try { return JSON.parse(readFileSync(join(dataDir, file), "utf8")) as Question; } catch { return null; }
+}
+/** Whether a kept question is whole and lasts long enough to ask again. */
+const standing = (q: Question, now: number) => q.until > now + 30_000 && /^[0-9a-f]{32}$/.test(q.id) && /^[0-9a-f]{64}$/.test(q.answer);
 
 export function forget(dataDir: string) {
   for (const f of [FILE, SEEN]) rmSync(join(dataDir, f), { force: true });
@@ -46,16 +64,20 @@ const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(
 /** The server's side. False when the path isn't this. `direct`: from this computer, past no proxy, which proves nothing. */
 export function answerCheck(req: IncomingMessage, res: ServerResponse, path: string, dataDir: string, direct: boolean): boolean {
   if (!path.startsWith(CHECK_PATH)) return false;
-  let q: Question | undefined;
-  try { q = JSON.parse(readFileSync(join(dataDir, FILE), "utf8")) as Question; } catch {}
+  const id = path.slice(CHECK_PATH.length);
+  const current = (file: string) => {
+    const q = read(dataDir, file);
+    return q && q.until > Date.now() && same(id, q.id) ? q : null;
+  };
+  const asked = current(FILE), q = asked ?? current(PROBE);
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Content-Type", "text/html; charset=utf-8");
-  if (req.method !== "GET" || !q || !(q.until > Date.now()) || !same(path.slice(CHECK_PATH.length), q.id)) {
+  if (req.method !== "GET" || !q) {
     res.statusCode = 404;
-    res.end("<!doctype html><title>Remote Server</title><p>This check has ended. Choose Connect in Remote Server again.</p>");
+    res.end("<!doctype html><title>Remote Server</title><p>This check has ended. Go back to Remote Server and choose the address again.</p>");
     return true;
   }
-  if (!direct) writePrivateFile(join(dataDir, SEEN), q.id);
+  if (asked && !direct) writePrivateFile(join(dataDir, SEEN), q.id);
   res.end(`<!doctype html><title>Remote Server</title><p>This address reaches your Remote Server. You can close this page.</p><!-- ${q.answer} -->`);
   return true;
 }
@@ -64,28 +86,34 @@ export type Outcome =
   | { state: "connected" }
   /** Something asks people to sign in before this server is reached. Only a browser can go on. */
   | { state: "sign-in"; by: string }
-  | { state: "failed"; detail: string };
+  | { state: "failed"; problem: Problem; detail: string };
+/** What is wrong with an address. domain-help.ts has what to do about each. */
+export type Problem =
+  /** The name isn't known. */ "name" | /** It opens over plain http only. */ "http" | "certificate" | /** No answer. */ "silent"
+  | /** The tunnel or proxy answers, and doesn't get through. */ "behind" | /** Something else opens. */ "other"
+  | /** WebSockets are blocked. */ "sockets";
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
-/** Asks the question through the domain. `local` is the address to point a tunnel at, for the messages. */
-export async function checkDomain(origin: string, q: Question, local: string, get: Fetch = fetch, sockets: (origin: string) => Promise<boolean> = socketsPass): Promise<Outcome> {
+/** Asks the question through the domain. */
+export async function checkDomain(origin: string, q: Question, get: Fetch = fetch, sockets: (origin: string) => Promise<boolean> = socketsPass): Promise<Outcome> {
   const name = new URL(origin).host;
-  const point = `Point your tunnel or proxy for ${name} at ${local}, then try again.`;
-  const failed = (detail: string): Outcome => ({ state: "failed", detail });
+  const failed = (problem: Problem, detail: string): Outcome => ({ state: "failed", problem, detail });
   let res: Response, body = "";
   try {
     res = await get(origin + CHECK_PATH + q.id, { redirect: "manual", signal: AbortSignal.timeout(12_000), headers: { accept: "text/html" } });
     body = (await res.text()).slice(0, 20_000);
   } catch (e) {
     const code = String((e as { cause?: { code?: string } }).cause?.code ?? (e as Error).name);
-    if (/ENOTFOUND|EAI_AGAIN|ENODATA/.test(code)) return failed(`${name} doesn't exist yet. Add it to your domain first, then try again.`);
-    if (/CERT|SELF_SIGNED|TLS|SSL|ALTNAME|UNABLE_TO/.test(code)) return failed(`${name} has no valid certificate. Set up https for it in your tunnel or proxy, then try again.`);
-    return failed(`${name} didn't answer. Check that your tunnel or proxy is running. ${point}`);
+    if (/ENOTFOUND|EAI_AGAIN|ENODATA/.test(code)) return failed("name", `${name} couldn't be found on the internet.`);
+    // What answers a TLS handshake with something else speaks plain http.
+    if (/WRONG_VERSION_NUMBER|PACKET_LENGTH_TOO_LONG|HTTP_REQUEST|EPROTO/.test(code)) return failed("http", insecure(name));
+    if (/CERT|SELF_SIGNED|TLS|SSL|ALTNAME|UNABLE_TO/.test(code)) return failed("certificate", `${name} has no valid security certificate, so browsers warn about it or don't open it.`);
+    return failed("silent", `${name} didn't answer.`);
   }
   if (res.status === 200 && body.includes(q.answer)) {
     return await sockets(origin) ? { state: "connected" }
-      : failed(`${name} reaches this server but blocks live connections. Turn on WebSockets in your proxy, then try again.`);
+      : failed("sockets", `${name} opens Remote Server, but blocks the live connection it needs (WebSockets).`);
   }
   let to: URL | undefined;
   try { to = new URL(res.headers.get("location") ?? "", origin); } catch {}
@@ -93,9 +121,10 @@ export async function checkDomain(origin: string, q: Question, local: string, ge
     return { state: "sign-in", by: to.hostname.endsWith(".cloudflareaccess.com") ? "Cloudflare Access" : to.hostname };
   if (res.status === 401 || res.status === 407 || (res.status === 403 && res.headers.has("www-authenticate"))) return { state: "sign-in", by: name };
   if ([502, 503, 504].includes(res.status) || (res.status >= 520 && res.status <= 530))
-    return failed(`${name} answers, but can't reach this server. ${point}`);
-  return failed(`${name} opens something else, not this Remote Server. ${point}`);
+    return failed("behind", `${name} answers, but can't reach Remote Server on this computer.`);
+  return failed("other", `${name} opens something else, not this Remote Server.`);
 }
+export const insecure = (name: string) => `${name} opens without a secure connection (https), which Remote Server needs.`;
 
 /**
  * Whether the way there passes WebSocket upgrades, which every session needs. The server refuses an upgrade without a
@@ -120,13 +149,10 @@ function socketsPass(origin: string): Promise<boolean> {
   });
 }
 
-/** The question still being answered, or a new one, so a check that runs meanwhile doesn't end the other. */
+/** The question still being answered, or a new one. */
 export function currentQuestion(dataDir: string, now = Date.now()): Question {
-  try {
-    const q = JSON.parse(readFileSync(join(dataDir, FILE), "utf8")) as Question;
-    if (q.until > now + 30_000 && /^[0-9a-f]{32}$/.test(q.id) && /^[0-9a-f]{64}$/.test(q.answer)) return q;
-  } catch {}
-  return ask(dataDir, now);
+  const q = read(dataDir, FILE);
+  return q && standing(q, now) ? q : ask(dataDir, now);
 }
 
 const VERIFIED = "domain.json";

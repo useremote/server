@@ -30,6 +30,10 @@ const MAX_PER_MEMBER = 50;
 const KEEP_MS = 30 * 86_400_000;
 /** Keys of the items about an account waiting for approval: this, then the account's id. */
 export const ACCOUNT = "account:";
+/** Where the file keeps what presence.ts remembers. Not a member: older versions skip a value that isn't a list. */
+const PRESENCE = "$presence";
+export type PresenceMemory = Record<string, { told: boolean; away?: number; name?: string }>;
+let remembered: PresenceMemory = {};
 const lists = new Map<string, Note[]>();
 let loaded = false;
 const file = () => process.env.REMOTE_NOTIFICATIONS_FILE ?? join(dataDirOf(config.authFile), "notifications.json");
@@ -42,6 +46,8 @@ function ensure() {
     if (!existsSync(path)) return;
     const saved = JSON.parse(readFileSync(path, "utf8")) as Record<string, Note[]>;
     const now = Date.now();
+    const kept = (saved as Record<string, unknown>)[PRESENCE];
+    if (kept && typeof kept === "object" && !Array.isArray(kept)) remembered = kept as PresenceMemory;
     for (const [member, notes] of Object.entries(saved)) {
       if (!Array.isArray(notes)) continue;
       // A restart ends every pending request: nothing on disk can still be acted on. Accounts waiting for approval are
@@ -53,14 +59,18 @@ function ensure() {
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
+function write() {
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  try { writePrivateFile(file(), JSON.stringify({ ...Object.fromEntries(lists), [PRESENCE]: remembered })); } catch { /* kept in memory */ }
+}
 function save() {
   if (saveTimer) return;
-  saveTimer = setTimeout(() => {
-    saveTimer = undefined;
-    try { writePrivateFile(file(), JSON.stringify(Object.fromEntries(lists))); } catch { /* kept in memory */ }
-  }, 200);
+  saveTimer = setTimeout(write, 200);
   saveTimer.unref();
 }
+// A change right before the server stops is not lost.
+process.on("exit", () => { if (saveTimer) write(); });
 
 /** Open event streams, by member. */
 const streams = new Map<string, Set<{ res: ServerResponse; token: string }>>();
@@ -84,16 +94,16 @@ function push(member: string) {
 
 /**
  * Tells these members. With a key, an earlier item of the same key is replaced (one item per approval request or per
- * device's presence), so repeats never pile up.
+ * device's presence), so repeats never pile up. `at` is when it happened, if that wasn't now. Newest first.
  */
-export function notify(members: Iterable<string>, note: Omit<Note, "id" | "createdAt" | "read" | "state"> & { state?: NoteState }) {
+export function notify(members: Iterable<string>, note: Omit<Note, "id" | "createdAt" | "read" | "state"> & { state?: NoteState }, at = Date.now()) {
   ensure();
   const now = Date.now();
   for (const member of new Set(members)) {
     if (!member) continue;
     const list = (lists.get(member) ?? []).filter(n => !(note.key && n.key === note.key) && now - n.createdAt < KEEP_MS);
-    list.unshift({ ...note, state: note.state ?? "info", id: randomBytes(9).toString("base64url"), createdAt: now, read: false });
-    lists.set(member, list.slice(0, MAX_PER_MEMBER));
+    list.unshift({ ...note, state: note.state ?? "info", id: randomBytes(9).toString("base64url"), createdAt: at, read: false });
+    lists.set(member, list.sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_PER_MEMBER));
     push(member);
   }
   save();
@@ -132,6 +142,50 @@ export function noted() {
   return [...lists.keys()];
 }
 
+/** The newest item with this key, whoever has it. */
+export function latestNote(key: string): Note | undefined {
+  ensure();
+  return [...lists.values()].flat().filter(n => n.key === key).sort((a, b) => b.createdAt - a.createdAt)[0];
+}
+
+/** Drops the items `gone` picks, from everyone's list. */
+export function dropNotes(gone: (note: Note) => boolean) {
+  ensure();
+  for (const [member, list] of lists) {
+    const left = list.filter(n => !gone(n));
+    if (left.length === list.length) continue;
+    lists.set(member, left);
+    save();
+    push(member);
+  }
+}
+
+/** The device these items are about has another name now. */
+export function renameNotes(key: string, from: string, to: string) {
+  ensure();
+  for (const [member, list] of lists) {
+    const mine = list.filter(n => n.key === key && n.title.startsWith(from + " "));
+    if (!mine.length) continue;
+    for (const n of mine) n.title = to + n.title.slice(from.length);
+    save();
+    push(member);
+  }
+}
+
+/** What presence.ts remembers about devices, kept in the same file. */
+export function presenceMemory(): PresenceMemory {
+  ensure();
+  return remembered;
+}
+export function remember(next: PresenceMemory) {
+  ensure();
+  remembered = next;
+  save();
+}
+
+/** A request that still waits for this person's answer. Only answering it, or its end, takes it off the list. */
+const needsAnswer = (n: Note) => n.state === "pending" && n.kind === "approval";
+
 /** Drops everything for a member whose account is gone. */
 export function forget(member: string) {
   ensure();
@@ -159,6 +213,28 @@ export const notificationRoutes: Routes = {
     const ids = Array.isArray(body?.ids) && body.ids.length <= MAX_PER_MEMBER && body.ids.every(id => typeof id === "string") ? new Set(body.ids as string[]) : undefined;
     if (!ids && body?.all !== true) throw new HttpError(400, "Say which notifications were read.");
     for (const n of lists.get(who.id) ?? []) if (body.all === true || ids!.has(n.id)) n.read = true;
+    save();
+    push(who.id);
+    send(res, 200, view(who.id));
+  },
+  // Deletes this person's own copy. A request that still needs their answer stays.
+  "DELETE /api/notifications/:id": async (req, res, params) => {
+    ensure();
+    const who = me(req);
+    const list = lists.get(who.id) ?? [];
+    const note = list.find(n => n.id === params.id);
+    if (note && needsAnswer(note)) throw new HttpError(409, "Answer this request first.");
+    if (note) {
+      lists.set(who.id, list.filter(n => n !== note));
+      save();
+      push(who.id);
+    }
+    send(res, 200, view(who.id));
+  },
+  "DELETE /api/notifications": async (req, res) => {
+    ensure();
+    const who = me(req);
+    lists.set(who.id, (lists.get(who.id) ?? []).filter(needsAnswer));
     save();
     push(who.id);
     send(res, 200, view(who.id));

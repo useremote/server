@@ -3,7 +3,6 @@ import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
 import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Input } from "@cloudflare/kumo/components/input";
-import { Tooltip } from "@cloudflare/kumo/components/tooltip";
 import {
   DotsThreeIcon,
   FolderIcon,
@@ -12,31 +11,15 @@ import {
 } from "@phosphor-icons/react";
 import type { Device, DeviceType } from "../lib/types";
 import { navigate } from "../lib/router";
-import { actions, closeDialog, deviceById, useStore } from "../lib/store";
+import { actions, closeDialog, deviceById, isMine, useStore } from "../lib/store";
 import { deviceIcons } from "../lib/icons";
-import { ConfirmDialog, cx, req } from "./common";
+import { ConfirmDialog, DialogClose, cx, req } from "./common";
 import { DevicePowerDialog, DevicePowerItems } from "./device-power";
 import { DeviceWakeDialog } from "./device-wake";
 import { StepUpDialog } from "./confirm-identity";
 import { PairingSetupProgress } from "./pairing-setup";
 import { InviteDialog } from "./invite-dialog";
 import { ShareDialog } from "./share-computer";
-
-// ---------- features Remote doesn't have yet ----------
-
-const NOT_AVAILABLE = "Not available yet in Remote.";
-
-/**
- * A control that does nothing yet. It is disabled and says why on hover and keyboard focus.
- * Disabled elements fire no pointer events, so the tooltip hangs off a focusable wrapper.
- */
-export function NotAvailable({ children, reason = NOT_AVAILABLE }: { children: React.ReactNode; reason?: string }) {
-  return (
-    <Tooltip content={reason} render={<span tabIndex={0} className="inline-flex rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-brand" />}>
-      {children}
-    </Tooltip>
-  );
-}
 
 // ---------- the More menu used in rows and the device header ----------
 
@@ -77,7 +60,7 @@ function useDialog(kind: string) {
 function DialogHeader({ title, description }: { title: string; description?: string }) {
   return (
     <div className="grid gap-1.5">
-      <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
+      <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">{title}</Dialog.Title>
       {description && <Dialog.Description className="text-base text-kumo-subtle">{description}</Dialog.Description>}
     </div>
   );
@@ -103,7 +86,7 @@ function DeviceConfirms() {
         onConfirm={() => {
           if (!xd) return;
           return actions.removeDevice(xd.id).then(ok => {
-            if (ok && window.location.pathname.startsWith(`/devices/${xd.id}`)) navigate("/devices");
+            if (ok && window.location.pathname.startsWith(`/devices/${xd.id}`)) navigate("/devices", { leave: true });
           });
         }}
       />
@@ -187,6 +170,7 @@ function EditDeviceDialog() {
             Save
           </Button>
         </Actions>
+        <DialogClose />
       </Dialog>
     </Dialog.Root>
   );
@@ -202,6 +186,7 @@ function AddDeviceDialog() {
         <DialogHeader title="Add device" description="The device you add needs Remote Connect, a small app that lets it accept connections." />
         <PairingSetupProgress open={d.open} where={d.payload.where === "another" ? "another" : "this"} onClose={closeDialog} />
         <Actions><Button onClick={closeDialog}>Close</Button></Actions>
+        <DialogClose />
       </Dialog>
     </Dialog.Root>
   );
@@ -213,15 +198,17 @@ function SimpleConfirms() {
   const devices = useStore((s) => s.devices);
   const ses = sessions.find((s) => s.id === disconnect.payload.sessionId);
   const dev = devices.find((x) => x.id === ses?.deviceId);
+  const mine = !!ses && isMine(ses);
   return (
     <>
       <ConfirmDialog
         {...disconnect}
-        title={ses?.pending ? `Deny ${ses.user}'s connection request?` : `Disconnect ${ses?.user ?? "this session"}?`}
+        title={ses?.pending ? `Deny ${ses.user}'s connection request?` : mine ? "End your session?" : `End ${ses?.user ?? "this person"}'s session?`}
         description={ses?.pending
           ? `${ses.user} will need a new approval to connect to ${dev?.name ?? "the device"}.`
-          : `Their session on ${dev?.name ?? "the device"} ends right away. They can connect again if they still have access.`}
-        confirm={ses?.pending ? "Deny request" : "Disconnect"}
+          : mine ? `You are disconnected from ${dev?.name ?? "the device"} right away. You can connect again.`
+          : `They are disconnected from ${dev?.name ?? "the device"} right away. They can connect again if they still have access.`}
+        confirm={ses?.pending ? "Deny request" : "End session"}
         onConfirm={() => actions.disconnect(disconnect.payload.sessionId)}
       />
     </>

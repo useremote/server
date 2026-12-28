@@ -1,14 +1,14 @@
 //! What the window draws for the current state. Class strings follow what Kumo 2.20 rendered for the earlier web
 //! window, so both look the same.
 
-use crate::address::{self, anywhere, target};
+use crate::address;
 use crate::info::about;
 use crate::*;
 use remote_ui::kumo::components::{input_classes, Button, ButtonVariant, Radio, RadioAppearance, RadioItem, Size};
 use remote_ui::kumo::node::{div, el, icon, span, El, Node};
 use remote_ui::kumo_native::ui::Cx;
 use remote_ui::{
-    appearance_row, banner, banner_action, banner_btn, btn, button, card, control_row, destructive, dialog, dialog_actions, dialog_heading, dot, format_uptime,
+    appearance_row, banner, banner_action, banner_btn, btn, button, card, closable_banner, control_row, destructive, dialog, dialog_actions, dialog_heading, dot, format_uptime,
     ghost_icon, icon_button, nav_row, primary, row, section, title_bar_with, DialogSize, TitleMsgs, Tone, UpdateState, Updates,
 };
 
@@ -123,7 +123,7 @@ fn field(cx: &mut Cx<Msg>, key: &str, label: Option<&str>, value: &str, placehol
     root.into()
 }
 
-fn segmented(cx: &mut Cx<Msg>, key: &str, legend: Option<&str>, options: &[(String, String)], value: &str, pick: impl Fn(&str) -> Msg) -> Node {
+pub(crate) fn segmented(cx: &mut Cx<Msg>, key: &str, legend: Option<&str>, options: &[(String, String)], value: &str, pick: impl Fn(&str) -> Msg) -> Node {
     let mut r = Radio::new(options.iter().map(|(v, l)| RadioItem::new(l.clone(), v.clone())).collect()).appearance(RadioAppearance::Segmented).horizontal().value(value);
     r.legend = legend.map(String::from);
     remote_ui::radio(cx, key, r, |i| pick(&options[i].0))
@@ -286,9 +286,12 @@ fn with_update(v: &ServerView, cx: &mut Cx<Msg>, mut home: Vec<Node>) -> Vec<Nod
 // ------------------------------------------------------------------ overview
 
 fn restart_banner(v: &ServerView, cx: &mut Cx<Msg>) -> Option<Node> {
-    (v.restart_needed && v.running()).then(|| {
+    v.shows("restart").then(|| {
         cx.on_click("apply-now", Msg::RestartServer);
-        banner(
+        closable_banner(
+            cx,
+            "close-restart",
+            Msg::Hide("restart".into()),
             Tone::Alert,
             "warning-circle",
             "Restart the server to use the new network settings",
@@ -334,9 +337,12 @@ fn overview(v: &ServerView, cx: &mut Cx<Msg>, s: &Status) -> Vec<Node> {
     }
     out.extend(restart_banner(v, cx));
     let blocked = v.checks.as_deref().unwrap_or_default().iter().find(|c| c.id == "firewall" && fixable(c));
-    if let (Some(check), false) = (blocked, v.fixing.is_some()) {
+    if let (Some(check), false) = (blocked.filter(|_| v.shows("firewall")), v.fixing.is_some()) {
         cx.on_click("allow-firewall", Msg::FixAsk(vec![check.clone()]));
-        out.push(banner(
+        out.push(closable_banner(
+            cx,
+            "close-firewall",
+            Msg::Hide("firewall".into()),
             Tone::Alert,
             "warning-circle",
             "Windows Firewall is blocking your other devices",
@@ -365,16 +371,19 @@ fn overview(v: &ServerView, cx: &mut Cx<Msg>, s: &Status) -> Vec<Node> {
             vec![banner_btn("crash-help", Tone::Error, banner_action(Tone::Error, false, "Diagnostics", None, false, false))],
         ));
     }
-    // A tunnel someone already set up. Links only seen in a request wait in the list below.
-    let unused = v.config.as_ref().is_some_and(|c| c.settings.mode != "proxy") && !v.domain.busy && v.domain.error.is_empty();
-    if let Some(l) = v.other_links().first().filter(|l| l.sure && l.detected && unused && running) {
-        cx.on_click("open-links", Msg::Address(address::Do::Show(l.origin.clone())));
-        out.push(banner(
-            Tone::Alert,
+    // A tunnel someone already set up. Addresses only seen in a request wait in the list below.
+    let idle = !v.domain.busy && !v.busy() && v.address.attempt.is_none();
+    if let Some(l) = v.ready_link().filter(|_| idle && v.shows("address-ready")) {
+        cx.on_click("use-ready", Msg::Address(address::Do::SwitchAsk(l.origin.clone())));
+        out.push(closable_banner(
+            cx,
+            "close-address-ready",
+            Msg::Hide("address-ready".into()),
+            Tone::Info,
             "link",
-            &format!("{} leads to this server", l.origin.trim_start_matches("https://")),
-            Some(text(format!("Found in {}.", l.by))),
-            vec![banner_btn("open-links", Tone::Alert, banner_action(Tone::Alert, false, "Review", None, false, false))],
+            "You can open the dashboard on your other devices",
+            Some(text(format!("{} is ready to use.", address::host(&l.origin)))),
+            vec![banner_btn("use-ready", Tone::Info, banner_action(Tone::Info, false, "Use this address", None, false, false))],
         ));
     }
     if s.address_changed_from.is_some() {
@@ -387,8 +396,8 @@ fn overview(v: &ServerView, cx: &mut Cx<Msg>, s: &Status) -> Vec<Node> {
             vec![banner_btn("address-seen", Tone::Alert, banner_action(Tone::Alert, false, "OK", None, false, false))],
         ));
     }
-    if running && s.mode == "lan" && s.origin.starts_with("https://localhost") {
-        out.push(banner(Tone::Alert, "warning-circle", "This computer isn't connected to a network", None, vec![]));
+    if v.shows("no-network") {
+        out.push(closable_banner(cx, "close-no-network", Msg::Hide("no-network".into()), Tone::Alert, "warning-circle", "This computer isn't connected to a network", None, vec![]));
     }
 
     let target = s.setup_url.clone().unwrap_or_else(|| s.origin.clone());
@@ -480,7 +489,7 @@ fn setup(v: &ServerView, cx: &mut Cx<Msg>, c: &ConfigInfo) -> Node {
             action_row(cx, "Runs on this computer at", Some(local), vec![]),
             setting_row(cx, "setup-startup", sign_in, !v.setup.manual_start, Msg::SetupAtSignIn),
         ]));
-        items.push(el("p").class("m-0 text-sm text-kumo-subtle").text(format!("{} The link shows up under Address.", anywhere(&target(c)))).into());
+        items.push(el("p").class("m-0 text-sm text-kumo-subtle").text("You can also open it on your phone and away from home. Set that up later, under Address.").into());
         cx.on_click("setup-go", Msg::SetupGo);
         items.push(
             div()
@@ -498,7 +507,7 @@ fn problem(c: &Check) -> bool {
     c.status == "warn" || c.status == "fail"
 }
 
-fn fixable(c: &Check) -> bool {
+pub(crate) fn fixable(c: &Check) -> bool {
     c.fix.is_some() && problem(c)
 }
 

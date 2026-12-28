@@ -173,33 +173,6 @@ fn an_update_is_checked_then_confirmed_before_installing() {
 }
 
 #[test]
-fn a_domain_is_connected_only_after_it_reached_the_server() {
-    let used = || Msg::DomainUse("https://remote.example.com".into());
-    let mut h = Harness::new("overview", "local+found+refused");
-    let offered: Vec<&str> = h.ui.app.other_links().iter().map(|l| l.origin.as_str()).collect();
-    assert_eq!(offered, ["https://remote.example.com", "https://old.example.com"], "what a tunnel names comes first");
-    let connects = |h: &Harness| h.server.calls.lock().unwrap().iter().filter(|(_, a)| a["args"][1] == "connect").count();
-    assert_eq!(connects(&h), 0, "a link that was found is only offered");
-    h.send(used());
-    assert!(h.ui.app.domain.error.contains("not this Remote Server"), "{}", h.ui.app.domain.error);
-    assert!(!h.ui.app.domain.busy);
-
-    // A sign-in page in front: the address to open shows at once, while the server waits for it.
-    let mut h = Harness::new("overview", "local+found+guarded");
-    h.ui.send(used());
-    let answer = h.queue.borrow_mut().remove(0);
-    h.ui.send(answer);
-    assert_eq!(h.ui.app.domain.sign_in.as_ref().map(|s| s.0.as_str()), Some("Cloudflare Access"));
-    assert!(h.ui.app.domain.busy);
-    if let Some(out) = std::env::var_os("REMOTE_PARITY_OUT") {
-        std::fs::create_dir_all(&out).unwrap();
-        std::fs::write(std::path::Path::new(&out).join("address-sign-in.png"), h.png()).unwrap();
-    }
-    h.settle();
-    assert!(!h.ui.app.domain.busy && h.ui.app.domain.sign_in.is_none() && h.ui.app.domain.error.is_empty());
-}
-
-#[test]
 fn setup_asks_nothing_and_runs_on_this_computer() {
     let mut h = Harness::new("overview", "setup");
     h.send(Msg::SetupGo);
@@ -293,4 +266,28 @@ fn the_whole_dashboard_address_shows_in_the_smallest_window() {
         assert!(text.contains(address), "{address} is cut: {text}");
         assert!(right <= 560.0 - 32.0, "{address} runs out of the card: {right}");
     }
+}
+
+#[test]
+fn a_closed_banner_stays_closed_until_it_comes_up_again() {
+    let mut h = Harness::new("overview", "");
+    h.png();
+    let shown = |h: &mut Harness, key: &str| { h.png(); center(h.ui.laid().unwrap(), key).is_some() };
+    assert!(shown(&mut h, "close-firewall"));
+    h.send(Msg::Hide("firewall".into()));
+    assert!(!shown(&mut h, "close-firewall"));
+    // Fixed, then blocked again.
+    let checks = h.ui.app.checks.take();
+    h.send(Msg::None);
+    h.ui.app.checks = checks;
+    h.send(Msg::None);
+    assert!(shown(&mut h, "close-firewall"));
+}
+
+#[test]
+fn a_server_that_does_not_work_keeps_its_banner() {
+    let mut h = Harness::new("overview", "settingserror+stopped+crash+gaveup");
+    h.png();
+    assert!(center(h.ui.laid().unwrap(), "close-settings-error").is_none());
+    assert!(h.ui.app.closable().iter().all(|c| c == "firewall"), "{:?}", h.ui.app.closable());
 }

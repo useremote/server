@@ -3,16 +3,16 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { arrived, CHECK_PATH, type Outcome, type Question } from "../dashboard/server/domain-check.ts";
+import { arrived, CHECK_PATH, forget, type Outcome, type Question } from "../dashboard/server/domain-check.ts";
 import { defaultSettings, primaryLanAddress, readSettings, writeSettings } from "../dashboard/server/server-config.ts";
 import { findLinks } from "../dashboard/server/links.ts";
-import { connectDomain, disconnectDomain, domainOrigin, forgetDomain, forgettable, inUse } from "./domain.ts";
+import { checkAddress, connectDomain, disconnectDomain, domainOrigin, forgetDomain, forgettable, inUse, listAddresses } from "./domain.ts";
 import { serverState, startServer, stopServer, type Paths } from "./lifecycle.ts";
 
 const PORT = 5396, LOCAL = `http://localhost:${PORT}`, DOMAIN = "https://remote.example.com";
 const deps = (check: (q: Question) => Promise<Outcome>, sleep = async () => {}) => ({ check: (_o: string, q: Question) => check(q), sleep });
 const none = { look: async () => [] };
-const failed: Outcome = { state: "failed", detail: "remote.example.com opens something else." };
+const failed: Outcome = { state: "failed", problem: "other", detail: "remote.example.com opens something else." };
 
 test("people type a domain with or without https", () => {
   for (const v of ["remote.example.com", " https://remote.example.com/ ", "https://remote.example.com"]) assert.equal(domainOrigin(v), DOMAIN);
@@ -50,6 +50,37 @@ test("a domain is saved only once it reached this server", { timeout: 180_000 },
     assert.equal(serverState(dir).state, "running");
     assert.equal((await fetch(LOCAL + "/api/auth/session")).status, 200, "this computer still opens it locally");
     assert.ok(!arrived(dir, { id, answer: "", until: 0 }), "the question is gone");
+
+    // Checked again, it stays as it is: nobody is cut off.
+    const running = serverState(dir).pid;
+    assert.equal((await connectDomain(paths, DOMAIN, {}, deps(async () => ({ state: "connected" })))).state, "connected");
+    assert.equal(serverState(dir).pid, running);
+
+    // A failed switch leaves the working address untouched, however it fails.
+    const OTHER = "https://pc.tail1.ts.net:8443", files = () => ["server.json", "domain.json", "links.json"].map((f) => readFileSync(join(dir, f), "utf8"));
+    const kept = files();
+    for (const [why, dep] of [[/something else/, deps(async () => failed)], [/Cancelled/, deps(guarded, async () => forget(dir))]] as const) {
+      await assert.rejects(connectDomain(paths, OTHER, { wait: true }, dep), why);
+      assert.deepEqual([files(), serverState(dir).pid], [kept, running], String(why));
+    }
+    // Also when the server can't start with the new one: it is back on the old one.
+    process.env.REMOTE_TRUST_PROXY = "1";
+    const start = deps(async () => { process.env.REMOTE_HOST = "0.0.0.0"; return { state: "connected" }; });
+    try {
+      await assert.rejects(connectDomain(paths, OTHER, {}, start), /didn't start with pc\.tail1\.ts\.net:8443/);
+    } finally { delete process.env.REMOTE_TRUST_PROXY; delete process.env.REMOTE_HOST; }
+    assert.deepEqual(files(), kept);
+    await startServer(paths);
+
+    // Looking changes nothing, and says what to do about plain http without asking the address.
+    const http = { origin: OTHER, by: "Tailscale", sure: true, insecure: "http://pc.tail1.ts.net:8443", serve: 443 };
+    const look = { look: async () => [http], check: async (): Promise<Outcome> => { throw new Error("asked"); } };
+    const seen = await checkAddress(paths, OTHER, look);
+    assert.ok(seen.state === "failed" && seen.problem === "http" && seen.help.steps[0]!.copy === `tailscale serve --bg ${PORT}`, JSON.stringify(seen));
+    assert.equal((await listAddresses(paths, look)).find((l) => l.origin === OTHER)?.problem, "http");
+    const used = await checkAddress(paths, DOMAIN, { check: async () => ({ state: "sign-in", by: "Cloudflare Access" }), look: none.look });
+    assert.ok(used.used && used.state === "sign-in" && used.passed);
+    assert.deepEqual(files(), kept);
 
     assert.equal((await disconnectDomain(paths)).origin, `https://localhost:${PORT}`);
     assert.equal(mode(), "local");

@@ -180,7 +180,7 @@ test("network details and Wake are for the device's managers", async () => {
   assert.equal(s.info?.fastStartup, true);
   assert.ok(s.warnings.some(w => /Fast Startup/.test(w)));
   assert.equal(s.available, false);
-  assert.match(s.reason ?? "", /Let this computer wake others/);
+  assert.match(s.reason ?? "", /Wake other computers on this network/);
   assert.equal((await wake(id, owner, {})).status, 400, "needs the dialog's confirmation");
 
   // A computer that stops sharing its details has them removed.

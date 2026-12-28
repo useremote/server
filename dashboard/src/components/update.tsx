@@ -3,12 +3,11 @@ import { Badge } from "@cloudflare/kumo/components/badge";
 import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button, LinkButton } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
-import { Select } from "@cloudflare/kumo/components/select";
 import { Tooltip } from "@cloudflare/kumo/components/tooltip";
 import { ArrowCircleUpIcon, ArrowClockwiseIcon, WarningCircleIcon } from "@phosphor-icons/react";
-import { CHANNELS, CHANNEL_INFO, buildLabel, isChannel, parseNotes, type Channel, type Inline } from "@remote/shared/releases";
-import { SettingRow, SettingsSection } from "./common";
-import { call, withStepUp } from "../lib/remote-backend";
+import { CHANNEL_INFO, buildLabel, parseNotes, type Inline } from "@remote/shared/releases";
+import { DialogClose, SettingRow, SettingsSection } from "./common";
+import { call } from "../lib/remote-backend";
 import { actions, getState, snapshot, useStore } from "../lib/store";
 import { formatDate, formatDateTime, formatTime } from "../lib/clock";
 import type { Release, ReleaseCheck } from "../lib/types";
@@ -153,7 +152,7 @@ function ReleaseButton({ tooltipSide }: { tooltipSide?: "top" | "right" }) {
       <Tooltip content={label} side={tooltipSide} render={<Button variant="ghost" shape="square" aria-label={label} icon={icon} onClick={openDialog} />} />
       <Dialog.Root open={open} onOpenChange={setOpen}>
         <Dialog size="lg" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-6 p-8">
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-3 pr-4">
             <div className="grid flex-1 gap-1.5">
               <Dialog.Title className="text-lg font-semibold">{latest ? "New version available" : "Updates"}</Dialog.Title>
               <Dialog.Description className="text-base text-kumo-subtle">
@@ -193,17 +192,13 @@ function ReleaseButton({ tooltipSide }: { tooltipSide?: "top" | "right" }) {
             <span className="flex-1" />
             <Button onClick={() => setOpen(false)}>Close</Button>
           </div>
+          <DialogClose />
         </Dialog>
       </Dialog.Root>
     </>
   );
 }
 
-/**
- * Settings > General, owner only: the installed version and the channel it was built from, and the release channel to
- * follow. Switching to a more stable channel offers nothing older: the dashboard keeps its version until that channel
- * has a newer one.
- */
 export function UpdateChannelSection({ locked = false }: { locked?: boolean }) {
   const admin = useStore((s) => isAdmin(s.me));
   return admin ? <ChannelSection locked={locked} /> : null;
@@ -211,53 +206,14 @@ export function UpdateChannelSection({ locked = false }: { locked?: boolean }) {
 
 function ChannelSection({ locked }: { locked: boolean }) {
   const check = useStore((s) => s.releases);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
   useEffect(() => {
     if (!locked && !check?.channel) void snapshot.keep(call<ReleaseCheck>("GET", "/api/update"), (releases) => ({ releases })).catch(() => {});
   }, []);
-  const channel: Channel = check?.channel ?? "stable";
   const build = check?.buildChannel;
-
-  const choose = async (value: unknown) => {
-    if (locked || !isChannel(value) || value === channel) return;
-    setSaving(true);
-    setError("");
-    try {
-      // A less stable channel needs a recent sign-in; the server asks and this retries once after confirming.
-      const put = () => call<ReleaseCheck>("PUT", "/api/update/channel", { channel: value });
-      await snapshot.keep(withStepUp(put, "Following less tested releases needs a recent sign-in."), (releases) => ({ releases }));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
   return (
     <SettingsSection title="Updates">
       <SettingRow label="Installed version">
         <span className="text-base text-kumo-default">{check?.current && build ? buildLabel(check.current, build) : "Unknown"}</span>
-      </SettingRow>
-      <SettingRow label="Update channel" help={error || (build === "development" ? CHANNEL_INFO.development.description : CHANNEL_INFO[channel].description)}>
-        <Select<Channel>
-          aria-label="Update channel"
-          className="w-56"
-          value={channel}
-          disabled={locked || saving || !check?.channel}
-          loading={saving}
-          renderValue={(value) => CHANNEL_INFO[value].label}
-          onValueChange={(value) => void choose(value)}
-        >
-          {CHANNELS.map((c) => (
-            <Select.Option key={c} value={c}>
-              <span className="grid gap-0.5 py-0.5">
-                <span>{CHANNEL_INFO[c].label}</span>
-                <span className="text-sm text-kumo-subtle">{CHANNEL_INFO[c].description}</span>
-              </span>
-            </Select.Option>
-          ))}
-        </Select>
       </SettingRow>
     </SettingsSection>
   );

@@ -52,7 +52,7 @@ try {
     const link = await add.getByRole("link", { name: "Pair on this device" }).getAttribute("href");
     assert.match(link, /^remote-host:\/\/pair\?k=RMT1-[A-Za-z0-9_-]+$/);
     assert.equal(await add.getByRole("textbox").count(), 0, "no field to type a code into");
-    await add.getByText("Remove automatically after").first().waitFor();
+    assert.equal(await add.getByRole("combobox").count(), 0);
     for (const gone of ["My computer is showing a code", "Certificate fingerprint", "Check the computer's code", "Open in Remote Connect"])
       assert.equal(await add.getByText(gone, { exact: false }).count(), 0, gone);
     await shot("add-device-" + width);
@@ -72,12 +72,8 @@ try {
   const pairLink = await pairing.getByRole("link", { name: "Pair on this device" }).getAttribute("href");
   const code = new URL(pairLink).searchParams.get("k");
   assert.match(code, /^RMT1-/);
-  // Remove automatically after 1 day: applies to the code that waits.
-  await pairing.getByRole("combobox", { name: "Remove automatically after" }).click();
-  await page.getByRole("option", { name: "1 day" }).click();
-  await pairing.getByText("Remote Connect asks its user before each connection.", { exact: false }).waitFor();
   const enrolled = await redeem(origin.replace("http:", "ws:"), code, { name: "Studio laptop", type: "laptop" });
-  assert.ok(enrolled.expiresAt && enrolled.expiresAt > Date.now() + 23 * 3_600_000);
+  assert.equal(enrolled.expiresAt, undefined);
   await pairing.getByText(/^(Device added|Online)$/).waitFor();
   await pairing.getByText("Studio laptop").waitFor();
   await shot("add-device-added");
@@ -85,7 +81,11 @@ try {
   assert.equal(added?.ownerId, load().owner.userId ?? load().owner.id, "owned by the account that made the code");
   await assert.rejects(redeem(origin.replace("http:", "ws:"), code), { code: 4003 }, "used once");
   await page.keyboard.press("Escape");
-  await page.getByTestId("device-expires").first().waitFor();
+  // A device stays until someone chooses an end for it, and then its row says so.
+  assert.equal(await page.getByTestId("device-expires").count(), 0);
+  update(d => { d.devices.find(x => x.id === added.id).expiresAt = Date.now() + 86_400_000; });
+  await page.reload();
+  await page.getByTestId("device-expires").filter({ hasText: "Paired until" }).waitFor();
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto(origin + "/devices/" + "a".repeat(32) + "/settings");
   await button("Edit").click();

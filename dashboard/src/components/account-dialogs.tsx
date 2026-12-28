@@ -3,7 +3,7 @@ import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
 import { Input } from "@cloudflare/kumo/components/input";
 import { Text } from "@cloudflare/kumo/components/text";
-import { CopyableValue } from "./common";
+import { CopyableValue, DialogClose } from "./common";
 
 /** What a username can be. The server checks again, and also that nobody else has it or reserved it. */
 export const USERNAME_HELP = "Use 3 to 32 letters, digits, dots, hyphens or underscores, starting with a letter or digit.";
@@ -22,13 +22,13 @@ export function UsernameDialog({ open, onOpenChange, current, who, onSave }: {
   const [busy, setBusy] = useState(false);
   useLayoutEffect(() => { if (open) setValue(current); }, [open, current]);
   const next = value.trim().toLowerCase();
-  const problem = next && next !== current && !validUsername(next) ? USERNAME_HELP : next === current ? "That is already the username." : "";
+  const problem = next && next !== current && !validUsername(next) ? USERNAME_HELP : "";
   function show(open: boolean) {
     if (busy) return;
     onOpenChange(open);
   }
   async function save() {
-    if (!next || problem) return;
+    if (!next || next === current || problem) return;
     setBusy(true);
     const saved = await onSave(next);
     setBusy(false);
@@ -39,7 +39,7 @@ export function UsernameDialog({ open, onOpenChange, current, who, onSave }: {
       <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 sm:p-8">
         <form className="grid gap-6" onSubmit={e => { e.preventDefault(); void save(); }}>
           <div className="grid gap-1.5">
-            <Dialog.Title className="text-lg font-semibold">Change {who ? `${who}'s` : "your"} username</Dialog.Title>
+            <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Change {who ? `${who}'s` : "your"} username</Dialog.Title>
             <Dialog.Description className="text-base text-kumo-subtle">
               {who ? "They" : "You"} sign in with the new username from now on. The old one is kept on the account and nobody else can take it for 30 days. Everything {who ? "they have" : "you have"} stays as it is.
             </Dialog.Description>
@@ -48,9 +48,10 @@ export function UsernameDialog({ open, onOpenChange, current, who, onSave }: {
             error={problem && value ? problem : undefined} onChange={e => setValue(e.currentTarget.value)} autoFocus />
           <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" disabled={busy} onClick={() => show(false)}>Cancel</Button>
-            <Button type="submit" variant="primary" loading={busy} disabled={busy || !next || !!problem}>Change username</Button>
+            <Button type="submit" variant="primary" loading={busy} disabled={busy || !next || next === current || !!problem}>Change username</Button>
           </div>
         </form>
+        <DialogClose disabled={busy} />
       </Dialog>
     </Dialog.Root>
   );
@@ -90,7 +91,7 @@ export function DeleteAccountDialog({ open, onOpenChange, username, name, own, d
     <Dialog.Root open={open} onOpenChange={show}>
       <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-5 p-6">
         <div className="grid gap-1.5">
-          <Dialog.Title className="text-lg font-semibold">{own ? "Delete your account?" : `Delete ${name}'s account?`}</Dialog.Title>
+          <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">{own ? "Delete your account?" : `Delete ${name}'s account?`}</Dialog.Title>
           <Dialog.Description className="text-base text-kumo-subtle">
             {own ? "You lose" : "They lose"} access to every device right away. This can't be undone.
           </Dialog.Description>
@@ -113,6 +114,7 @@ export function DeleteAccountDialog({ open, onOpenChange, username, name, own, d
             Delete account
           </Button>
         </div>
+        <DialogClose disabled={busy} />
       </Dialog>
     </Dialog.Root>
   );

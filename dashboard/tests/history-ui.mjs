@@ -52,7 +52,7 @@ try {
   await page.getByRole("combobox", { name: "Disconnect reason" }).click();
   await page.getByRole("option", { name: "Idle timeout" }).click();
   assert.equal(await rowsShown(), 1);
-  await page.getByLabel("Local start date").fill("2000-01-01");
+  await page.getByLabel("Date", { exact: true }).fill("2000-01-01");
   assert.equal(await rowsShown(), 0);
   await page.reload();
   await page.getByRole("tab", { name: "Security" }).waitFor();
@@ -107,7 +107,8 @@ try {
   await page.waitForURL("**/history/security");
   await page.locator("tbody").getByText("Session record deleted").waitFor();
   await page.locator("tbody").getByText("Session history cleared").waitFor();
-  await page.getByText("Owner signed in").first().waitFor();
+  await page.locator("tbody").getByText("Signed in").first().waitFor();
+  assert.equal(await page.getByText("Owner signed in").count(), 0, "account kinds stay out of the text");
   assert.equal(await page.getByText("Device updated").count(), 0);
   await shot("history-security-1280");
   await page.setViewportSize({ width: 390, height: 800 });

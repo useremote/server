@@ -233,7 +233,7 @@ test("who owns what is for the Owner and the device's managers, and people it is
   assert.deepEqual(await row("helper", "maker"), [[pc], undefined], "a manager of the device");
   assert.deepEqual(await row("outsider", "maker"), [[], undefined]);
   const [mine] = (await board("maker")).devices, [seen] = (await board("guest")).devices;
-  assert.deepEqual([mine!.os, mine!.host, (mine!.settings as { encoder_gpu: string }).encoder_gpu], ["Windows 11", "Remote 1.2.3", "auto"]);
+  assert.deepEqual([mine!.os, mine!.host, (mine!.settings as { encoder_gpu: string }).encoder_gpu], ["Windows 11", "Remote Connect 1.2.3", "auto"]);
   assert.deepEqual([seen!.os, seen!.host, seen!.settings, seen!.policy], ["", "", { displayId: 1, video_codec: "hevc" }, { privacy: { files: true } }]);
   host.terminate();
 });

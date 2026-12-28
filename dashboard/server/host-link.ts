@@ -55,7 +55,8 @@ export function connectHost(deviceId: string, socket: WebSocket, credentialHash:
     previous.socket.close(Close.replaced, "Replaced by a new connection");
     disconnect(previous);
   }
-  device.presence(true);
+  // A connection that replaces another one changes nothing: the device was online all along.
+  else device.presence(true);
   const host: Host = {
     socket, credentialHash, seen: Date.now(), watchers: [], requestKeyframe: device.requestKeyframe,
     power: { actions: [] }, wake: { adapters: [], relay: false },

@@ -202,16 +202,11 @@ test("Admins add devices while the Owner's policy allows it; Users never do", as
 
 test("a temporary device is removed when its time ends, and its credential stops working", async () => {
   verify();
-  const issued = await issueCode(base, origin, owner, { removeAfter: "7d" });
-  assert.equal(issued.removeAfter, "7d");
-  // The choice can change while the code waits.
-  assert.equal((await call("/api/devices/codes/" + issued.id, "PATCH", { removeAfter: "1h" })).status, 204);
-  assert.equal((await call("/api/devices/codes/" + issued.id, "PATCH", { removeAfter: "2h" })).status, 400);
-  const before = Date.now();
+  const issued = await issueCode(base, origin, owner);
   const { deviceId, credential, expiresAt } = await redeem(ws, issued.code, { name: "Visitor laptop" });
-  assert.ok(expiresAt! >= before + 3_600_000 && expiresAt! <= Date.now() + 3_600_000, "one hour, sent to the computer");
-  assert.equal(load().devices.find(d => d.id === deviceId)?.expiresAt, expiresAt);
-  assert.ok(journal().includes("Temporary device paired, removed after 1 hour"));
+  assert.equal(expiresAt, undefined);
+  assert.equal(load().devices.find(d => d.id === deviceId)?.expiresAt, undefined);
+  assert.equal((await call("/api/devices/" + deviceId + "/expiry", "PATCH", { removeAfter: "1h" })).status, 204);
   const host = await connect(deviceId, credential);
   const closed = once(host, "close");
   offset += 3_600_001;
@@ -222,7 +217,8 @@ test("a temporary device is removed when its time ends, and its credential stops
 
 test("changing when a device is removed is for its owner, or the server Owner when it is shared with them, after a recent sign-in, and is journaled", async () => {
   verify();
-  const { deviceId } = await pairDevice(base, origin, admin, "Admin temp", "desktop", { removeAfter: "1d" });
+  const { deviceId } = await pairDevice(base, origin, admin, "Admin temp", "desktop");
+  assert.equal((await call("/api/devices/" + deviceId + "/expiry", "PATCH", { removeAfter: "1d" }, admin)).status, 204);
   assert.equal((await call(`/api/devices/${deviceId}/expiry`, "PATCH", { removeAfter: "never" }, member)).status, 403, "Users never may");
   verify(Date.now() - 24 * 3600_000);
   assert.equal((await call(`/api/devices/${deviceId}/expiry`, "PATCH", { removeAfter: "never" }, admin)).status, 403);

@@ -7,6 +7,7 @@ import { Select } from "@cloudflare/kumo/components/select";
 import { isAdmin, userAccessLabel } from "../lib/access";
 import { actions, closeDialog, openDialog, useStore } from "../lib/store";
 import type { Device, User } from "../lib/types";
+import { DialogClose } from "./common";
 
 /** Accounts that can be given this device: approved, not yourself, and without access or ownership already. */
 export function shareCandidates(users: User[], device: Device) {
@@ -42,7 +43,7 @@ export function ShareDialog() {
     <Dialog.Root open={open && !!device} onOpenChange={next => !next && !saving && closeDialog()}>
       <Dialog size="base" className="grid max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto p-5 sm:p-8">
         <div className="grid gap-1.5">
-          <Dialog.Title className="break-words text-lg font-semibold">Share {device?.name}</Dialog.Title>
+          <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Share {device?.name}</Dialog.Title>
           <Dialog.Description className="text-base text-kumo-subtle">
             {people.length ? "Give someone with an account access, or invite someone new." : admin ? "Invite someone to give them access to this device." : "Ask an Admin to invite the person you want to share it with."}
           </Dialog.Description>
@@ -59,6 +60,7 @@ export function ShareDialog() {
           {admin && <Button disabled={saving} variant={people.length ? "secondary" : "primary"} onClick={() => openDialog("invite", { deviceId: device!.id })}>Invite someone</Button>}
           {people.length > 0 && <Button variant="primary" disabled={!person} loading={saving} onClick={() => void share()}>Share</Button>}
         </div>
+        <DialogClose disabled={saving} />
       </Dialog>
     </Dialog.Root>
   );

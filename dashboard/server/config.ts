@@ -13,8 +13,6 @@
 //   REMOTE_SESSION_HOURS  How long a sign-in lasts. Default 24.
 //   REMOTE_UPDATE_REPO    The GitHub repository whose releases the update check reads. Default useremote/server.
 //   REMOTE_UPDATE_TOKEN   A GitHub token that can read that repository's releases. Needed while it is private.
-//   REMOTE_UPDATE_CHANNEL stable or dev: the release channel to follow until the owner picks one in
-//                         Settings. Default: the build's own channel, or stable.
 //   REMOTE_RELEASE_PUBLIC_KEY, REMOTE_RELEASE_MLDSA65_PUBLIC_KEY
 //                         The stable key set's raw public keys (base64): stable releases are listed only when both
 //                         verify. Default: the keys in packages/shared/releases.ts.
@@ -24,7 +22,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { authFilePath, dataDirOf, localhostOrigin, readSettings, resolveNetwork } from "./server-config.ts";
-import { CHANNELS, PRERELEASE_MLDSA65_KEY, PRERELEASE_SIGNING_KEYS, RELEASE_MLDSA65_KEY, RELEASE_SIGNING_KEYS, isChannel, type BuildChannel, type Channel, type KeySet } from "@remote/shared/releases";
+import { PRERELEASE_MLDSA65_KEY, PRERELEASE_SIGNING_KEYS, RELEASE_MLDSA65_KEY, RELEASE_SIGNING_KEYS, isChannel, type BuildChannel, type KeySet } from "@remote/shared/releases";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const packageVersion = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version?: string }).version ?? "0.0.0";
@@ -39,12 +37,6 @@ function readBuild(): { version: string; channel: BuildChannel } {
 }
 const build = readBuild();
 
-function presetChannel(): Channel | undefined {
-  const value = process.env.REMOTE_UPDATE_CHANNEL?.trim().toLowerCase();
-  if (!value) return undefined;
-  if (!isChannel(value)) throw new Error(`REMOTE_UPDATE_CHANNEL must be one of ${CHANNELS.join(", ")}.`);
-  return value;
-}
 const authFile = authFilePath();
 const settings = readSettings(dataDirOf(authFile)).settings;
 const network = resolveNetwork(settings);
@@ -84,8 +76,6 @@ export const config = {
   version: build.version,
   /** What this build was made as: stable, dev or development (build.mjs). */
   buildChannel: build.channel,
-  /** REMOTE_UPDATE_CHANNEL: the channel to follow until the owner picks one. */
-  updateChannel: presetChannel(),
   updateRepo: process.env.REMOTE_UPDATE_REPO || "useremote/server",
   updateToken: process.env.REMOTE_UPDATE_TOKEN || process.env.GITHUB_TOKEN || "",
   sessionCookie: "__Host-remote_session",

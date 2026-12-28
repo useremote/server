@@ -297,7 +297,7 @@ try {
       console.log("Live lock ended the stream, survived restart, and required local unlock. Disconnect and reconnect passed.");
     } else {
       await page.getByRole("button", { name: "Disconnect", exact: true }).click();
-      await page.getByRole("dialog").getByRole("button", { name: "Disconnect", exact: true }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "End session", exact: true }).click();
       await page.waitForURL("**/devices/" + device.id);
     }
 
@@ -369,7 +369,7 @@ try {
       access === "full" ? "attention skipped on physical host" : "attention ended the stream");
 
     if (access !== "full") {
-      await member.getByText("The session ended or access is no longer available.").waitFor();
+      await member.getByText("The session ended, or you no longer have access.").waitFor();
       await member.goto(origin + "/devices");
       await connectWith(member, access);
       await view.waitFor({ timeout: 24000 });

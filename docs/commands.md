@@ -101,6 +101,7 @@ It doesn't save a new domain without checking it: use `domain connect`, or add `
 
 ```sh
 remote-server domain find
+remote-server domain check remote.example.com
 remote-server domain connect remote.example.com
 remote-server domain disconnect
 remote-server domain forget remote.example.com
@@ -108,11 +109,12 @@ remote-server domain forget remote.example.com
 
 | Command | What it does |
 | --- | --- |
-| `domain find` | Lists the web addresses that lead to this server, or did before |
+| `domain find` | Lists the web addresses that lead to this server, or did before, with what is wrong where that is known. Without any, it says how to get one |
 | `domain find --refresh` | The same, and brings back deleted addresses that still lead here |
-| `domain connect <domain>` | Checks that the domain reaches this server, then saves it and restarts the server |
+| `domain check <address>` | Looks whether an address reaches the running server, and says what to do if not. It changes nothing |
+| `domain connect <address>` | Checks that the address reaches this server, then uses it instead of the one in use and restarts the server. If anything fails, the one in use stays |
 | `domain disconnect` | Goes back to this computer only |
-| `domain forget <address>` | Deletes an address from the list. One that is in use is disconnected first, which it asks about unless you add `--yes` |
+| `domain forget <address>` | Deletes an address from the list. One that is in use is stopped first, which it asks about unless you add `--yes` |
 | `domain cancel` | Stops a `domain connect --wait` that is still waiting |
 
 | Option for `connect` | What it does |

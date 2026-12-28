@@ -1,4 +1,4 @@
-// Wake in the device menu, and the dialog that sends a Wake-on-LAN packet (server/wake.ts). The owner only.
+// Wake in the device menu, and the dialog that sends a Wake-on-LAN packet (server/wake.ts).
 // The dialog says who sent the packet and never that the computer woke: it shows as online once it has.
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { Banner } from "@cloudflare/kumo/components/banner";
@@ -11,6 +11,7 @@ import { call } from "../lib/remote-backend";
 import { useStore } from "../lib/store";
 import { formatTime } from "../lib/clock";
 import type { Device } from "../lib/types";
+import { DialogClose, DismissibleBanner } from "./common";
 
 type Adapter = { mac: string; media: "wired" | "wifi" | "other"; network: string; magic: "enabled" | "disabled" | "unsupported" | "unknown"; armed: boolean | null };
 type WakeState = {
@@ -28,7 +29,7 @@ const MEDIA: Record<Adapter["media"], string> = { wired: "Wired", wifi: "Wi-Fi",
 const MAGIC: Record<Adapter["magic"], string> = {
   enabled: "Wake on Magic Packet on",
   disabled: "Wake on Magic Packet off",
-  unsupported: "Can’t wake on a magic packet",
+  unsupported: "Can’t wake the device",
   unknown: "Wake setting unknown",
 };
 
@@ -110,27 +111,26 @@ export function DeviceWakeDialog() {
   };
 
   const woke = !!sent && status !== undefined && status !== "offline";
-  const sender = sent ? (sent.relay ? sent.relay.name : "the dashboard server") : wake?.relays[0]?.name ?? (wake?.direct ? "the dashboard server" : "");
+  const sender = sent ? (sent.relay ? sent.relay.name : "the computer running Remote Server") : wake?.relays[0]?.name ?? (wake?.direct ? "the computer running Remote Server" : "");
 
   return (
     <Dialog.Root open={t.open} onOpenChange={o => !o && !busy && close()}>
       <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-6 p-8">
         <div className="grid gap-1.5">
-          <Dialog.Title className="text-lg font-semibold">Wake {t.name}</Dialog.Title>
-          <Dialog.Description className="text-sm text-kumo-subtle">
-            Another computer on {t.name}’s network sends it a Wake-on-LAN packet. Remote can’t tell whether it woke: it shows as online once
-            it has started and connected.
+          <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Wake {t.name}</Dialog.Title>
+          <Dialog.Description className="text-base text-kumo-subtle">
+            Another computer on the same network asks {t.name} to turn on. Starting can take a few minutes. It shows as online once it's ready.
           </Dialog.Description>
         </div>
 
-        {!wake && !error && <p className="text-sm text-kumo-subtle" role="status">Checking {t.name}…</p>}
+        {!wake && !error && <p className="text-base text-kumo-subtle" role="status">Checking {t.name}…</p>}
 
         {wake && !sent && (
           wake.available ? (
-            <p className="text-sm text-kumo-default">
+            <p className="text-base text-kumo-default">
               {wake.direct
-                ? "No relay is on its network, so the dashboard server sends the packet itself."
-                : <>Sent by <span className="font-medium">{sender}</span>, on the same network.</>}
+                ? "The computer running Remote Server wakes it."
+                : <><span className="font-medium">{sender}</span> wakes it.</>}
             </p>
           ) : (
             <Banner variant="alert" size="sm" title={`Can’t wake ${t.name} now`} description={wake.reason} />
@@ -141,46 +141,45 @@ export function DeviceWakeDialog() {
           <div role="status" className="grid gap-3">
             <Banner
               size="sm"
-              title={`Wake packet sent by ${sender} at ${time(sent.sentAt)}`}
+              title={`${sender[0]?.toUpperCase()}${sender.slice(1)} asked ${t.name} to wake at ${time(sent.sentAt)}`}
               description={woke
                 ? `${t.name} is online now.`
-                : `To ${sent.broadcast}. This doesn’t confirm ${t.name} woke. If it doesn’t come online within a few minutes, check the requirements below.`}
+                : `If it isn't online in a few minutes, look under "What waking needs" below.`}
             />
           </div>
         )}
 
-        {error && <Banner variant="error" size="sm" title={`Couldn’t wake ${t.name}`} description={error} />}
-
-        {wake?.info && (
-          <div className="grid gap-1.5">
-            <h3 className="text-sm font-medium text-kumo-default">Last reported network</h3>
-            <ul className="grid gap-1 text-sm text-kumo-subtle">
-              {wake.info.adapters.map(a => (
-                <li key={a.mac}>
-                  {MEDIA[a.media]} <span className="font-mono text-xs">{a.mac}</span> on {a.network}, {MAGIC[a.magic]}
-                  {a.armed === false && " (not allowed to wake the device)"}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+        <DismissibleBanner show={!!error} variant="error" size="sm" title={`Couldn't wake ${t.name}`} description={error} />
 
         {!!wake?.warnings.length && (
           <div className="grid gap-1.5">
-            <h3 className="text-sm font-medium text-kumo-default">May stop it waking</h3>
-            <ul className="grid list-disc gap-1 pl-5 text-sm text-kumo-subtle">
+            <h3 className="text-base font-medium text-kumo-default">May stop it waking</h3>
+            <ul className="grid list-disc gap-1 pl-5 text-base text-kumo-subtle">
               {wake.warnings.map(w => <li key={w}>{w}</li>)}
             </ul>
           </div>
         )}
 
-        <details className="group text-sm" open={!!wake && !wake.available}>
+        <details className="group text-base">
           <summary className="cursor-pointer rounded-md font-medium text-kumo-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-brand">
-            What wake needs
+            What waking needs
           </summary>
           <ul className="mt-1.5 grid list-disc gap-1 pl-5 text-kumo-subtle">
             {WAKE_REQUIREMENTS.map(r => <li key={r}>{r}</li>)}
           </ul>
+          {wake?.info && (
+            <div className="mt-4 grid gap-1.5">
+              <h3 className="font-medium text-kumo-default">Last reported network</h3>
+              <ul className="grid gap-1 text-kumo-subtle">
+                {wake.info.adapters.map(a => (
+                  <li key={a.mac}>
+                    {MEDIA[a.media]} <span className="font-mono text-sm">{a.mac}</span> on {a.network}, {MAGIC[a.magic]}
+                    {a.armed === false && " (not allowed to wake the device)"}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </details>
 
         <div className="flex justify-end gap-2">
@@ -188,9 +187,10 @@ export function DeviceWakeDialog() {
             {sent ? "Close" : "Cancel"}
           </Button>
           <Button variant="primary" icon={<SunHorizonIcon />} loading={busy} disabled={!wake?.available || woke} onClick={send}>
-            {sent ? "Send again" : "Send wake packet"}
+            {sent ? "Try again" : "Wake"}
           </Button>
         </div>
+        <DialogClose disabled={busy} />
       </Dialog>
     </Dialog.Root>
   );

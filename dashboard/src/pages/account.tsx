@@ -8,16 +8,15 @@ import { DesktopIcon, DeviceMobileIcon, DotsThreeIcon, KeyIcon, PasswordIcon, Pe
 import { actions, failed, getState, setState, toasts, useStore } from "../lib/store";
 import { call } from "../lib/remote-backend";
 import type { Passkey } from "../lib/types";
-import { Card, ConfirmDialog, Meta, Row, SectionHeading, req } from "../components/common";
+import { Card, ConfirmDialog, DialogClose, LocalTimestamp, Meta, Row, SectionHeading, req } from "../components/common";
 import { BrowserSessions } from "../components/browser-sessions";
 import { RoleBadge } from "../components/role-badge";
 import { AccessCountdown } from "../components/access-countdown";
-import { formatDate } from "../lib/clock";
 import { passkeysUsable } from "../lib/passkeys";
 import { DeleteAccountDialog, UsernameDialog } from "../components/account-dialogs";
 
 
-function Method({ icon, name, detail, status, action }: { icon: ReactNode; name: string; detail: string; status?: ReactNode; action: ReactNode }) {
+function Method({ icon, name, detail, status, action }: { icon: ReactNode; name: string; detail: ReactNode; status?: ReactNode; action: ReactNode }) {
   return (
     <Row className="flex-wrap py-3">
       <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-md bg-kumo-tint text-kumo-default [&>svg]:size-4">
@@ -46,6 +45,7 @@ function MethodDialog({ open, onOpenChange, children }: { open: boolean; onOpenC
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto p-8">
         {children}
+        <DialogClose />
       </Dialog>
     </Dialog.Root>
   );
@@ -81,7 +81,7 @@ function DialogForm({
       }}
     >
       <div className="grid gap-1.5">
-        <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
+        <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">{title}</Dialog.Title>
         {description && <Dialog.Description className="text-base text-kumo-subtle">{description}</Dialog.Description>}
       </div>
       {children && <div className="grid gap-4">{children}</div>}
@@ -106,6 +106,7 @@ function PasswordForm({ hasPassword, onDone }: { hasPassword: boolean; onDone: (
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
+  const [mismatch, setMismatch] = useState(false);
   const [busy, setBusy] = useState(false);
   return (
     <DialogForm
@@ -115,7 +116,7 @@ function PasswordForm({ hasPassword, onDone }: { hasPassword: boolean; onDone: (
       busy={busy}
       onCancel={onDone}
       onSubmit={async () => {
-        if (next !== again) return toasts.add({ title: "The new passwords don't match", timeout: 5000 });
+        if (next !== again) return setMismatch(true);
         setBusy(true);
         const ok = await actions.changePassword(hasPassword ? current : "", next);
         setBusy(false);
@@ -140,7 +141,8 @@ function PasswordForm({ hasPassword, onDone }: { hasPassword: boolean; onDone: (
         autoComplete="new-password"
         placeholder="Repeat the new password"
         value={again}
-        onChange={(e) => setAgain(e.currentTarget.value)}
+        onChange={(e) => { setAgain(e.currentTarget.value); setMismatch(false); }}
+        error={mismatch ? "The new passwords don't match." : undefined}
         minLength={12}
         required
       />
@@ -356,8 +358,8 @@ export function AccountSettings() {
         <div className="grid min-w-0 flex-1 gap-0.5">
           <span className="truncate text-base text-kumo-default">{p.name}</span>
           <Meta className="text-sm">
-            {`Added ${p.added}`}
-            {p.lastUsed ? `Last used ${p.lastUsed}` : "Not used yet"}
+            <>Added <LocalTimestamp timestamp={p.added} inline /></>
+            {p.lastUsed ? <>Last used <LocalTimestamp timestamp={p.lastUsed} inline /></> : "Not used yet"}
           </Meta>
         </div>
         <DropdownMenu>
@@ -399,7 +401,7 @@ export function AccountSettings() {
           <Method
             icon={<PasswordIcon />}
             name="Password"
-            detail={settings?.password ? `Last changed ${formatDate(settings.password.changedAt)}` : "Not set up."}
+            detail={settings?.password ? <>Last changed <LocalTimestamp timestamp={settings.password.changedAt} inline /></> : "Not set up"}
             status={settings?.password && on()}
             action={<Button onClick={() => show("password")}>{settings?.password ? "Change password" : "Set password"}</Button>}
           />
@@ -436,7 +438,7 @@ export function AccountSettings() {
           <Method
             icon={<TrashIcon />}
             name="Delete your account"
-            detail={me?.role === "Owner" ? "You are the Owner. Transfer ownership to someone else in Server settings first." : "Deletes your sign-in methods and your access to every device. History keeps a record."}
+            detail={me?.role === "Owner" ? "You are the Owner. First transfer ownership to someone else, in the Server tab under Advanced." : "Deletes your sign-in methods and your access to every device. History keeps a record."}
             action={<Button variant="secondary-destructive" disabled={!me || me.role === "Owner"} onClick={() => setDeleteAccountOpen(true)}>Delete account</Button>}
           />
         </Card>
@@ -469,7 +471,7 @@ export function AccountSettings() {
             }}
           >
             <div className="grid gap-1.5">
-              <Dialog.Title className="text-lg font-semibold">Rename</Dialog.Title>
+              <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Rename</Dialog.Title>
             </div>
             <Input label={req("Name")} value={draft} onChange={(e) => setDraft(e.currentTarget.value)} maxLength={64} required autoFocus />
             <div className="flex justify-end gap-2">
@@ -481,13 +483,14 @@ export function AccountSettings() {
               </Button>
             </div>
           </form>
+          <DialogClose />
         </Dialog>
       </Dialog.Root>
       <ConfirmDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title={`Delete ${target?.name ?? "passkey"}?`}
-        description="You won't be able to sign in with it any more. Your other sign-in methods still work."
+        description={settings?.password || all.length > 1 ? "You won't be able to sign in with it any more. Your other sign-in methods still work." : "This is your only way to sign in. Set a password or add another passkey first, or you won't be able to sign in again."}
         confirm="Delete"
         onConfirm={() => target && actions.deletePasskey(target.id)}
       />

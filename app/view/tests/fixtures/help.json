@@ -1,0 +1,67 @@
+{
+ "away": [
+  {
+   "name": "Tailscale",
+   "title": "With Tailscale, for your own devices",
+   "steps": [
+    {
+     "text": "Install Tailscale on this computer and on each device you want to use. Sign in to the same account on all of them.",
+     "open": "https://tailscale.com/download"
+    },
+    {
+     "text": "On this computer, open Terminal from the Start menu, paste this and press Enter.",
+     "copy": "tailscale serve --bg 5173"
+    },
+    {
+     "text": "If it shows a web link, open it and turn on HTTPS. Tailscale then puts this computer's name on a public list, so the name shouldn't say anything private."
+    }
+   ]
+  },
+  {
+   "name": "Cloudflare",
+   "title": "With Cloudflare, at your own domain",
+   "steps": [
+    {
+     "text": "In Cloudflare, open Networking, then Tunnels, and create a tunnel. Follow its steps on this computer.",
+     "open": "https://dash.cloudflare.com/"
+    },
+    {
+     "text": "Open Routes, choose Add route and Published application, and enter this as the service URL. Anyone on the internet can then see the sign-in page.",
+     "copy": "http://localhost:5173"
+    }
+   ]
+  }
+ ],
+ "other": {
+  "title": "Get remote.example.com working",
+  "steps": [
+   {
+    "text": "In Cloudflare, open Networking, then Tunnels. Your tunnel should say Healthy. If it doesn't, start cloudflared on this computer.",
+    "open": "https://dash.cloudflare.com/"
+   },
+   {
+    "text": "Choose your tunnel and open Routes. The service URL of remote.example.com should be this.",
+    "copy": "http://localhost:5173"
+   },
+   {
+    "text": "Come back here and choose Check again."
+   }
+  ]
+ },
+ "http": {
+  "title": "Let Tailscale open it securely",
+  "steps": [
+   {
+    "text": "On this computer, open Terminal from the Start menu, paste this and press Enter.",
+    "copy": "tailscale serve --bg 5173"
+   },
+   {
+    "text": "If it shows a web link, open it and turn on HTTPS. Tailscale then puts this computer's name on a public list, so the name shouldn't say anything private."
+   },
+   {
+    "text": "Come back here and choose Check again. The new address shows up in the list."
+   }
+  ]
+ },
+ "insecure": "living-room-pc.tail1234ab.ts.net:8080 opens without a secure connection (https), which Remote Server needs."
+}

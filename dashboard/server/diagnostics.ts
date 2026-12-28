@@ -5,7 +5,7 @@
 //
 // This module reads files and runs a few system commands (netstat, tasklist, lsof, PowerShell for the firewall), always
 // with hidden windows. It doesn't import config.ts, so it works while server.json is broken.
-import { checkDomain, currentQuestion, verified } from "./domain-check.ts";
+import { checkDomain, probe, verified } from "./domain-check.ts";
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, renameSync, rmSync, statfsSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
@@ -339,12 +339,12 @@ async function checkPublicUrl(ctx: Context): Promise<Check> {
   if (settings.mode !== "proxy") return { ...base, status: "skip", detail: "Not used" };
   if (!ctx.running) return { ...base, status: "skip", detail: "Start the server to test it" };
   const started = Date.now();
-  const r = await checkDomain(settings.publicUrl, currentQuestion(ctx.dataDir), `http://localhost:${resolveNetwork(settings, ctx.env).port}`);
+  const r = await checkDomain(settings.publicUrl, probe(ctx.dataDir));
   if (r.state === "connected") return { ...base, status: "pass", detail: `${settings.publicUrl} answered in ${Date.now() - started} ms` };
-  if (r.state === "failed") return { ...base, status: "fail", detail: r.detail.replace(/\.$/, "") };
+  if (r.state === "failed") return { ...base, status: "fail", detail: `${r.detail} Home in Remote Server says what to do, under Address` };
   // Only a browser gets past a sign-in page, so what counts is that someone's did before.
   if (verified(ctx.dataDir) === settings.publicUrl) return { ...base, status: "pass", detail: `${r.by} asks people to sign in first` };
-  return { ...base, status: "fail", detail: `${settings.publicUrl} was never seen to reach this server, because ${r.by} asks for a sign-in first. Connect it again under Address in Remote Server` };
+  return { ...base, status: "fail", detail: `${settings.publicUrl} was never seen to reach this server, because ${r.by} asks for a sign-in first. Choose Sign in to check beside it in Remote Server, under Address` };
 }
 
 function checkOrigin(ctx: Context): Check {

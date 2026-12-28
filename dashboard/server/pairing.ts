@@ -31,12 +31,12 @@ const REDEEM_MS = 10_000;
 const WINDOW_MS = 600_000;
 /** Codes waiting at once, over all issuers. Each issuer has at most one. */
 const MAX_CODES = 100;
-/** Remove this device automatically after: the choices Add device offers. */
+/** Remove this device automatically after: choices in device settings. */
 export const REMOVE_AFTER = { "1h": 3_600_000, "1d": 86_400_000, "7d": 604_800_000 } as const;
 export type RemoveAfter = keyof typeof REMOVE_AFTER;
 const DEVICE_TYPES = ["desktop", "laptop", "server", "mini-pc", "monitor", "tv", "console", "tablet", "phone", "vm"];
 
-type Issued = { id: string; issuer: string; secret: Buffer; origin: string; localOrigin?: string; pin?: string; until: number; removeAfter: RemoveAfter | null };
+type Issued = { id: string; issuer: string; secret: Buffer; origin: string; pin?: string; until: number };
 const codes = new Map<string, Issued>(); // by id
 /** What became of a code, for its issuer's dialog, kept for as long as the code itself would have lasted. */
 const results = new Map<string, { issuer: string; deviceId?: string; until: number }>();
@@ -97,13 +97,11 @@ export function withdrawCodes(accountId: string) {
 function pair(entry: Issued, ip: string, name: string, type: string) {
   const credential = randomBytes(32).toString("base64url");
   const id = randomBytes(16).toString("hex");
-  const now = Date.now();
-  const expiresAt = entry.removeAfter ? now + REMOVE_AFTER[entry.removeAfter] : undefined;
   let done: { journal: string; issuer: string };
   try {
     done = update(d => {
       if (!d.owner || !mayAddDevices(d, entry.issuer)) throw denied();
-      d.devices.push({ id, credentialHash: hashToken(credential), name, type, settings: { ...defaultDeviceSettings }, ownerId: entry.issuer, ...(expiresAt ? { expiresAt } : {}) });
+      d.devices.push({ id, credentialHash: hashToken(credential), name, type, settings: { ...defaultDeviceSettings }, ownerId: entry.issuer });
       const person = identityName(d, entry.issuer);
       return { journal: d.owner.id, issuer: person };
     });
@@ -111,21 +109,15 @@ function pair(entry: Issued, ip: string, name: string, type: string) {
   try {
     const d = load();
     // The server Owner sees every device's name, and may remove it.
-    if (entry.issuer !== ownerUserId(d)) notify([ownerUserId(d)], { kind: "device", deviceId: id, title: `${done.issuer} added ${name}`, body: expiresAt ? `Removed after ${removeAfterLabel(entry.removeAfter!)}` : undefined });
+    if (entry.issuer !== ownerUserId(d)) notify([ownerUserId(d)], { kind: "device", deviceId: id, title: `${done.issuer} added ${name}` });
   } catch { /* the device is paired either way */ }
-  activity(done.journal, done.issuer, "Pairing", expiresAt ? `Temporary device paired, removed after ${removeAfterLabel(entry.removeAfter!)}` : "Device paired", name, id, ip, entry.issuer);
+  activity(done.journal, done.issuer, "Pairing", "Device paired", name, id, ip, entry.issuer);
   results.set(entry.id, { issuer: entry.issuer, deviceId: id, until: entry.until });
-  return { deviceId: id, credential, ...(expiresAt ? { expiresAt } : {}) };
+  return { deviceId: id, credential };
 }
 
 const identityName = (d: AuthData, id: string) => id === ownerUserId(d) ? d.owner!.name : memberAccount(d, id)?.name ?? "";
 export const removeAfterLabel = (value: RemoveAfter) => ({ "1h": "1 hour", "1d": "1 day", "7d": "7 days" })[value];
-
-function readRemoveAfter(raw: unknown): RemoveAfter | null {
-  if (raw === undefined || raw === null || raw === "never") return null;
-  if (typeof raw === "string" && raw in REMOVE_AFTER) return raw as RemoveAfter;
-  throw new HttpError(400, "Choose 1 hour, 1 day, 7 days or never.");
-}
 
 /**
  * Remote Connect redeeming a code. It says hello, this server sends a fresh nonce, and the host answers with
@@ -133,7 +125,7 @@ function readRemoveAfter(raw: unknown): RemoveAfter | null {
  * checks before it saves anything. Behind a man in the middle with another key, the pin in the HMAC differs, so neither
  * side's MAC matches. Each attempt costs one HMAC per waiting code, and there are at most MAX_CODES.
  */
-function enroll(socket: WebSocket, ip: string) {
+function enroll(socket: WebSocket, ip: string, local: boolean) {
   const client = failureClient(ip);
   const hello = setTimeout(() => socket.terminate(), HELLO_MS);
   socket.once("message", (data, binary) => {
@@ -156,8 +148,8 @@ function enroll(socket: WebSocket, ip: string) {
       const id = typeof reply?.id === "string" ? reply.id : "";
       sweep();
       const pin = serverPin() ?? undefined;
-      // The link for this computer carries the local address beside a domain, and the MAC covers the address used.
-      const originFor = (c: Issued) => [c.origin, c.localOrigin].find(o => o && sameMac(enrollId(c.secret, nonce, o, c.pin), id));
+      // Only a direct loopback connection may use the local alternative. Never substitute for a pinned origin.
+      const originFor = (c: Issued) => [c.origin, local && !c.pin ? config.localOrigin : null].find(o => o && sameMac(enrollId(c.secret, nonce, o, c.pin), id));
       const entry = !isBinary && reply?.op === "redeem" && PIN_PATTERN.test(id)
         ? [...codes.values()].find(c => (!c.pin || c.pin === pin) && originFor(c)) : undefined;
       if (!entry) {
@@ -198,7 +190,7 @@ export function enrollUpgrade(server: WebSocketServer, req: IncomingMessage, soc
   });
   server.handleUpgrade(req, socket, head, ws => {
     ws.on("error", () => ws.terminate());
-    enroll(ws, ip);
+    enroll(ws, ip, direct(req));
   });
   return true;
 }
@@ -242,10 +234,9 @@ export const pairingRoutes: Routes = {
   },
   // A new code for Add device. It replaces this account's previous one. Pairing creates lasting access: a fresh proof first.
   "POST /api/devices/codes": async (req, res) => {
-    const body = await jsonBody<{ removeAfter?: unknown }>(req);
+    await jsonBody(req);
     const { d, token, who } = issuer(req);
     requireStepUp(d, token);
-    const removeAfter = readRemoveAfter(body.removeAfter);
     sweep();
     withdrawCodes(who.id);
     if (codes.size >= MAX_CODES) throw new HttpError(429, "Too many pairing codes are waiting. Try again in a few minutes.");
@@ -258,11 +249,11 @@ export const pairingRoutes: Routes = {
     const code = encodeCode({ origin, secret, pin });
     // Opened at the local address, "Pair on this device" stays on this computer: a sign-in page in front of the domain
     // would stop Remote Connect.
-    const localOrigin = direct(req) ? config.localOrigin! : undefined;
+    const localOrigin = !pin && direct(req) ? config.localOrigin! : undefined;
     const link = pairLink(localOrigin ? encodeCode({ origin: localOrigin, secret }) : code);
-    codes.set(id, { id, issuer: who.id, secret, origin, localOrigin, pin, until: Date.now() + CODE_MS, removeAfter });
+    codes.set(id, { id, issuer: who.id, secret, origin, pin, until: Date.now() + CODE_MS });
     activity(d.owner!.id, who.name, "Pairing", "Pairing code created", "", "", clientAddress(req), who.id);
-    send(res, 201, { id, code, link, elsewhere: config.mode !== "local", expiresIn: CODE_MS / 1000, removeAfter: removeAfter ?? "never", pinned: !!pin });
+    send(res, 201, { id, code, link, elsewhere: config.mode !== "local", expiresIn: CODE_MS / 1000, pinned: !!pin });
   },
   "GET /api/devices/codes/:id": async (req, res, params) => {
     const { who, entry } = own(req, params.id);
@@ -270,14 +261,6 @@ export const pairingRoutes: Routes = {
     const result = results.get(params.id!);
     if (result?.issuer === who.id) return send(res, 200, result.deviceId ? { status: "added", deviceId: result.deviceId } : { status: "failed" });
     send(res, 200, { status: "expired" });
-  },
-  // Remove this device automatically after: may change while the code waits. It applies when the code is used.
-  "PATCH /api/devices/codes/:id": async (req, res, params) => {
-    const body = await jsonBody<{ removeAfter?: unknown }>(req);
-    const { entry } = own(req, params.id);
-    if (!entry) throw new HttpError(404, "This pairing code has expired or was used.");
-    entry.removeAfter = readRemoveAfter(body.removeAfter);
-    send(res, 204);
   },
   "DELETE /api/devices/codes/:id": async (req, res, params) => {
     const { entry } = own(req, params.id);

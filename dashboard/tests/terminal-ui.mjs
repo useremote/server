@@ -162,7 +162,7 @@ async function dashboard() {
   await sessions.unroute("**/api/terminals/*", deleteRoute);
   await endOnSessions.click();
   await sessions.getByText(`Terminal on ${name} ended`).waitFor();
-  await page.getByText("Ended by the owner.").waitFor();
+  await page.getByText("It was ended from the Devices page.").waitFor();
   assert.ok(received.some(m => m.op === "terminal-close" && m.reason === "owner"));
   await sessions.close();
 
@@ -171,7 +171,7 @@ async function dashboard() {
   await open.click();
   await log.getByText("PS C:\\Users\\owner>").waitFor();
   await page.getByRole("button", { name: "End terminal" }).click();
-  await page.getByText("Ended by the owner.").waitFor();
+  await page.getByText("You ended it.").waitFor();
   await capture(page, "dashboard-terminal-ended");
 
   // Ending while the ticket is still on its way: the late ticket opens nothing.
@@ -186,7 +186,7 @@ async function dashboard() {
   await open.click();
   await until(() => release, "the ticket request");
   await page.getByRole("button", { name: "End terminal" }).click();
-  await page.getByText("Ended by the owner before it opened.").waitFor();
+  await page.getByText("You ended it before it opened.").waitFor();
   release();
   await page.waitForTimeout(500);
   assert.equal(received.filter(m => m.op === "terminal-open").length, 0, "nothing reaches the computer");
@@ -208,13 +208,13 @@ async function dashboard() {
   assert.equal(resized.id, asked.id);
   assert.ok(resized.cols < asked.cols && resized.rows < asked.rows, "the size that fits now");
   await page.getByRole("button", { name: "End terminal" }).click();
-  await page.getByText("Ended by the owner.").waitFor();
+  await page.getByText("You ended it.").waitFor();
 
   // Ending while the computer is still starting the shell.
   await page.getByRole("button", { name: "Open terminal" }).click();
   await until(() => held.length === 2, "the second open request");
   await page.getByRole("button", { name: "End terminal" }).click();
-  await page.getByText("Ended by the owner.").waitFor();
+  await page.getByText("You ended it.").waitFor();
   await until(() => received.some(m => m.op === "terminal-close" && m.id === held[1].id && m.reason === "owner"), "the computer told");
   hold = false;
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -257,7 +257,7 @@ async function dashboard() {
   await mobile.getByRole("log", { name: `Terminal on ${name}` }).getByText("PS C:\\Users\\owner>").waitFor();
   assert.ok(load().passkeys[0].lastUsedAt);
   await mobile.getByRole("button", { name: "End terminal" }).tap();
-  await mobile.getByText("Ended by the owner.").waitFor();
+  await mobile.getByText("You ended it.").waitFor();
   assert.deepEqual(mobile.violations, []);
   await mobile.close();
 

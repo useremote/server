@@ -254,31 +254,14 @@ test("signing out the owner's other browsers needs a fresh verification, a membe
   assert.equal((await api("/api/browsers/" + theirs.id, "DELETE", undefined, member)).status, 204, "members sign in by username and can't re-verify");
 });
 
-test("following a less stable update channel needs a fresh verification; a more stable one doesn't (I-1)", async () => {
-  // An explicit start, so the test doesn't depend on the channel the local build was stamped with.
-  update(d => { d.updateChannel = "stable"; });
+test("a saved update preference cannot override the build", async () => {
+  const data = readFileSync(file, "utf8");
   try {
-    const channel = async (value: string) => api("/api/update/channel", "PUT", { channel: value });
-    stale();
-    await expectReverify(await channel("dev"));
-    assert.equal(load().updateChannel, "stable", "nothing changed");
-    fresh();
-    assert.equal((await channel("dev")).status, 200);
-    assert.equal(load().updateChannel, "dev");
-    stale();
-    assert.equal((await channel("stable")).status, 200, "a more stable channel is free");
-    assert.equal((await channel("stable")).status, 200, "unchanged is not widening");
-    assert.equal(load().updateChannel, "stable");
-    await expectReverify(await channel("dev"));
-    for (const legacy of ["beta", "experimental"]) {
-      const data = JSON.parse(readFileSync(file, "utf8"));
-      writeFileSync(file, JSON.stringify({ ...data, updateChannel: legacy }));
-      assert.equal(load().updateChannel, "dev", "legacy preferences load as Dev");
-      assert.equal((await channel("dev")).status, 200, "keeping Dev is not widening");
-      assert.equal(JSON.parse(readFileSync(file, "utf8")).updateChannel, "dev");
-    }
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(data), updateChannel: "dev" }));
+    const check = await (await api("/api/update", "GET")).json() as { channel: string; buildChannel: string };
+    assert.equal(check.channel, check.buildChannel === "dev" ? "dev" : "stable");
   } finally {
-    update(d => { delete d.updateChannel; });
+    writeFileSync(file, data);
   }
 });
 

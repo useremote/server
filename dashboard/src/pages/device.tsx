@@ -86,7 +86,7 @@ export function DeviceHeader({ device, tab }: { device: Device; tab: DeviceTab }
           {tab === "overview" && <DashboardRefreshButton />}
           <PinToggle size="base" pinned={device.pinned} name={device.name} onToggle={() => actions.togglePin(device.id)} />
           <DeviceMenu device={device} trigger="secondary" />
-          {(tab === "overview" || tab === "files") && <DeviceAction device={device} />}
+          {(tab === "overview" || tab === "files") && <DeviceAction device={device} wide />}
         </div>
       </div>
       {tabs.length > 1 && <Tabs
@@ -128,10 +128,10 @@ function formatUptime(seconds: number | undefined) {
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor((seconds % 86400) / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  if (minutes > 0) return `${minutes}m`;
-  return `${Math.floor(seconds)}s`;
+  if (days > 0) return `${days} ${days === 1 ? "day" : "days"}${hours ? ` ${hours} h` : ""}`;
+  if (hours > 0) return `${hours} h${minutes ? ` ${minutes} min` : ""}`;
+  if (minutes > 0) return `${minutes} min`;
+  return `${Math.floor(seconds)} s`;
 }
 
 function Detail({ label, children, stacked }: { label: string; children: React.ReactNode; stacked?: boolean }) {
@@ -161,7 +161,7 @@ export function DeviceOverviewPage({ id }: { id: string }) {
       <DeviceHeader device={device} tab="overview" />
       {offline ? (
         <p className="text-base text-kumo-subtle">
-          Offline{hasLastSeen && <>, last seen <LocalTimestamp timestamp={device.lastUsed} /></>}. Open Remote Connect on it and check its connection.
+          Offline{hasLastSeen && <>, last seen <LocalTimestamp timestamp={device.lastUsed} inline /></>}. Open Remote Connect on it and check its connection.
         </p>
       ) : availability && <p className="text-base text-kumo-subtle">{availability}</p>}
       <PermissionPromptCode device={device} />
@@ -169,7 +169,7 @@ export function DeviceOverviewPage({ id }: { id: string }) {
       {device.manages && <PeopleWithAccess device={device} />}
       {device.manages && (
         <Card>
-          <SettingRow label="Online and offline alerts" help="Show a message in this dashboard when it comes online or goes offline.">
+          <SettingRow label="Online and offline alerts" help={device.owns ? "Also show a message on the page when it goes offline or comes back. Your notifications always list it." : "Show a message on the page when it goes offline or comes back."}>
             <Switch aria-label="Online and offline alerts" checked={!!device.organization?.notify}
               onCheckedChange={notify => void actions.editDevice(device.id, device.name, device.type, { group: "", notes: "", ...device.organization, notify })} />
           </SettingRow>
@@ -180,11 +180,11 @@ export function DeviceOverviewPage({ id }: { id: string }) {
         <Card>
           {hasMeters ? (
             <div className="grid gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-2">
-              {cpu !== undefined && <HealthMeter label="CPU" value={cpu} />}
-              {memory !== undefined && <HealthMeter label="Memory" value={memory} />}
+              {cpu !== undefined && <HealthMeter label="Processor in use" value={cpu} />}
+              {memory !== undefined && <HealthMeter label="Memory in use" value={memory} />}
             </div>
           ) : (
-            <Detail label="CPU and memory"><span className="text-kumo-subtle">{offline ? "Offline" : "Not reported"}</span></Detail>
+            <Detail label="Processor and memory"><span className="text-kumo-subtle">{offline ? "Offline" : "Not reported"}</span></Detail>
           )}
           {device.details.map(([key, value]) => <Detail key={key} label={key}>{value}</Detail>)}
           {health && <Detail label="Sharing"><Badge variant={health.enabled ? "success" : "neutral"}>{health.enabled ? "On" : "Off"}</Badge></Detail>}
@@ -207,8 +207,8 @@ export function DeviceOverviewPage({ id }: { id: string }) {
         <section className="grid min-w-0 content-start gap-2.5">
           <Text as="h2" variant="heading">Recent activity</Text>
           <Card>
-            {device.activity.map(([text, when]) => (
-              <Row key={text + when} className="flex-wrap justify-between gap-y-1 text-base">
+            {device.activity.map(([text, when], i) => (
+              <Row key={text + when + i} className="flex-wrap justify-between gap-y-1 text-base">
                 <span>{text}</span>
                 {Number.isFinite(Date.parse(when)) && (
                   <span className="text-kumo-subtle"><LocalTimestamp timestamp={when} /></span>
@@ -263,7 +263,7 @@ export function DeviceSettingsPage({ id }: { id: string }) {
 
   const color = colorCapabilities(draft, device.health?.codecs, decoders);
   const colorReason = (host: boolean, browser: boolean, feature: string) =>
-    !device.health?.codecs ? "Turn the device on to check what it can do."
+    !device.health?.codecs ? device.status === "offline" ? "Turn the device on to check what it can do." : "The device hasn't reported what it can do yet."
       : !host ? `The selected encoder and codec cannot stream ${feature}.`
       : !decoders ? "Checking browser support."
       : !browser ? `This browser cannot decode ${feature}.` : undefined;

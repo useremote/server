@@ -1,4 +1,5 @@
-// The collapsible sidebar, in the dashboard, with temporary data: icons only, tooltips, kept per browser, stacked footer, keyboard.
+// The collapsible sidebar, in the dashboard, with temporary data: icons only, tooltips, kept per browser, stacked footer,
+// keyboard. Then moving away from a page with unsaved changes, which asks first.
 import { chromium } from "playwright-core";
 import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -149,6 +150,7 @@ try {
   }
   assert.deepEqual(focused.slice(-3), ["Devices", "Users", "History"], "the collapsed items take focus in order: " + focused.join(" | "));
   await page.locator(".kumo-tooltip-popup", { hasText: "History" }).waitFor();
+  assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), "solid", "the focused item is outlined");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Account menu" }).focus();
   await page.keyboard.press("Enter");
@@ -162,9 +164,31 @@ try {
   await page.getByRole("button", { name: /sidebar$/ }).click();
   await page.getByRole("link", { name: "Users", exact: true }).waitFor();
   assert.equal(await page.getByRole("link", { name: "Users", exact: true }).innerText(), "Users", "labels show in the sheet");
+
+  // Unsaved changes: a link and Back both ask. Cancel keeps the page and the change, Leave goes on.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(origin + "/users");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.waitForURL("**/settings");
+  await page.getByRole("combobox", { name: "Theme", exact: true }).click();
+  await page.getByRole("option", { name: "Dark", exact: true }).click();
+  const leave = page.getByRole("dialog", { name: "Leave without saving?" });
+  const at = () => new URL(page.url()).pathname;
+  for (const go of [() => page.getByRole("link", { name: "History", exact: true }).click(), () => page.goBack()]) {
+    await go();
+    await leave.waitFor();
+    await leave.getByRole("button", { name: "Cancel" }).click();
+    await leave.waitFor({ state: "hidden" });
+    assert.equal(at(), "/settings");
+    assert.equal(await page.getByRole("button", { name: "Save changes" }).isVisible(), true, "the change is still there");
+  }
+  await page.goBack();
+  await leave.getByRole("button", { name: "Leave without saving" }).click();
+  await page.waitForURL("**/users");
+
   assert.deepEqual(errors, []);
   await context.close();
-  console.log("Sidebar passed: icons only, tooltips, kept per browser, stacked footer, keyboard and phone sheet.");
+  console.log("Sidebar passed: icons only, tooltips, kept per browser, stacked footer, keyboard, phone sheet and unsaved changes.");
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));

@@ -57,7 +57,7 @@ test("journals from before the failure mark keep their rows, and earlier refused
   const { history, events, lastSignIn: before } = records("owner");
   assert.deepEqual(events.map(e => e.id).sort(), ["old-refused", "old-signed-in"]);
   assert.equal(before.size, 0, "a row from before account ids names no account until the schema 4 migration backfills it");
-  assert.deepEqual(history.map(h => [h.id, h.client, h.duration, h.access]), [["old-stream", "", "0h 1m 0s", ""]]);
+  assert.deepEqual(history.map(h => [h.id, h.client, h.duration, h.access]), [["old-stream", "", "1 min", ""]]);
   assert.deepEqual(rows().map(r => [r.id, r.failure, r.network]), [["old-refused", 1, "2001:db8:9::/48"], ["old-signed-in", 0, null]]);
 });
 

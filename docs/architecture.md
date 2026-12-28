@@ -77,9 +77,11 @@ Browsers on the server's computer use `https://localhost:<port>`. Tunnels, proxi
 
 ## Finding and checking a domain
 
-`links.ts` finds [links to the server](configuration.md#your-own-domain). Every `cloudflared` on the computer reports its hostnames on its local metrics address, also when the tunnel is managed on Cloudflare's site, and Tailscale through `tailscale serve status`. For any other proxy, the name of a request it passed on is kept in `links-seen.json`. Such a name can be made up, so there are at most five, apart from `links.json`, which remembers what a tunnel named or someone connected, and what was deleted.
+`links.ts` finds [links to the server](configuration.md#your-own-domain). Every `cloudflared` on the computer reports its hostnames on its local metrics address, also when the tunnel is managed on Cloudflare's site, and Tailscale through `tailscale serve status`. For any other proxy, the name of a request it passed on is kept in `links-seen.json`. Tailscale lists plain http sites beside https ones, and only the `TCP` part of its status tells them apart. Those are shown with what to do, and never remembered. A name from a request can be made up, so there are at most five, apart from `links.json`, which remembers what a tunnel named or someone connected, and what was deleted.
 
 `domain connect` asks for a one-time path under `/.well-known/remote-server/` through the domain. Only the server with this data folder can answer it. With a sign-in page in front, the check finishes when the person's own browser request arrives.
+
+`domain check` only looks. It asks with a question of its own (`domain-probe.json`), and so do the diagnostics, so a look at one address never finishes a waiting switch to another. `domain-help.ts` has the steps for each problem, for the command and the app.
 
 ## Certificate in lan mode
 
@@ -131,7 +133,9 @@ The page asks the server before it opens the terminal or the file manager, start
 
 ## Notifications
 
-`notifications.ts` keeps a list for each member, in memory with a small copy on disk: at most 50 items each, for 30 days. The kinds are `assistance`, `approval`, `device`, `control`, `presence` and `security`. An item that asks for something starts pending and ends once, for everyone who got it. The page reads `GET /api/notifications`, marks items with `POST /api/notifications/read` and follows changes over server-sent events at `GET /api/notifications/stream`.
+`notifications.ts` keeps a list for each member, in memory with a small copy on disk: at most 50 items each, for 30 days. The kinds are `assistance`, `approval`, `device`, `control`, `presence` and `security`. An item that asks for something starts pending and ends once, for everyone who got it. The page reads `GET /api/notifications`, marks items with `POST /api/notifications/read`, deletes one with `DELETE /api/notifications/:id` or all with `DELETE /api/notifications`, and follows changes over server-sent events at `GET /api/notifications/stream`. An approval that still waits stays until it is answered or ends.
+
+`presence.ts` decides when a device's owner hears that it went offline. A drop shorter than two minutes says nothing. A longer one gives one item with the time the device really went, and the item for its return says how long it was away.
 
 ## Accounts API
 

@@ -3,7 +3,7 @@
 import { changeSetting } from "./settings";
 import { useSyncExternalStore } from "react";
 import { createKumoToastManager } from "@cloudflare/kumo/components/toast";
-import { backend, NotConnectedError, type InviteRequest } from "./backend";
+import { backend, ConfirmationCancelled, type InviteRequest } from "./backend";
 import {
   defaultDeviceSettings,
   defaultServerSettings,
@@ -91,6 +91,9 @@ function same<T>(old: T | undefined, next: T): T {
 
 const availability = new Map<string, { online: boolean; changed: number; lastAlert: number }>();
 
+/** As long as the server waits before it tells the owner (server/presence.ts): a restart or a short drop is no news. */
+const OFFLINE_AFTER = 2 * 60_000;
+
 // Require two polls to agree, and coalesce flapping hosts for one minute.
 function observeAvailability(devices: Device[]) {
   const now = Date.now();
@@ -103,8 +106,8 @@ function observeAvailability(devices: Device[]) {
     if (!prior) availability.set(d.id, { online, changed: 0, lastAlert: 0 });
     else if (prior.online === online) prior.changed = 0;
     else if (!prior.changed) prior.changed = now;
-    else if (now - prior.changed >= 4000 && now - prior.lastAlert >= 60000) {
-      toasts.add({ title: d.name + (online ? " is online" : " is offline"), timeout: 5000 });
+    else if (now - prior.changed >= (online ? 4000 : OFFLINE_AFTER) && now - prior.lastAlert >= 60000) {
+      toasts.add({ title: d.name + (online ? " is online again" : " is offline"), timeout: 5000 });
       availability.set(d.id, { online, changed: 0, lastAlert: now });
     }
   }
@@ -184,13 +187,12 @@ export function closeDialog() {
   setState((s) => ({ dialog: { ...s.dialog, kind: null } }));
 }
 
-/** Show an error toast for a failed backend call. */
+const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** Show an error toast for a failed backend call. It stays until closed; failing again replaces it instead of adding another. */
 export function failed(title: string, err: unknown) {
-  toasts.add({
-    title,
-    description: err instanceof NotConnectedError ? "No backend is connected yet." : err instanceof Error ? err.message : String(err),
-    timeout: 0,
-  });
+  if (err instanceof ConfirmationCancelled) return;
+  toasts.add({ id: "failed: " + title, title, description: reason(err), variant: "error", timeout: 0 });
 }
 
 /** Run a backend call, toast on success or failure, and resolve to whether it worked. */
@@ -235,38 +237,21 @@ export const actions = {
     }
   },
 
-  /** Resolves to "ok", "code" when the authenticator code is needed next, or false. */
-  async signIn(method: "passkey" | "key" | "password", username: string, password?: string): Promise<"ok" | "code" | false> {
-    try {
-      const result = await backend.signIn(method, username, password);
-      if (result === "needs-code") return "code";
-      setState({ me: result });
-      return "ok";
-    } catch (e) {
-      failed("Couldn't sign in", e);
-      return false;
-    }
+  /** Resolves to "ok", or "code" when the authenticator code is needed next. Throws what went wrong, for the page to show. */
+  async signIn(method: "passkey" | "key" | "password", username: string, password?: string): Promise<"ok" | "code"> {
+    const result = await backend.signIn(method, username, password);
+    if (result === "needs-code") return "code";
+    setState({ me: result });
+    return "ok";
   },
 
   async verifyCode(code: string) {
-    try {
-      setState({ me: await backend.verifyCode(code) });
-      return true;
-    } catch (e) {
-      failed("Couldn't sign in", e);
-      return false;
-    }
+    setState({ me: await backend.verifyCode(code) });
   },
 
   async createAccount(name: string, username: string, password?: string, setupCode?: string) {
-    try {
-      const me = await backend.createAccount(name, username, password, setupCode);
-      setState({ me, setupNeeded: false, setupCodeNeeded: false });
-      return true;
-    } catch (e) {
-      failed("Couldn't create your account", e);
-      return false;
-    }
+    const me = await backend.createAccount(name, username, password, setupCode);
+    setState({ me, setupNeeded: false, setupCodeNeeded: false });
   },
 
   async updateProfile(name: string) {
@@ -383,7 +368,7 @@ export const actions = {
   clearActivity: () => run(() => backend.clearActivity(), "Couldn't clear the activity", "Activity cleared"),
   async sendKeys(deviceId: string, combo: string) {
     // Elevated keys: asked first, and checked again by the server on the message itself.
-    if (!(await actions.allowed(deviceId, "elevated", "send elevated keys"))) return false;
+    if (!(await actions.allowed(deviceId, "elevated", "send these keys"))) return false;
     return run(() => backend.sendKeys(deviceId, combo), `Couldn't send ${combo}`);
   },
 
@@ -418,7 +403,7 @@ export const actions = {
   async checkForUpdates() {
     if (!state.me || state.me.pendingApproval || !state.personal.check_updates) return;
     await snapshot.keep(
-      backend.checkForUpdates().catch((e) => ({ current: "", releases: [], error: e instanceof NotConnectedError ? "No backend is connected yet." : e instanceof Error ? e.message : String(e) })),
+      backend.checkForUpdates().catch((e) => ({ current: "", releases: [], error: reason(e) })),
       (releases) => ({ releases }),
     );
   },

@@ -101,7 +101,7 @@ export function DevicesPage() {
 function Status({ device }: { device: Pick<Device, "status"> & { lastUsed?: string } }) {
   if (device.status !== "offline") return <span className="py-0.5"><StatusBadge status={device.status} /></span>;
   if (!device.lastUsed || !Number.isFinite(Date.parse(device.lastUsed))) return <StatusBadge status="offline" />;
-  return <span className="text-base text-kumo-subtle">Offline, last seen <LocalTimestamp timestamp={device.lastUsed} /></span>;
+  return <span className="text-base text-kumo-subtle">Offline, last seen <LocalTimestamp timestamp={device.lastUsed} inline /></span>;
 }
 
 function DeviceRow({ device: d, terminals }: { device: Device; terminals: ReturnType<typeof useTerminals> }) {

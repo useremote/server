@@ -1,8 +1,8 @@
 import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
 import { Table } from "@cloudflare/kumo/components/table";
-import { XIcon } from "@phosphor-icons/react";
 import { Keys as KeyChips } from "@remote/ui/keys";
+import { DialogClose } from "./common";
 import { builtInShortcuts } from "../lib/shortcuts";
 
 /** A shortcut as chips, or plain text for a row that is not a key (such as "Click the picture"). */
@@ -17,12 +17,11 @@ export function ShortcutReferenceDialog({ open, onOpenChange }: { open: boolean;
       <Dialog size="xl" className="flex max-h-[min(672px,calc(100svh-96px))] flex-col p-0">
         <div className="flex items-start justify-between gap-4 px-8 pt-7 pb-5">
           <div className="grid gap-1.5">
-            <Dialog.Title className="text-lg font-semibold">Keyboard shortcuts</Dialog.Title>
+            <Dialog.Title className="pr-8 text-lg font-semibold">Keyboard shortcuts</Dialog.Title>
             <Dialog.Description className="text-base text-kumo-subtle">
               Press ? outside the picture to open this list.
             </Dialog.Description>
           </div>
-          <Button variant="ghost" shape="square" aria-label="Close" icon={<XIcon />} onClick={() => onOpenChange(false)} />
         </div>
         <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto border-t border-kumo-hairline px-8 py-5">
           <section className="grid gap-2.5" aria-labelledby="shortcuts-session">
@@ -52,6 +51,7 @@ export function ShortcutReferenceDialog({ open, onOpenChange }: { open: boolean;
         <div className="flex justify-end border-t border-kumo-hairline px-4 py-4 sm:px-8">
           <Button variant="primary" onClick={() => onOpenChange(false)}>Done</Button>
         </div>
+        <DialogClose />
       </Dialog>
     </Dialog.Root>
   );

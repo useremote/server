@@ -50,7 +50,7 @@ try {
       res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
     });
     req.on("error", reject);
-    req.end(JSON.stringify({ removeAfter: "1h" }));
+    req.end("{}");
   });
   assert.equal(response.status, 201);
   const issued = JSON.parse(response.body) as { code: string; pinned: boolean };
@@ -67,13 +67,13 @@ try {
   assert.equal(code, 0, "the host test failed");
   assert.match(output, /test result: ok\. 1 passed/);
 
-  // The dashboard's side of the same pairing: one temporary device, owned by the issuer, and the code is gone.
-  const deviceId = /E2E deviceId=([A-Za-z0-9_-]+) temporary=true/.exec(output)?.[1];
-  assert.ok(deviceId, "the host reports a temporary pairing");
+  // The dashboard's side of the same pairing: one permanent device, owned by the issuer, and the code is gone.
+  const deviceId = /E2E deviceId=([A-Za-z0-9_-]+) temporary=false/.exec(output)?.[1];
+  assert.ok(deviceId, "the host reports a permanent pairing");
   const device = load().devices.find(d => d.id === deviceId);
   assert.equal(device?.name, "E2E");
   assert.equal(device?.ownerId, "owner");
-  assert.ok(device?.expiresAt && device.expiresAt > Date.now() && device.expiresAt <= Date.now() + 3_600_000);
+  assert.equal(device?.expiresAt, undefined);
   assert.ok(!readFileSync(join(dir, "auth.json"), "utf8").includes(issued.code.slice(5)), "the code is never saved");
   console.log("pairing e2e: ok");
 } catch (e) {

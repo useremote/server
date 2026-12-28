@@ -17,6 +17,9 @@ use rustls::ClientConfig;
 pub mod channel;
 use channel::Channel;
 
+/// Why a build that nobody published finds no updates: it has no release channel, or no key to check a release with.
+pub const TEST_BUILD: &str = "This is a test build, so it can't check for updates. Install a released version to get them.";
+
 /// What tells the two apps' releases apart (`releases.products` in protocol/protocol.json).
 pub struct Product {
     /// The manifest's `product`.

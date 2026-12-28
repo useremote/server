@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { forget } from "../dashboard/server/domain-check.ts";
-import { findLinks, rememberLink } from "../dashboard/server/links.ts";
+import { awayHelp, helpLines } from "../dashboard/server/domain-help.ts";
 import { canTrust, localhostTrusted, trustLocalhost, untrustLocalhost } from "../dashboard/server/localhost-certificate.ts";
 import { activityFile } from "../dashboard/server/data-dir.ts";
 import { authFilePath, dataDirOf, defaultSettings, lanAddresses, localhostOrigin, MODES, primaryLanAddress, readSettings, resolveNetwork, validateSettings, writeSettings, SettingsError, type Mode, type ServerSettings } from "../dashboard/server/server-config.ts";
@@ -20,7 +20,7 @@ import { PrivateFileError, writePrivateFile } from "../dashboard/server/private-
 import { applyFix, FIXES, FixError, redact, redactText, runDiagnostics, type Check, type Context } from "../dashboard/server/diagnostics.ts";
 import { LOG_FILE, START_LOG } from "../dashboard/server/managed.ts";
 import { ADDRESS_FILE, CliError, currentCrash, freePort, lastCrash, readAddress, serverState, startServer, stopServer, type Paths } from "./lifecycle.ts";
-import { connectDomain, disconnectDomain, domainOrigin, forgetDomain, forgettable, inUse } from "./domain.ts";
+import { checkAddress, connectDomain, disconnectDomain, domainOrigin, forgetDomain, forgettable, inUse, listAddresses } from "./domain.ts";
 import { markdown, privateHere, scrub } from "./report.ts";
 import { applyAutostart, launch, openFolderCommand, resources, revealCommand, signInCommand } from "./system.ts";
 
@@ -254,13 +254,15 @@ Address
     --firewall                    Let your home network through Windows Firewall (lan mode)
     --at-sign-in on|off           Start when you sign in to this computer
     --start                       Start the server afterwards
-  domain connect <domain>         Use your own domain, once it is checked to reach this server
+  domain connect <address>        Use an address for your other devices, once it is checked to reach this
+                                  server. It replaces the one in use, and the server restarts
     --wait                        Wait while you sign in to a page in front of it
     --skip-check                  Save it without the check
+  domain check <address>          Look whether an address reaches this server. Changes nothing
   domain find [--refresh]         Show the web addresses that lead to this server, or did before.
                                   --refresh brings back deleted ones that still do
-  domain forget <address>         Delete an address from that list. One in use is disconnected first
-  domain disconnect               Go back to this computer only
+  domain forget <address>         Delete an address from that list. One in use is stopped first
+  domain disconnect               Stop using the address. Only this computer opens the dashboard then
   certificate trust | untrust     Let browsers on this computer open https://localhost without a warning,
                                   or take that back. Windows asks you first
 
@@ -572,8 +574,14 @@ async function main(argv: string[]) {
     case "domain": {
       if (sub === "connect" && arg) {
         const r = await connectDomain(paths, arg, { wait: flags.wait, skipCheck: flags.skipCheck });
-        return done({ ...r }, r.state === "connected" ? [`${r.origin} is connected.`, ...r.notes]
-          : [`${r.by} asks people to sign in before ${domainOrigin(arg)}. Run this again with --wait, and open the address it shows in your browser.`]);
+        return done({ ...r }, r.state === "connected" ? [`${r.origin} is in use.`, ...r.notes]
+          : [`${r.by} asks people to sign in before ${domainOrigin(arg)}, so nothing changed yet. Run this again with --wait, and open the address it shows in your browser.`]);
+      }
+      if (sub === "check" && arg) {
+        const r = await checkAddress(paths, arg);
+        return done({ ...r }, r.state === "ready" ? [`${r.origin} works.`, ...r.notes]
+          : r.state === "sign-in" ? [`${r.by} asks people to sign in at ${r.origin} first.`, ...r.notes]
+          : [r.detail, ...helpLines(r.help)]);
       }
       if (sub === "disconnect") {
         const r = await disconnectDomain(paths);
@@ -581,14 +589,16 @@ async function main(argv: string[]) {
       }
       if (sub === "find") {
         const { settings } = settingsOrDefaults(paths);
-        // Also one that was connected before addresses were remembered.
-        if (settings.mode === "proxy") try { rememberLink(paths.dataDir, settings.publicUrl); } catch {}
-        const links = await findLinks(paths.dataDir, resolveNetwork(settings, process.env).port, { refresh: flags.refresh });
-        return done({ links }, links.length ? links.map((l) => `${l.origin}  ${!l.detected ? "not detected now" : l.by || "a request came through it"}`) : ["No links to this server were found."]);
+        const links = await listAddresses(paths, { refresh: flags.refresh });
+        const away = awayHelp(resolveNetwork(settings, process.env).port);
+        const about = (l: (typeof links)[number]) => settings.mode === "proxy" && settings.publicUrl === l.origin ? "in use" : l.detail ? `can't be used yet: ${l.detail}`
+          : !l.detected ? "not found any more" : l.by ? `found in ${l.by}` : "someone opened this server with it, so use it only if it's yours";
+        return done({ links, away }, links.length ? links.map((l) => `${l.insecure ?? l.origin}  ${about(l)}`)
+          : ["No addresses for your other devices were found. You can set one up:", ...away.flatMap(helpLines)]);
       }
       if (sub === "forget" && arg) {
         const origin = forgettable(arg);
-        if (inUse(paths, origin)) await confirm(`${origin} is in use. Disconnect and delete it?`, flags);
+        if (inUse(paths, origin)) await confirm(`${origin} is in use. Stop using it and delete it?`, flags);
         const r = await forgetDomain(paths, origin);
         return done({ ...r }, [`${r.origin} is deleted from the list.`, ...(r.disconnected ? ["The dashboard is on this computer only."] : [])]);
       }
@@ -596,7 +606,7 @@ async function main(argv: string[]) {
         forget(paths.dataDir);
         return done({}, []);
       }
-      throw new CliError("Use remote-server domain find, domain connect <domain>, domain disconnect or domain forget <address>.");
+      throw new CliError("Use remote-server domain find, domain check <address>, domain connect <address>, domain disconnect or domain forget <address>.");
     }
     case "certificate": {
       if (!canTrust()) throw new CliError("This is only needed on Windows. Elsewhere, add the certificate to your browser yourself.");

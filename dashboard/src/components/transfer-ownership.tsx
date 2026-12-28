@@ -6,6 +6,7 @@ import { Select } from "@cloudflare/kumo/components/select";
 import { Text } from "@cloudflare/kumo/components/text";
 import { CrownIcon } from "@phosphor-icons/react";
 import { actions, useStore } from "../lib/store";
+import { DialogClose } from "./common";
 
 /**
  * Hands the server to another account. Only the Owner sees this. The new Owner must already be approved, have a way to
@@ -40,7 +41,7 @@ export function TransferOwnership() {
       <Dialog.Root open={open} onOpenChange={show}>
         <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-5 p-6">
           <div className="grid gap-1.5">
-            <Dialog.Title className="text-lg font-semibold">Transfer ownership</Dialog.Title>
+            <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Transfer ownership</Dialog.Title>
             <Dialog.Description className="text-base text-kumo-subtle">
               The new Owner takes over this Remote, its settings and its sign-in methods. You become an Admin and keep your own devices. You confirm with your passkey or authenticator code first.
             </Dialog.Description>
@@ -49,7 +50,7 @@ export function TransferOwnership() {
             <Text variant="secondary">Nobody can take over yet. The new Owner needs an approved account with a way to sign in and no end date for their access.</Text>
           ) : (
             <>
-              <Select label="New Owner" placeholder="Choose an account" items={items} value={target} disabled={busy}
+              <Select className="w-full" label="New Owner" placeholder="Choose an account" items={items} value={target} disabled={busy}
                 onValueChange={value => typeof value === "string" && setTarget(value)} />
               {chosen && (
                 <Input label={`Type ${chosen.username} to confirm`} autoComplete="off" autoCapitalize="none" spellCheck={false} value={typed}
@@ -63,6 +64,7 @@ export function TransferOwnership() {
               Transfer ownership
             </Button>
           </div>
+          <DialogClose disabled={busy} />
         </Dialog>
       </Dialog.Root>
     </>

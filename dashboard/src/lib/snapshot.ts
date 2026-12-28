@@ -1,6 +1,5 @@
 // The page's data from sign-in to sign-out: what a signed-out page holds, loading it, keeping it fresh, dropping
 // answers that come too late, and clearing it. It takes fetch and a timer, so tests can put answers in any order.
-import { formatDate, formatTime } from "./clock.ts";
 import {
   defaultServerSettings,
   defaultSessionSettings,
@@ -95,15 +94,9 @@ interface ServerCredential {
 }
 export type ServerAuth = AuthSettings & { passkeys: ServerCredential[] };
 
-function when(iso: string | null) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  return new Date().toDateString() === d.toDateString() ? `today, ${formatTime(d)}` : formatDate(d);
-}
-
 /** What the server says about the account's ways to sign in, as the page holds it. */
 export const authData = ({ passkeys, ...authSettings }: ServerAuth): Partial<ServerData> => ({
-  passkeys: passkeys.map((p) => ({ id: p.id, name: p.name, kind: p.kind, added: when(p.createdAt), lastUsed: when(p.lastUsedAt) })),
+  passkeys: passkeys.map((p) => ({ id: p.id, name: p.name, kind: p.kind, added: p.createdAt, lastUsed: p.lastUsedAt ?? "" })),
   authSettings,
 });
 

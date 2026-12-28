@@ -3,7 +3,6 @@
 // what to do, and where: most repairs need the Remote Server app on the server computer. See docs/troubleshooting.md.
 import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@cloudflare/kumo/components/badge";
-import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Empty } from "@cloudflare/kumo/components/empty";
 import { Loader } from "@cloudflare/kumo/components/loader";
@@ -12,11 +11,10 @@ import { Text } from "@cloudflare/kumo/components/text";
 import { ArrowClockwiseIcon, CopyIcon, ShieldCheckIcon, WrenchIcon } from "@phosphor-icons/react";
 import { call, withStepUp } from "../lib/remote-backend";
 import { navigate } from "../lib/router";
-import { toasts, useStore } from "../lib/store";
+import { failed, toasts, useStore } from "../lib/store";
 import { isOwnerAccount } from "../lib/owner";
-import { formatDateTime } from "../lib/clock";
 import { dashboardReport } from "../lib/report";
-import { Card, ConfirmDialog, PageHeader, Row } from "../components/common";
+import { Card, ConfirmDialog, copyText, DismissibleBanner, LocalTimestamp, PageHeader, Row } from "../components/common";
 import { AppShell } from "../components/shell";
 
 type Status = "pass" | "warn" | "fail" | "skip";
@@ -107,7 +105,7 @@ function Results({ report, busy, onFix }: { report: Report; busy: string; onFix:
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="grid gap-1" role="status">
             <Text as="h2" variant="heading">{summary}</Text>
-            <Text variant="secondary">Tested {formatDateTime(report.generatedAt)}</Text>
+            <Text variant="secondary">Tested <LocalTimestamp timestamp={report.generatedAt} inline /></Text>
           </div>
           {fixes.length > 0 && (
             <Button icon={<WrenchIcon />} disabled={!!busy} loading={busy === "all"} onClick={() => onFix(fixes)}>
@@ -159,10 +157,9 @@ export function DiagnosticsPage() {
 
   const copyReport = async () => {
     const text = dashboardReport(report!.checks, report!.generatedAt);
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyText(text)) {
       toasts.add({ title: "Report copied", description: "Paste it to whoever is helping you. Names and addresses are left out.", timeout: 6000 });
-    } catch {
+    } else {
       // No clipboard here: the same text as a file.
       const link = document.createElement("a");
       link.href = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
@@ -182,7 +179,7 @@ export function DiagnosticsPage() {
         toasts.add({ title: safeFixes[id]?.label ?? "Fixed", description: result.message, timeout: 6000 });
       }
     } catch (e) {
-      toasts.add({ title: "Couldn't fix it", description: e instanceof Error ? e.message : undefined, variant: "error", timeout: 8000 });
+      failed("Couldn't fix it", e);
     } finally {
       setBusy("");
     }
@@ -207,10 +204,8 @@ export function DiagnosticsPage() {
           <Button variant="primary" icon={<CopyIcon />} onClick={() => void copyReport()}>Copy report</Button>
         </>}
       />
-      {error && (
-        <Banner variant="error" title="Couldn't run the tests" description={sentence(error)}
-          action={<Button size="sm" onClick={() => void runTests()}>Try again</Button>} />
-      )}
+      <DismissibleBanner show={!!error} variant="error" title="Couldn't run the tests" description={sentence(error)}
+        action={<Button size="sm" onClick={() => void runTests()}>Try again</Button>} />
       {!report && loading && (
         <Card className="flex items-center justify-center gap-3 px-5 py-12">
           <Loader size="sm" aria-hidden />

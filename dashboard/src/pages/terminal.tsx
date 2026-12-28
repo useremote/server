@@ -14,7 +14,7 @@ import { navigate } from "../lib/router";
 import { toasts, useStore } from "../lib/store";
 import { isAdmin } from "../lib/access";
 import { chunks, keyInput, LEAVE_KEY, leavesTerminal, Screen, type Cell, type Style } from "../lib/vt";
-import { LocalTimestamp, SectionHeading } from "../components/common";
+import { DismissibleBanner, LocalTimestamp, SectionHeading } from "../components/common";
 import { DeviceHeader } from "./device";
 import { AppShell } from "../components/shell";
 
@@ -59,11 +59,11 @@ export function TerminalPage({ id }: { id: string }) {
   const admin = useStore(s => isAdmin(s.me));
   // Admins always have it; a User only if their account includes it (the server says so on the device).
   const owner = admin || device?.terminal === true;
-  const crumbs = [{ label: "Computers", href: "/devices" }, { label: device?.name ?? "Device", href: `/devices/${id}` }, { label: "Terminal" }];
+  const crumbs = [{ label: "Devices", href: "/devices" }, { label: device?.name ?? "Device", href: `/devices/${id}` }, { label: "Terminal" }];
   if (!device)
     return (
       <AppShell crumbs={crumbs}>
-        <Empty title="This device isn't on the server" contents={<Button onClick={() => navigate("/devices")}>Back to computers</Button>} />
+        <Empty title="This device isn't on the server" contents={<Button onClick={() => navigate("/devices")}>Back to devices</Button>} />
       </AppShell>
     );
   if (!owner)
@@ -99,6 +99,7 @@ function TerminalView({ id, name }: { id: string; name: string }) {
   const frame = useRef(0);
   /** Bumped by each open and by ending or leaving, so an open still waiting on the network stops when it resumes. */
   const attempt = useRef(0);
+  const endedHere = useRef(false);
   /** Whether the computer confirmed the terminal, and the size it has: resizes before that are applied on confirmation. */
   const hostOpen = useRef(false);
   const hostSize = useRef({ cols: 0, rows: 0 });
@@ -110,7 +111,7 @@ function TerminalView({ id, name }: { id: string; name: string }) {
       setProblem("");
       return next;
     } catch (e) {
-      setProblem(e instanceof Error ? e.message : "Couldn't check this computer.");
+      setProblem(e instanceof Error ? e.message : "Couldn't check this device.");
     }
   }, [id]);
 
@@ -212,7 +213,7 @@ function TerminalView({ id, name }: { id: string; name: string }) {
     // Ask first: a terminal that is no longer allowed says so at once. The server checks again on the ticket, the socket and every message.
     if (!(await checkAllowed(id, "terminal"))) {
       if (!current()) return;
-      setEnded("Your account can't open a terminal on this computer any more.");
+      setEnded("Your account can't open a terminal on this device any more.");
       setPhase("ended");
       void refresh();
       return;
@@ -246,6 +247,7 @@ function TerminalView({ id, name }: { id: string; name: string }) {
     hostSize.current = size;
     bucket.current = new Bucket(INPUT_BYTES_PER_SECOND, INPUT_BURST_BYTES);
     draw(n => n + 1);
+    endedHere.current = false;
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/terminal/${id}`);
     ws.binaryType = "arraybuffer";
     socket.current = ws;
@@ -270,7 +272,7 @@ function TerminalView({ id, name }: { id: string; name: string }) {
     ws.onclose = e => {
       if (socket.current !== ws) return;
       socket.current = null;
-      const reason = e.reason ? e.reason[0].toUpperCase() + e.reason.slice(1) : e.code === 1006 ? "The connection to the dashboard was lost." : "The terminal ended.";
+      const reason = e.reason === "ended in the dashboard" ? endedHere.current ? "You ended it." : "It was ended from the Devices page." : e.reason ? e.reason[0].toUpperCase() + e.reason.slice(1) : e.code === 1006 ? "The connection to Remote Server was lost." : "The terminal ended.";
       setEnded(/[.!?]$/.test(reason) ? reason : reason + ".");
       setPhase("ended");
       void refresh();
@@ -282,6 +284,7 @@ function TerminalView({ id, name }: { id: string; name: string }) {
     const ws = socket.current;
     if (ws?.readyState === WebSocket.OPEN) {
       // The server ends it, opening or open, and closes the socket with the reason.
+      endedHere.current = true;
       sendRaw({ t: "end" });
       return;
     }
@@ -289,11 +292,11 @@ function TerminalView({ id, name }: { id: string; name: string }) {
     if (ws) {
       socket.current = null;
       ws.onopen = null;
-      ws.close(1000, "Ended by the owner");
+      ws.close(1000, "Ended by the person using it");
     }
     screen.current = null;
     hostOpen.current = false;
-    setEnded("Ended by the owner before it opened.");
+    setEnded("You ended it before it opened.");
     setPhase("ended");
     void refresh();
   };
@@ -376,17 +379,17 @@ function TerminalView({ id, name }: { id: string; name: string }) {
       />
       <ConfirmIdentity methods={methods} description={`Verify your identity to open a terminal on ${name}.`}
         cancel={() => setMethods(undefined)} retry={() => { setMethods(undefined); void open(); }} />
-      {problem && <Banner variant="error" title="Couldn't check this computer" description={problem} />}
+      <DismissibleBanner show={!!problem} variant="error" title="Couldn't check this device" description={problem} />
       {other && (
         <Banner
           variant="alert"
-          title="A terminal is already open on this computer"
+          title="A terminal is already open on this device"
           description={`${other.user}, ${other.client || "another browser"}${other.state === "opening" ? ", opening" : ""}. End it to open a new one.`}
           action={<Banner.Action variant="secondary" icon={<XCircleIcon />} onClick={() => void endOther(other)}>End terminal</Banner.Action>}
         />
       )}
       {!other && info && !info.available && canOpen && <Banner variant="alert" title="The terminal is unavailable" description={info.reason} />}
-      {phase === "ended" && ended && <Banner variant="secondary" title="Terminal ended" description={ended} />}
+      <DismissibleBanner show={phase === "ended" && !!ended} variant="secondary" title="Terminal ended" description={ended} />
       <div
         ref={area}
         className="relative h-[max(18rem,calc(100svh-30rem))] overflow-hidden rounded-lg bg-kumo-recessed ring ring-kumo-line terminal-screen"
@@ -406,7 +409,7 @@ function TerminalView({ id, name }: { id: string; name: string }) {
         />
         {phase === "checking" || phase === "opening" ? (
           <div role="status" className="absolute inset-0 grid place-items-center p-6 text-center font-sans text-base text-kumo-subtle">
-            {phase === "checking" ? "Checking this computer…" : "Opening a terminal…"}
+            {phase === "checking" ? "Checking this device…" : "Opening a terminal…"}
           </div>
         ) : s ? (
           <div ref={scroller} role="log" aria-live="off" aria-label={`Terminal on ${name}`} className="absolute inset-0 overflow-y-auto p-2 [&_*]:transition-none">

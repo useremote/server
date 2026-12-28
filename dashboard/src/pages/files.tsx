@@ -22,7 +22,7 @@ import { FileConnection, uploadName, validSegment, type Conflict, type Entry, ty
 import { fileTypeIcon, rootIcon } from "../lib/icons";
 import { formatBytes } from "../lib/transfer";
 import { toasts } from "../lib/store";
-import { Card, LocalTimestamp, cx } from "../components/common";
+import { Card, DialogClose, DismissibleBanner, LocalTimestamp, cx } from "../components/common";
 
 type Availability = { available: boolean; reason?: string; read: boolean; write: boolean; maxBytes: number };
 type Phase = "checking" | "unavailable" | "opening" | "ready" | "closed";
@@ -392,7 +392,7 @@ export function FileManager({ id, name }: { id: string; name: string }) {
         <Banner variant="secondary" title="The file manager closed" description={closed}
           action={<Banner.Action variant="secondary" icon={<ArrowClockwiseIcon />} onClick={() => void open()}>Reopen</Banner.Action>} />
       )}
-      {ready && !can.write && <Banner variant="secondary" title="Read only" description="You can browse and download. Someone at the computer can allow changes in Remote, under Clipboard and files." />}
+      <DismissibleBanner show={ready && !can.write} variant="secondary" title="Read only" description="You can browse and download. Someone at the computer can allow changes in Remote Connect, under Clipboard and files." />
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-0.5">
@@ -826,7 +826,7 @@ function NameDialog({ ask, placeName, close, run }: {
     <Dialog.Root open={!!shown} onOpenChange={o => { if (!o) close(); }}>
       <Dialog size="base" className="grid gap-6 p-8">
         <div className="grid gap-1.5">
-          <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
+          <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">{title}</Dialog.Title>
           <Dialog.Description className="text-base text-kumo-subtle">In {placeName}. A name that is already taken is refused, never replaced.</Dialog.Description>
         </div>
         <form className="grid gap-6" onSubmit={submit}>
@@ -836,6 +836,7 @@ function NameDialog({ ask, placeName, close, run }: {
             <Button type="submit" variant="primary" loading={busy} disabled={!value.trim()}>{current?.kind === "rename" ? "Rename" : "Create folder"}</Button>
           </div>
         </form>
+        <DialogClose />
       </Dialog>
     </Dialog.Root>
   );
@@ -851,7 +852,7 @@ function ConflictDialog({ ask, placeName }: { ask?: Ask; placeName: string }) {
     <Dialog.Root open={!!shown} onOpenChange={o => { if (!o) shown?.answer("skip"); }}>
       <Dialog size="base" className="grid gap-6 p-8">
         <div className="grid gap-1.5">
-          <Dialog.Title className="text-lg font-semibold">{current?.name} is already in {placeName}</Dialog.Title>
+          <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">{current?.name} is already in {placeName}</Dialog.Title>
           <Dialog.Description className="text-base text-kumo-subtle">
             Keep both saves the upload under a new name. Replace overwrites the file on the computer.
           </Dialog.Description>
@@ -861,6 +862,7 @@ function ConflictDialog({ ask, placeName }: { ask?: Ask; placeName: string }) {
           <Button variant="secondary-destructive" onClick={() => shown?.answer("replace")}>Replace</Button>
           <Button variant="primary" onClick={() => shown?.answer("rename")}>Keep both</Button>
         </div>
+        <DialogClose />
       </Dialog>
     </Dialog.Root>
   );

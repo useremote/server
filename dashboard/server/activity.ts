@@ -112,6 +112,12 @@ function setup(db: DatabaseSync) {
   if (version() < ACTIVITY_SCHEMA) db.exec(`PRAGMA user_version = ${ACTIVITY_SCHEMA}`);
 }
 
+/** How long a connection lasted, short enough for a table: "45 s", "5 min 3 s", "2 h 5 min". */
+function spell(seconds: number) {
+  const h = Math.floor(seconds / 3600), min = Math.floor(seconds / 60) % 60, s = seconds % 60;
+  return (h ? [`${h} h`, min && `${min} min`] : [min && `${min} min`, (s || !min) && `${s} s`]).filter(Boolean).join(" ");
+}
+
 // The schema is set up once for each journal file, not on every call. A file replaced while the server runs
 // (deleted, restored from a backup) has a different identity and is set up again.
 let prepared = "";
@@ -415,7 +421,7 @@ export function records(owner: string, view?: RecordsView) {
       const seconds = Math.max(0, Math.floor((Number(row.ended) - Number(row.started)) / 1000));
       return { ...row, client: row.client ?? "", access: row.access && MODES.includes(row.access) ? row.access : "",
         started: new Date(Number(row.started)).toISOString(), ended: new Date(Number(row.ended)).toISOString(),
-        duration: Math.floor(seconds / 3600) + "h " + Math.floor(seconds / 60) % 60 + "m " + seconds % 60 + "s" };
+        duration: spell(seconds) };
     });
     // Refused sign-ins are listed apart, so a flood of them cannot push other events out of the list, and in
     // turn by network, so one network's flood cannot push out another's.

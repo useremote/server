@@ -31,7 +31,7 @@ fn block<T>(work: impl Future<Output = Result<T, String>>) -> Result<T, String> 
 pub fn check() -> Result<Value, String> {
     let trust = trust();
     let Some(following) = channel::build().filter(|_| trust.any()) else {
-        return Err("This copy wasn't made by a release, so it can't update itself.".into());
+        return Err(remote_update::TEST_BUILD.into());
     };
     let found = block(remote_update::newer(&SERVER, remote_update::system_tls()?, REPO, VERSION, following, &trust, None))?;
     let version = found.as_ref().map(|i| i.version.clone());

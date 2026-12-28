@@ -10,6 +10,7 @@ import { useStore } from "../lib/store";
 import { authenticatePasskey, call, setStepUpHandler } from "../lib/remote-backend";
 import type { AuthSettings } from "../lib/types";
 import { AuthenticatorCode, CurrentPassword } from "../pages/sign-in";
+import { DialogClose } from "./common";
 
 export type Methods = AuthSettings & { passkeys: unknown[] };
 
@@ -54,8 +55,8 @@ export function ConfirmIdentity({ methods, description, proof, cancel, retry }: 
     <Dialog.Root open={!!methods} onOpenChange={open => { if (!open && !busy) close(); }}>
       <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-5 p-6">
         <div className="grid gap-1.5">
-          <Dialog.Title className="text-lg font-semibold">Confirm it's you</Dialog.Title>
-          <Dialog.Description className="text-sm text-kumo-subtle">{description}</Dialog.Description>
+          <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Confirm it's you</Dialog.Title>
+          <Dialog.Description className="text-base text-kumo-subtle">{description}</Dialog.Description>
         </div>
         {showPassword && methods && (
           <form className="grid gap-4" onSubmit={e => { e.preventDefault(); void confirm("password"); }}>
@@ -73,6 +74,7 @@ export function ConfirmIdentity({ methods, description, proof, cancel, retry }: 
           )}
           <Button className="w-full justify-center" variant="ghost" disabled={!!busy} onClick={close}>Cancel</Button>
         </div>
+        <DialogClose disabled={!!busy} />
       </Dialog>
     </Dialog.Root>
   );

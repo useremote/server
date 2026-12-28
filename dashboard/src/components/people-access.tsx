@@ -12,7 +12,7 @@ import { accessAtMost, accessLabel, accessModes } from "../lib/access";
 import { actions, openDialog, useStore } from "../lib/store";
 import type { Device, GrantPermissions, Person } from "../lib/types";
 import { AccessEnd, type EndChoice } from "./access-end";
-import { Card, ConfirmDialog, LocalTimestamp, Row } from "./common";
+import { Card, ConfirmDialog, DialogClose, LocalTimestamp, Row } from "./common";
 
 const SWITCHES = [
   { key: "clipboard", label: "Clipboard sync", needsControl: false },
@@ -106,7 +106,7 @@ function PersonDialog({ device, person, onClose }: { device: Device; person?: Pe
     <Dialog.Root open={!!person} onOpenChange={open => !open && !saving && onClose()}>
       <Dialog size="base" className="grid max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto p-5 sm:p-8">
         <div className="grid gap-1.5">
-          <Dialog.Title className="break-words text-lg font-semibold">{shown?.name}'s access</Dialog.Title>
+          <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">{shown?.name}'s access</Dialog.Title>
           <Dialog.Description className="text-base text-kumo-subtle">What {shown?.name} can do on {device.name}.</Dialog.Description>
         </div>
         <Select label="Access" className="w-full" value={access} disabled={saving}
@@ -129,6 +129,7 @@ function PersonDialog({ device, person, onClose }: { device: Device; person?: Pe
           <Button disabled={saving} onClick={onClose}>Cancel</Button>
           <Button variant="primary" loading={saving} disabled={!!end?.error} onClick={() => void save()}>Save</Button>
         </div>
+        <DialogClose disabled={saving} />
       </Dialog>
     </Dialog.Root>
   );
@@ -156,7 +157,7 @@ function TransferDialog({ device, open, onClose }: { device: Device; open: boole
     <Dialog.Root open={open} onOpenChange={next => !next && !busy && onClose()}>
       <Dialog size="base" className="grid max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto p-5 sm:p-8">
         <div className="grid gap-1.5">
-          <Dialog.Title className="break-words text-lg font-semibold">Transfer {device.name}</Dialog.Title>
+          <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Transfer {device.name}</Dialog.Title>
           <Dialog.Description className="text-base text-kumo-subtle">
             The new owner decides who can use this device. You confirm it's you first.
           </Dialog.Description>
@@ -173,6 +174,7 @@ function TransferDialog({ device, open, onClose }: { device: Device; open: boole
           <Button disabled={busy} onClick={onClose}>Cancel</Button>
           {candidates.length > 0 && <Button variant="destructive" loading={busy} disabled={!chosen} onClick={() => void confirm()}>Transfer</Button>}
         </div>
+        <DialogClose disabled={busy} />
       </Dialog>
     </Dialog.Root>
   );

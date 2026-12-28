@@ -17,8 +17,11 @@ import { system32, writePrivateFile } from "./private-files.ts";
 import { checkPublicUrl, isLoopbackHost } from "./server-config.ts";
 import { FORWARDING } from "./setup-secret.ts";
 
-/** `sure`: a tunnel's own settings name this server. Otherwise a request that came through is all there is. */
-export type Found = { origin: string; by: string; sure: boolean };
+/**
+ * `sure`: a tunnel's own settings name this server. Otherwise a request that came through is all there is.
+ * `insecure`: it leads here over plain http only, so `origin` doesn't open. `serve` is an https port Tailscale has free.
+ */
+export type Found = { origin: string; by: string; sure: boolean; insecure?: string; serve?: number };
 /** `detected`: it leads here now, as far as can be told. Otherwise it did before. */
 export type Link = Found & { detected: boolean };
 
@@ -53,13 +56,32 @@ export function cloudflareLinks(config: unknown, port: number): Found[] {
     .map((origin) => ({ origin, by: "Cloudflare Tunnel", sure: true }));
 }
 
-type Serve = { Web?: Record<string, { Handlers?: Record<string, { Proxy?: string }> }> };
+type Serve = {
+  /** By "name:port", for http and https alike. Only TCP says which of the two a port speaks. */
+  Web?: Record<string, { Handlers?: Record<string, { Proxy?: string }> }>;
+  TCP?: Record<string, { HTTPS?: boolean; HTTP?: boolean; TCPForward?: string }>;
+  /** The names anyone on the internet can open. The others are for the person's own devices. */
+  AllowFunnel?: Record<string, boolean>;
+  /** The same again, for each `tailscale serve` that runs in a terminal. */
+  Foreground?: Record<string, Serve>;
+};
 export function tailscaleLinks(status: unknown, port: number): Found[] {
-  return Object.entries((status as Serve | null)?.Web ?? {})
+  const main = (status && typeof status === "object" ? status : {}) as Serve;
+  const all = [main, ...Object.values(main.Foreground ?? {})];
+  const used = new Set(all.flatMap((s) => Object.keys(s?.TCP ?? {})).map(Number));
+  const serve = [443, 8443, 10000].find((p) => !used.has(p)) ?? 8444;
+  const found = all.flatMap((s) => Object.entries(s?.Web ?? {})
     .filter(([, site]) => pointsHere(site?.Handlers?.["/"]?.Proxy ?? "", port))
-    .map(([host]) => linkOrigin(host.replace(/:443$/, "")))
-    .filter((o) => o !== null)
-    .map((origin) => ({ origin, by: "Tailscale", sure: true }));
+    .flatMap(([host]): Found[] => {
+      const origin = linkOrigin(host.replace(/:443$/, ""));
+      if (!origin) return [];
+      const by = s.AllowFunnel?.[host] ? "Tailscale Funnel" : "Tailscale";
+      const plain = s.TCP?.[host.slice(host.lastIndexOf(":") + 1)];
+      return [{ origin, by, sure: true, ...(plain && !plain.HTTPS ? { insecure: "http://" + host.replace(/:80$/, ""), serve } : {}) }];
+    }));
+  // Beside an https address of the same name, the http one has nothing to add.
+  const name = (l: Found) => new URL(l.origin).hostname;
+  return found.filter((l) => !l.insecure || !found.some((o) => !o.insecure && name(o) === name(l)));
 }
 
 const run = (file: string, args: string[]) => new Promise<string>((resolve) => {
@@ -144,8 +166,10 @@ export async function findLinks(dataDir: string, port: number, { now = Date.now(
   const before = known(dataDir);
   const hidden = refresh ? [] : before.hidden;
   const tunnels = current.filter((l, i) => !hidden.includes(l.origin) && current.findIndex((o) => o.origin === l.origin) === i);
-  const fresh = tunnels.filter((l) => before.found.find((k) => k.origin === l.origin)?.by !== l.by).map(({ origin, by }) => ({ origin, by }));
-  const found = [...fresh, ...before.found.filter((k) => !fresh.some((l) => l.origin === k.origin))];
+  const fresh = tunnels.filter((l) => !l.insecure && before.found.find((k) => k.origin === l.origin)?.by !== l.by).map(({ origin, by }) => ({ origin, by }));
+  const found = [...fresh, ...before.found.filter((k) => !fresh.some((l) => l.origin === k.origin))]
+    // One that opens over plain http only was never an address to come back to.
+    .filter((k) => !current.some((l) => l.insecure && l.origin === k.origin));
   try { keep(dataDir, before, { found, hidden }); } catch { /* Only a list to choose from. */ }
   const requests = Object.entries(seen(dataDir, now)).map(([name, at]) => ({ origin: linkOrigin(name)!, by: "", sure: false, detected: now - at < RECENT_MS }));
   const all: Link[] = [

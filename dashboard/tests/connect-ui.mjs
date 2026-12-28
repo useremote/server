@@ -350,7 +350,7 @@ try {
     throw new Error(`The takeover button did not appear at ${owner.url()}: ${await owner.locator("body").innerText()}`, { cause });
   }
   await owner.keyboard.press("Enter");
-  const takeover = owner.getByRole("dialog", { name: "Disconnect and connect?" });
+  const takeover = owner.getByRole("dialog", { name: "End their session and connect?" });
   await takeover.waitFor();
   await capture(owner, "takeover-confirmation-mobile");
   const before = starts.length;
@@ -359,7 +359,7 @@ try {
   assert.equal(starts.length, before);
   await activeMode(member, "user").waitFor();
   await connect.click();
-  await takeover.getByRole("button", { name: "Disconnect and connect" }).click();
+  await takeover.getByRole("button", { name: "End and connect" }).click();
   await owner.waitForURL(`**/session/${id}?access=user`);
   await activeMode(owner, "user").waitFor();
   assert.equal(starts.length, before + 1);

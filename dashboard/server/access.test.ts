@@ -685,7 +685,7 @@ test("users list one row per person, the owner for everyone, and real host and v
   const live = await snapshot();
   const desk = live.devices.find(x => x.id === first.id)!, den = live.devices.find(x => x.id === second.id)!;
   assert.deepEqual([desk.os, desk.host, desk.health?.uptime, desk.health?.engineUptime, desk.health?.appUptime],
-    ["Windows 11 Pro 24H2", "Remote 0.1.0", 900, 60, 120]);
+    ["Windows 11 Pro 24H2", "Remote Connect 0.1.0", 900, 60, 120]);
   assert.deepEqual([den.os, den.host, den.health?.engineUptime], ["", "", undefined], "oversized or stopped values are dropped");
   // An earlier test's session may still be closing, so look for this device's.
   const session = live.sessions.find(x => x.deviceId === first.id)!;
@@ -716,7 +716,7 @@ test("sign-in answers alike for known and unknown usernames", async () => {
   }
 });
 
-test("only admins check for updates or set the channel", async (t) => {
+test("only admins check for updates", async (t) => {
   const realFetch = globalThis.fetch;
   const github = t.mock.method(globalThis, "fetch", (input: string | URL | Request, init?: RequestInit) =>
     String(input).startsWith("https://api.github.com/") ? Promise.resolve(Response.json([])) : realFetch(input, init));
@@ -729,7 +729,6 @@ test("only admins check for updates or set the channel", async (t) => {
     assert.equal((await api("/api/update", "GET", undefined, signed)).status, 404);
     assert.equal((await api("/api/update/check", "POST", {}, signed)).status, 404);
     assert.equal((await api("/api/update/channel", "PUT", { channel: "dev" }, signed)).status, 404);
-    assert.equal(load().updateChannel, undefined, "a member can't choose the channel");
     const owned = await api("/api/update");
     assert.equal(owned.status, 200);
     const check = await owned.json() as { releases: unknown[]; buildChannel: string; channel: string };
@@ -738,13 +737,9 @@ test("only admins check for updates or set the channel", async (t) => {
     // A development build (tests run without a build stamp) never asks GitHub; a stamped build does.
     if (check.buildChannel === "development") assert.equal(toGitHub(), 0);
     else assert.ok(toGitHub() >= 1);
-    assert.equal((await api("/api/update/channel", "PUT", { channel: "nightly" })).status, 400);
-    const chosen = await api("/api/update/channel", "PUT", { channel: "dev" });
-    assert.equal(chosen.status, 200);
-    assert.equal((await chosen.json() as { channel: string }).channel, "dev");
-    assert.equal(load().updateChannel, "dev");
+    assert.equal((await api("/api/update/channel", "PUT", { channel: "dev" })).status, 404);
   } finally {
-    update(d => { d.grants = d.grants.filter(g => g.id !== "updates"); delete d.updateChannel; });
+    update(d => { d.grants = d.grants.filter(g => g.id !== "updates"); });
     host.terminate();
     await api("/api/devices/" + id, "DELETE");
   }

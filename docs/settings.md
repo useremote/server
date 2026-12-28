@@ -4,11 +4,11 @@ The settings in the dashboard, devices, streaming, people and invitations. How t
 
 ## Dashboard settings
 
-**Settings** has three tabs. Click **Save changes** to apply the changes on a tab.
+**Settings** has three tabs. Click **Save changes** to apply the changes on a tab. Leaving a page with unsaved changes asks first.
 
 - **Preferences** holds the theme (System, Light or Dark) and your streaming defaults for every device. Times follow the browser's locale.
 - **Account** holds your profile, sign-in methods, signed-in browsers and account deletion.
-- **Server** is for the Owner and Admins: the server name and, under **Advanced**, the idle timeout, stream limits and update channel. The Owner also sets **Admins can add devices**, runs diagnostics and transfers ownership.
+- **Server** is for the Owner and Admins: the server name and, under **Advanced**, the idle timeout and stream limits. The Owner also sets **Admins can add devices**, runs diagnostics and transfers ownership.
 - A device's **Settings** tab is for people who manage it: name and icon, automatic removal, session approval, muting, removal and, under **Advanced**, video, sound and privacy settings.
 - What a computer allows is set in Remote Connect on that computer. See [its configuration page](https://github.com/useremote/connect/blob/main/docs/configuration.md).
 
@@ -18,11 +18,17 @@ Account preferences and server settings are stored in `auth.json`. Device settin
 
 Install Remote Connect on the computer you want to reach, then choose **Add device** on **Devices**. For the computer you're on, choose **This computer** and **Pair on this device**. Otherwise choose **Another computer** and paste the pairing code under **Pair** in Remote Connect there. Both offer the Remote Connect download. Remote Connect asks you to confirm the dashboard address. Choose **Get a new code** if the code expires. The Owner can always add devices; Admins can while **Admins can add devices** is on.
 
-To pair for a limited time, choose **Remove automatically after** (1 hour, 1 day or 7 days) before the code is used. Remote Connect asks its user before every connection until then.
+New devices stay paired until removed. To set a time limit later, use **Remove automatically** in the device settings.
 
 Whoever pairs a device owns it. A role alone never gives access: you reach a device because you paired it or someone who manages it shared it. A device is managed by its owner and by Admins who have access to it. The device page lists **People with access**, where they can be shared with, changed and removed. Only the owner can transfer a device, to the server Owner or an Admin. The server Owner also sees other people's devices and may remove them or end their sessions, but not connect.
 
 The **Devices** list shows who is connected and offers **End** where you are allowed to. An offline device shows when it was last seen, with **Wake** when waking can work.
+
+## Notifications
+
+The bell at the top lists requests that need an answer, devices that went offline or came back, and security messages. Each says when it happened. Remove one with its **x**, or all of them with **Clear all**. Someone waiting for your approval stays listed until the request is answered or ends.
+
+A device's owner hears that it is offline after it has been away for two minutes, so a restart or a short network problem says nothing. **Online and offline alerts** on the device page also shows a message on the page when it happens. Items are kept for 30 days, at most 50 for each person.
 
 ## Streaming
 
@@ -56,7 +62,7 @@ Automatic bitrate follows the picture size: Performance streams a third less, Qu
 - **HDR** and **Full colour detail (4:4:4)** offer **Auto** and **Off**. Auto selects a supported format using the host, browser and display capabilities, and retries without it if the browser rejects the format. HDR requires an HDR display and compatible 10-bit encode and decode. 4:4:4 applies to SDR.
 - The statistics panel shows bitrate, the round trip from browser to host, picture and frame rate. Turn on **Advanced** for the dashboard and host round trips, added delay, decode timing and what adaptation holds. Host engine measurements are available to the Owner with **Share system details** enabled on the host.
 - The viewer retries eligible drops 8 times over about a minute. If those run out because the computer went offline, the stream starts again by itself when the computer is back. If the host stops sharing, start it again and choose **Reconnect** in the viewer.
-- When an authorized Owner or Admin connects to a busy device, **Disconnect and connect?** names the session they would replace. If that session changes before confirmation, connect again to confirm the new session.
+- When an authorized Owner or Admin connects to a busy device, **End their session and connect?** names the person they would replace. If that session changes before confirmation, connect again to confirm the new session.
 - While Windows shows a permission prompt or the lock screen, remote input pauses. The session says so and offers **Ask for help**, which notifies the other people who manage the device. With **Answer Windows permission prompts remotely** on in Remote Connect, the owner can approve or deny a prompt from their notifications, and an Administrative session can use it. With **Use the lock screen remotely** on there too, an Administrative session can also unlock the computer ([permission prompts and the lock screen](https://github.com/useremote/connect/blob/main/docs/uac.md)).
 - On a phone or tablet, a keyboard button types into the computer (US layout). A tap clicks, holding right-clicks and two fingers scroll. View only offers none of these.
 

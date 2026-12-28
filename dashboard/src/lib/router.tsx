@@ -4,7 +4,30 @@ import { forwardRef, useEffect, useSyncExternalStore, type AnchorHTMLAttributes,
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
 
-if (typeof window !== "undefined") window.addEventListener("popstate", notify);
+/** Asked before leaving a page with unsaved changes. It decides whether to go on, with `navigate(to, { leave: true })`. */
+type Guard = (to: string) => void;
+let guard: Guard | null = null;
+let shown = typeof window === "undefined" ? "" : window.location.pathname + window.location.search;
+
+/** Holds the page until `ask` lets go of it. Returns the function that removes it. */
+export function guardPage(ask: Guard) {
+  guard = ask;
+  return () => {
+    if (guard === ask) guard = null;
+  };
+}
+
+if (typeof window !== "undefined") window.addEventListener("popstate", () => {
+  const to = snapshot();
+  if (guard && to !== shown) {
+    // Back or Forward has already changed the address: put it back, then ask.
+    window.history.pushState(null, "", shown);
+    guard(to);
+    return;
+  }
+  shown = to;
+  notify();
+});
 
 function subscribe(cb: () => void) {
   listeners.add(cb);
@@ -19,9 +42,11 @@ export function useLocation() {
   return { path: url.pathname.replace(/\/+$/, "") || "/", query: url.searchParams };
 }
 
-export function navigate(to: string, opts: { replace?: boolean } = {}) {
+export function navigate(to: string, opts: { replace?: boolean; leave?: boolean } = {}) {
   if (to === snapshot()) return;
+  if (guard && !opts.leave) return guard(to);
   window.history[opts.replace ? "replaceState" : "pushState"](null, "", to);
+  shown = snapshot();
   window.scrollTo(0, 0);
   notify();
 }
@@ -33,8 +58,10 @@ export function match(pattern: string, path: string): Record<string, string> | n
   if (p.length !== s.length) return null;
   const params: Record<string, string> = {};
   for (let i = 0; i < p.length; i++) {
-    if (p[i].startsWith(":")) params[p[i].slice(1)] = decodeURIComponent(s[i]);
-    else if (p[i] !== s[i]) return null;
+    if (p[i].startsWith(":")) {
+      // An address cut off in the middle of an escape matches nothing, so it shows "page not found".
+      try { params[p[i].slice(1)] = decodeURIComponent(s[i]); } catch { return null; }
+    } else if (p[i] !== s[i]) return null;
   }
   return params;
 }

@@ -1,5 +1,6 @@
-import { Children, Fragment, useEffect, useState, type ReactNode } from "react";
+import { Children, Fragment, useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
 import { Badge } from "@cloudflare/kumo/components/badge";
+import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button, RefreshButton } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
 import { InputGroup } from "@cloudflare/kumo/components/input-group";
@@ -8,10 +9,11 @@ import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { Text } from "@cloudflare/kumo/components/text";
 import { Tooltip } from "@cloudflare/kumo/components/tooltip";
 import { Collapsible } from "@cloudflare/kumo/components/collapsible";
-import { CaretRightIcon, CheckIcon, CopyIcon, MagnifyingGlassIcon, StarIcon } from "@phosphor-icons/react";
+import { CaretRightIcon, CheckIcon, CopyIcon, MagnifyingGlassIcon, StarIcon, XIcon } from "@phosphor-icons/react";
 import type { DeviceStatus } from "../lib/types";
-import { actions, failed } from "../lib/store";
-import { formatDateTime } from "../lib/clock";
+import { actions, failed, toasts } from "../lib/store";
+import { formatDateTime, formatWhen } from "../lib/clock";
+import { guardPage, navigate } from "../lib/router";
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
@@ -41,8 +43,67 @@ export function StatusBadge({ status }: { status: DeviceStatus }) {
   );
 }
 
-export function LocalTimestamp({ timestamp }: { timestamp: string }) {
-  return <time dateTime={timestamp}>{formatDateTime(timestamp)}</time>;
+// One timer for every time on the page, so "5 minutes ago" stays true while a page is open.
+let clockNow = Date.now();
+let clockTimer: ReturnType<typeof setInterval> | undefined;
+const clockListeners = new Set<() => void>();
+function watchClock(changed: () => void) {
+  clockListeners.add(changed);
+  clockTimer ??= setInterval(() => { clockNow = Date.now(); clockListeners.forEach(l => l()); }, 20_000);
+  return () => {
+    clockListeners.delete(changed);
+    if (clockListeners.size) return;
+    clearInterval(clockTimer);
+    clockTimer = undefined;
+  };
+}
+
+/** When something happened (lib/clock.ts formatWhen), with the full date and time on hover. `inline` is for the middle of a sentence. */
+export function LocalTimestamp({ timestamp, inline }: { timestamp: string | number; inline?: boolean }) {
+  useSyncExternalStore(watchClock, () => clockNow);
+  const date = new Date(timestamp);
+  if (!Number.isFinite(date.getTime())) return null;
+  return <time dateTime={date.toISOString()} title={formatDateTime(date)}>{formatWhen(date, Date.now(), inline)}</time>;
+}
+
+/**
+ * The x every dialog has. It does what Escape and Cancel do and never confirms. Put it last in the dialog: it sits in
+ * the top corner, and the first field or button still gets the focus. Give the title room with `pr-8`.
+ */
+export function DialogClose({ disabled }: { disabled?: boolean }) {
+  return (
+    <Dialog.Close render={<Button type="button" variant="ghost" size="sm" shape="square" aria-label="Close dialog" title="Close" disabled={disabled} icon={<XIcon />} className="absolute top-3 right-3" />} />
+  );
+}
+
+/** A dialog's title and text, clear of the x in its corner. */
+export function DialogHeader({ title, description }: { title: ReactNode; description?: ReactNode }) {
+  return (
+    <div className="grid gap-1.5">
+      <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">{title}</Dialog.Title>
+      {description && <Dialog.Description className="text-base text-kumo-subtle [overflow-wrap:anywhere]">{description}</Dialog.Description>}
+    </div>
+  );
+}
+
+/** The x of a banner, for its `action`. */
+export function BannerClose({ onClick, label = "Close message" }: { onClick: () => void; label?: string }) {
+  return <Banner.Action variant="ghost" shape="square" aria-label={label} title="Close" icon={<XIcon />} onClick={onClick} />;
+}
+
+/** On a phone a banner's buttons go under its text, not beside it. */
+export const BANNER_WRAP = "max-sm:[&>div]:flex-wrap max-sm:[&>div]:justify-end max-sm:[&>div]:gap-y-2";
+
+/**
+ * A banner people can close. It comes back when its text changes, or when what it says ends and happens again, because
+ * then it says something new. Not for what must stay seen, such as a lost connection.
+ */
+export function DismissibleBanner({ show = true, action, onDismiss, ...banner }: Omit<ComponentProps<typeof Banner>, "action"> & { show?: boolean; action?: ReactNode; onDismiss?: () => void }) {
+  const text = `${banner.title ?? ""}\n${typeof banner.description === "string" ? banner.description : ""}`;
+  const [closed, setClosed] = useState<string>();
+  useEffect(() => { if (!show) setClosed(undefined); }, [show]);
+  if (!show || closed === text) return null;
+  return <Banner {...banner} className={cx(!!action && BANNER_WRAP, banner.className)} action={<>{action}<BannerClose onClick={() => { setClosed(text); onDismiss?.(); }} /></>} />;
 }
 
 export function DashboardRefreshButton() {
@@ -126,6 +187,28 @@ export function SearchInput({ label, value, onChange, className }: { label: stri
   );
 }
 
+/** Copies text and says whether it worked. Browsers without a clipboard, or that refuse it, get the older way. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Beside the focused element, so it also works inside a dialog that keeps the focus.
+    const box = document.createElement("textarea");
+    box.value = text;
+    box.readOnly = true;
+    box.style.cssText = "position:fixed;top:0;opacity:0";
+    const from = document.activeElement as HTMLElement | null;
+    (from?.parentElement ?? document.body).append(box);
+    box.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch { /* not allowed here either */ }
+    box.remove();
+    from?.focus?.();
+    return ok;
+  }
+}
+
 /** Copy button that swaps to a green check for 1.5 s. */
 export function CopyButton({ text, label = "Copy address" }: { text: string; label?: string }) {
   const [done, setDone] = useState(false);
@@ -144,9 +227,9 @@ export function CopyButton({ text, label = "Copy address" }: { text: string; lab
           shape="square"
           aria-label={label}
           icon={done ? <CheckIcon className="text-kumo-success" /> : <CopyIcon />}
-          onClick={() => {
-            navigator.clipboard?.writeText(text).catch(() => {});
-            setDone(true);
+          onClick={async () => {
+            if (await copyText(text)) setDone(true);
+            else toasts.add({ title: "Couldn't copy", description: "Select the text and press Ctrl+C.", variant: "error", timeout: 6000 });
           }}
         />
       }
@@ -239,13 +322,14 @@ export function ConfirmDialog({
   tone?: "destructive" | "primary";
   onConfirm: () => void;
 }) {
+  // What it asks about is often gone once it is confirmed. It keeps its words while it closes.
+  const words = useRef({ title, description, confirm });
+  if (open) words.current = { title, description, confirm };
+  ({ title, description, confirm } = words.current);
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog size="base" className="max-h-[calc(100dvh-2rem)] overflow-y-auto grid gap-6 p-5 sm:p-8">
-        <div className="grid gap-1.5">
-          <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
-          {description && <Dialog.Description className="text-base text-kumo-subtle">{description}</Dialog.Description>}
-        </div>
+        <DialogHeader title={title} description={description} />
         <div className="flex flex-wrap justify-end gap-2">
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button
@@ -258,6 +342,7 @@ export function ConfirmDialog({
             {confirm}
           </Button>
         </div>
+        <DialogClose />
       </Dialog>
     </Dialog.Root>
   );
@@ -268,9 +353,9 @@ export function ConfirmDialog({
 export function SettingsSection({ title, description, children, action }: { title: string; description?: string; children: ReactNode; action?: ReactNode }) {
   return (
     <section className="grid grid-cols-[minmax(0,1fr)] gap-3">
-      <div className="flex min-h-7 items-end justify-between gap-2">
+      <div className="flex min-h-7 items-start justify-between gap-2">
         <div className="grid gap-0.5">
-          <Text as="h3" variant="heading">
+          <Text as="h2" variant="heading">
             {title}
           </Text>
           {description && <Text variant="secondary">{description}</Text>}
@@ -302,8 +387,22 @@ export function SettingRow({ label, help, tip, children }: { label: string; help
  * The one Save for a settings page. It stays at the bottom of the window, in line with the content column, and appears while something is unsaved. `problem` explains why saving is blocked.
  */
 export function SaveBar({ dirty, saving, problem, onSave, onDiscard }: { dirty: boolean; saving?: boolean; problem?: string; onSave: () => void; onDiscard: () => void }) {
+  const [leaving, setLeaving] = useState("");
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    if (!dirty) return;
+    const release = guardPage(to => { setLeaving(to); setAsking(true); });
+    // Closing or reloading the tab: the browser asks in its own words.
+    const unload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", unload);
+    return () => {
+      release();
+      window.removeEventListener("beforeunload", unload);
+    };
+  }, [dirty]);
   if (!dirty && !saving && !problem) return null;
   return (
+    <>
     <div className="sticky bottom-0 z-10 -mb-10 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t border-kumo-line bg-kumo-canvas py-4">
       <span role="status" className={cx("min-w-0 flex-1 text-base", problem ? "text-kumo-danger" : "text-kumo-subtle")}>
         {problem ?? "You have unsaved changes."}
@@ -313,6 +412,9 @@ export function SaveBar({ dirty, saving, problem, onSave, onDiscard }: { dirty: 
         <Button variant="primary" loading={saving} disabled={saving || !!problem} onClick={onSave}>Save changes</Button>
       </div>
     </div>
+    <ConfirmDialog open={asking} onOpenChange={setAsking} title="Leave without saving?" description="Your changes on this page will be lost."
+      confirm="Leave without saving" onConfirm={() => { onDiscard(); navigate(leaving, { leave: true }); }} />
+    </>
   );
 }
 

@@ -19,6 +19,11 @@ pub struct Fixture {
     flags: Vec<String>,
     started: AtomicBool,
     pub calls: Mutex<Vec<(String, Value)>>,
+    /// The address in use, as switching and stopping leave it.
+    used: Mutex<Option<String>>,
+    tried: AtomicBool,
+    /// Seconds that went by since NOW.
+    pub later: Mutex<f64>,
     /// When set, starting, stopping and saving the appearance fail with this.
     pub refuse: Mutex<Option<String>>,
 }
@@ -33,15 +38,18 @@ fn iso(ago: f64) -> String {
 
 impl Fixture {
     pub fn new(flags: &str) -> Self {
-        Fixture { flags: flags.split('+').map(String::from).collect(), started: AtomicBool::new(false), calls: Mutex::new(vec![]), refuse: Mutex::new(None) }
+        let flags: Vec<String> = flags.split('+').map(String::from).collect();
+        let used = Mutex::new(flags.iter().any(|f| f == "proxy").then(|| "https://remote.example.com".to_string()));
+        Fixture { flags, started: AtomicBool::new(false), calls: Mutex::new(vec![]), used, tried: AtomicBool::new(false), later: Mutex::new(0.0), refuse: Mutex::new(None) }
     }
     fn has(&self, f: &str) -> bool {
         self.flags.iter().any(|x| x == f)
     }
     fn settings(&self) -> Value {
-        let mode = if self.has("proxy") { "proxy" } else if self.has("local") { "local" } else { "lan" };
+        let used = self.used.lock().unwrap().clone();
+        let mode = if used.is_some() { "proxy" } else if self.has("local") || self.has("proxy") { "local" } else { "lan" };
         json!({
-            "schema": 1, "mode": mode, "port": 5173, "publicUrl": if self.has("proxy") { "https://remote.example.com" } else { "" },
+            "schema": 1, "mode": mode, "port": 5173, "publicUrl": used.unwrap_or_default(),
             "lanAddress": "192.168.1.20", "trustProxy": false, "discovery": true,
             "startup": { "atSignIn": true, "minimized": true, "keepRunningWhenClosed": true },
             "backups": { "daily": true, "hour": 3, "keepDays": if self.has("custom") { 21 } else { 14 } },
@@ -83,7 +91,10 @@ impl Fixture {
         json!({
             "name": "LIVING-ROOM-PC", "state": if stopped { "stopped" } else { "running" },
             
-            "mode": self.settings()["mode"], "origin": if self.has("proxy") { "https://remote.example.com" } else if self.has("long") { "https://living-room-pc-basement.tail1234ab.ts.net" } else if self.has("local") { "https://localhost:5173" } else { "https://192.168.1.20:5173" },
+            "mode": self.settings()["mode"], "origin": match self.used.lock().unwrap().clone() {
+                Some(used) => used,
+                None => if self.has("long") { "https://living-room-pc-basement.tail1234ab.ts.net" } else if self.has("local") || self.has("proxy") { "https://localhost:5173" } else { "https://192.168.1.20:5173" }.into(),
+            },
             "local": { "url": "https://localhost:5173", "plain": "http://localhost:5173", "trusted": !self.has("untrusted"), "canTrust": true },
             "uptimeSeconds": if stopped { Value::Null } else { json!(273_900) },
             "connected": if self.has("setup") { 0 } else if self.has("one") { 1 } else { 3 },
@@ -97,6 +108,76 @@ impl Fixture {
         })
     }
 }
+
+/// What dashboard/server/domain-help.ts says, as it was on 2026-12-28.
+fn help() -> Value {
+    serde_json::from_str(include_str!("help.json")).unwrap()
+}
+
+/// The addresses that lead here: `found` a tunnel and a made-up name, `gone` ones from before, `tail` another that works,
+/// `plain` one without https. `guarded` puts a sign-in page in front of them, `broken` lets the first one fail, and
+/// `refused` lets it fail from the moment someone chooses it.
+impl Fixture {
+    fn links(&self, refresh: bool) -> Value {
+        let mut out = vec![];
+        if self.has("found") {
+            out.push(json!({ "origin": "https://old.example.com", "by": "", "sure": false, "detected": true }));
+        }
+        if self.has("found") || self.has("proxy") {
+            out.push(json!({ "origin": "https://remote.example.com", "by": "Cloudflare Tunnel", "sure": true, "detected": true }));
+        }
+        if self.has("tail") {
+            out.push(json!({ "origin": TAIL, "by": "Tailscale", "sure": true, "detected": true }));
+        }
+        if self.has("plain") {
+            out.push(json!({ "origin": PLAIN, "by": "Tailscale", "sure": true, "detected": true, "insecure": PLAIN.replace("https", "http"), "serve": 443,
+                "problem": "http", "detail": help()["insecure"], "help": help()["http"] }));
+        }
+        if self.has("gone") {
+            out.push(json!({ "origin": "https://living-room-pc-basement.tail1234ab.ts.net", "by": "Tailscale", "sure": false, "detected": false }));
+            out.push(json!({ "origin": "https://new.example.com", "by": "Cloudflare Tunnel", "sure": refresh, "detected": refresh }));
+        }
+        json!(out)
+    }
+
+    pub fn put_in_use(&self, origin: &str) {
+        *self.used.lock().unwrap() = Some(origin.into());
+    }
+
+    fn check(&self, origin: &str) -> Value {
+        let notes = if self.has("passkeys") { json!([PASSKEYS]) } else { json!([]) };
+        let used = self.used.lock().unwrap().as_deref() == Some(origin);
+        let fails = self.has("broken") || self.has("refused") && self.tried.load(Ordering::Relaxed);
+        if origin == "https://remote.example.com" && fails {
+            return json!({ "origin": origin, "used": used, "notes": notes, "state": "failed", "problem": "other", "detail": OTHER, "help": help()["other"] });
+        }
+        if self.has("guarded") {
+            return json!({ "origin": origin, "used": used, "notes": notes, "state": "sign-in", "by": "Cloudflare Access", "passed": self.has("passed") });
+        }
+        json!({ "origin": origin, "used": used, "notes": notes, "state": "ready" })
+    }
+
+    fn connect(&self, origin: &str, wait: bool) -> Result<Value, String> {
+        self.tried.store(true, Ordering::Relaxed);
+        if self.has("refused") {
+            return Err(OTHER.into());
+        }
+        if self.has("guarded") && !wait {
+            return Ok(json!({ "state": "sign-in", "origin": origin, "by": "Cloudflare Access", "url": format!("{origin}/.well-known/remote-server/1") }));
+        }
+        if self.has("cancelled") {
+            return Err("Cancelled.".into());
+        }
+        *self.used.lock().unwrap() = Some(origin.into());
+        Ok(json!({ "state": "connected", "origin": origin, "notes": if self.has("passkeys") { json!([PASSKEYS]) } else { json!([]) } }))
+    }
+}
+
+pub const TAIL: &str = "https://living-room-pc.tail1234ab.ts.net";
+/// Opens at http only.
+pub const PLAIN: &str = "https://living-room-pc.tail1234ab.ts.net:8080";
+const OTHER: &str = "remote.example.com opens something else, not this Remote Server.";
+const PASSKEYS: &str = "You have no password, and passkeys only work at the address where you made them. If that isn't remote.example.com, add a password there first.";
 
 impl Server for Fixture {
     fn invoke(&self, cmd: &str, args: Value) -> Result<Value, String> {
@@ -133,25 +214,20 @@ impl Server for Fixture {
                 self.started.store(a.iter().any(|arg| arg == "--start"), Ordering::Relaxed);
                 json!({ "origin": "https://192.168.1.20:5173", "pin": null, "setupCode": "7K2M-QX4T-9RHV-B3NP-W8CJ-5FZD-YA6G-1EKS", "setupUrl": null })
             }
-            "domain connect https://remote.example.com" if self.has("refused") => return Err("remote.example.com opens something else, not this Remote Server. Point your tunnel or proxy for remote.example.com at http://localhost:5173, then try again.".into()),
-            "domain connect https://remote.example.com" if self.has("guarded") => json!({ "state": "sign-in", "by": "Cloudflare Access", "url": "https://remote.example.com/.well-known/remote-server/1" }),
-            "domain find" if self.has("found") => json!({ "links": [
-                { "origin": "https://old.example.com", "by": "", "sure": false, "detected": true },
-                { "origin": "https://remote.example.com", "by": "Cloudflare Tunnel", "sure": true, "detected": true },
-            ] }),
-            "domain find" | "domain find --refresh" if self.has("gone") => json!({ "links": [
-                { "origin": "https://living-room-pc-basement.tail1234ab.ts.net", "by": "Tailscale", "sure": false, "detected": false },
-                { "origin": "https://new.example.com", "by": "Cloudflare Tunnel", "sure": true, "detected": joined.ends_with("--refresh") },
-            ] }),
-            "domain forget https://remote.example.com --yes" => json!({ "origin": "https://remote.example.com", "disconnected": self.has("proxy") }),
+            _ if joined.starts_with("domain connect ") => return self.connect(&a[2], a.len() > 3),
+            _ if joined.starts_with("domain check ") => self.check(&a[2]),
+            "domain disconnect" => {
+                *self.used.lock().unwrap() = None;
+                json!({ "origin": "https://localhost:5173" })
+            }
+            "domain find" | "domain find --refresh" => json!({ "links": self.links(joined.ends_with("--refresh")), "away": help()["away"] }),
+            "domain forget https://remote.example.com --yes" => json!({ "origin": "https://remote.example.com", "disconnected": false }),
             "certificate trust" if self.has("declined") => return Err("Windows doesn't trust the certificate yet. Try again and choose Yes when Windows asks.".into()),
-            "domain find" | "domain find --refresh" => json!({ "links": [] }),
-            _ if joined.starts_with("domain connect") => json!({ "state": "connected", "origin": "https://remote.example.com", "notes": [] }),
             _ => json!({ "ok": true }),
         })
     }
     fn now(&self) -> f64 {
-        NOW
+        NOW + *self.later.lock().unwrap()
     }
     fn utc_offset(&self, _unix: f64) -> f64 {
         0.0

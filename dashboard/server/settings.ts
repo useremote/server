@@ -7,6 +7,7 @@ import { accountFor } from "./members.ts";
 import { NOT_SERVER, PREFERENCES } from "./stored-settings.ts";
 import { identity, memberAccount, ownerUserId, update, type AuthData, type Person } from "./store.ts";
 import { focusTimingsProblem } from "../src/lib/stream-focus.ts";
+import { presetOf } from "../src/lib/stream-policy.ts";
 
 // Settings of the old Moonlight Web engine. Old clients and saved files may still send them; they are dropped.
 const removedKeys = new Set(["http_port", "https_port", "autostart_enabled", "cert_auth_enabled", "pair_request_internet", "internet_access_enabled", "upnp_enabled", "ice_udp_mux", "stun_server", "transport_mode", "packet_marking", "auto_ip_detection", "lan_http_short_approval", "lan_http_short_hours", "multi_session_enabled", "multi_session_level", "viewer_mic_allowed", "virtual_display_exclusive", "remote_desktop_return", "keyboard_host_layout", "gaming_mode", "debug_mode", "verbose_logs", "quit_app_on_stop", "others_off", "mic_enabled", "mic_quality", "touch_pad_mode", "touch_pad_scale", "touch_pad_opacity", "touch_pad_vibrate", "touch_pad_outside"]);
@@ -72,11 +73,13 @@ export function checkedSettings(scope: "global" | "device", raw: unknown) {
 export function preferences(d: AuthData, person: Person): Omit<PersonalSettings, "connect_access" | "clock"> {
   const owner = person.id === ownerUserId(d);
   const saved = owner ? d.ownerPreferences : memberAccount(d, person.id)?.preferences;
-  return { ...normalizeSettings({ ...defaultSessionSettings, theme: "system" }, saved), check_updates: owner && d.server.check_updates !== false, fullscreen_on_start: false } as Omit<PersonalSettings, "connect_access" | "clock">;
+  const kept = normalizeSettings({ ...defaultSessionSettings, theme: "system" }, saved);
+  // The engine's bitrate profile follows the preset, so it is never stored.
+  return { ...kept, stream_bitrate_preset: presetOf(kept), check_updates: owner && d.server.check_updates !== false, fullscreen_on_start: false } as Omit<PersonalSettings, "connect_access" | "clock">;
 }
 
-/** Preferences the page once had. One from before still sends them: ignored. */
-const removedPreferences = new Set([...[...personalFields, ...sessionFields].map(f => f.key).filter(key => !PREFERENCES.has(key)), "clock", "connect_access", "check_updates", "fullscreen_on_start", "touch_input", "touch_screen", "touch_sensitivity"]);
+/** Preferences the page once had, or that follow from another one. A page that still sends them: ignored. */
+const removedPreferences = new Set([...[...personalFields, ...sessionFields].map(f => f.key).filter(key => !PREFERENCES.has(key)), "clock", "connect_access", "check_updates", "fullscreen_on_start", "stream_bitrate_preset", "touch_input", "touch_screen", "touch_sensitivity"]);
 
 export const preferenceRoutes: Routes = {
   "PUT /api/preferences": async (req, res) => {

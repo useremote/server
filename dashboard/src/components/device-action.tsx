@@ -1,6 +1,7 @@
 // The one button a device offers: Connect while it is on, Wake while it is off and waking it can work. An offline
 // device never shows a Connect button that can't do anything.
 import { useEffect, useState } from "react";
+import { cx } from "./common";
 import { Button } from "@cloudflare/kumo/components/button";
 import { SunHorizonIcon } from "@phosphor-icons/react";
 import { call } from "../lib/remote-backend";
@@ -9,7 +10,7 @@ import { connectUnavailable } from "../pages/connect";
 import { ConnectButton } from "./connect-button";
 import { openWake } from "./device-wake";
 
-export function DeviceAction({ device }: { device: Device }) {
+export function DeviceAction({ device, wide = false }: { device: Device; /** Room beside it on a phone too, as in the page header. */ wide?: boolean }) {
   const offline = device.status === "offline";
   const [wakeable, setWakeable] = useState(false);
   useEffect(() => {
@@ -28,7 +29,7 @@ export function DeviceAction({ device }: { device: Device }) {
   return (
     <span className="grid justify-items-end gap-1">
       <ConnectButton device={device} allowTakeover />
-      {reason && <span className="max-w-28 text-right text-sm sm:max-w-48 whitespace-normal text-kumo-subtle">{reason}</span>}
+      {reason && <span className={cx("text-right text-sm whitespace-normal text-kumo-subtle sm:max-w-48", wide ? "max-w-48" : "max-w-28")}>{reason}</span>}
     </span>
   );
 }

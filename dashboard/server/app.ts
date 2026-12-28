@@ -73,7 +73,6 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string, url:
     const ip = clientAddress(req);
     if (path === "/api/profile") activity(data.owner.id, actor.name, "User", "Profile updated", "", "", ip, actor.id);
     if (path === "/api/settings") activity(data.owner.id, data.owner.name, "Settings", "Global settings updated", "", "", ip);
-    if (path === "/api/update/channel") activity(data.owner.id, data.owner.name, "Settings", `Update channel set to ${load().updateChannel ?? "stable"}`, "", "", ip);
     const factor = factorChange(method, path);
     if (factor) activity(data.owner.id, actor.name, "Sign-in", factor, "", "", ip);
   }
@@ -146,7 +145,10 @@ export function createApp({ dev = false, tls }: { dev?: boolean; tls?: Tls } = {
       url = new URL(req.url ?? "/", config.origin);
       path = decodeURIComponent(url.pathname);
     } catch {
-      return send(res, 400, { error: "Bad address." });
+      if (req.method !== "GET" || !req.headers.accept?.includes("text/html")) return send(res, 400, { error: "Bad address." });
+      // A person followed a broken link: the dashboard says the page doesn't exist.
+      url = new URL("/not-found", config.origin);
+      path = url.pathname;
     }
     noteLink(req, dataDirOf(config.authFile), config.origin);
     try {

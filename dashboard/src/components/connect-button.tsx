@@ -7,7 +7,7 @@ import { accessLabel, mainAccess, otherAccess } from "../lib/access";
 import type { Access, Device } from "../lib/types";
 import { connectModeUnavailable, connectUnavailable, startConnect } from "../pages/connect";
 
-import { useStore } from "../lib/store";
+import { isMine, useStore } from "../lib/store";
 import { ConfirmDialog } from "./common";
 
 export function ConnectButton({ device, allowTakeover = false }: { device: Device; allowTakeover?: boolean }) {
@@ -16,6 +16,7 @@ export function ConnectButton({ device, allowTakeover = false }: { device: Devic
   // else, or View only, joins the running stream as a viewer.
   const session = useStore(s => allowTakeover && device.manages && s.sessions.find(v => v.deviceId === device.id && v.seat === "control") || undefined);
   const [takeover, setTakeover] = useState<{ sessionId: string; access: Access }>();
+  const mine = !!session && isMine(session);
   const unavailable = connectUnavailable(device, !!session);
   const connect = (access: Access) => {
     if (device.status === "connected" && session && access !== "view") setTakeover({ sessionId: session.id, access });
@@ -63,9 +64,10 @@ export function ConnectButton({ device, allowTakeover = false }: { device: Devic
         )}
       </ButtonGroup>
       <ConfirmDialog open={!!takeover} onOpenChange={open => !open && setTakeover(undefined)}
-        title="Disconnect and connect?"
-        description={`Someone is connected to ${device.name}. Their session will end when you connect.`}
-        confirm="Disconnect and connect"
+        title={mine ? "Move your session here?" : "End their session and connect?"}
+        description={mine ? `You are already connected to ${device.name} in another window. That session ends when you connect here.`
+          : `${session?.user || "Someone"} is connected to ${device.name}. Their session ends when you connect.`}
+        confirm={mine ? "Move it here" : "End and connect"}
         onConfirm={() => takeover && startConnect(device.id, takeover.access, takeover.sessionId)} />
     </>
   );

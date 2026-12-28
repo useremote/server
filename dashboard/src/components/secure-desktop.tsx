@@ -4,6 +4,7 @@ import { Button } from "@cloudflare/kumo/components/button";
 import { ShieldWarningIcon } from "@phosphor-icons/react";
 import { call } from "../lib/remote-backend";
 import { failed } from "../lib/store";
+import { BANNER_WRAP, BannerClose } from "./common";
 import type { LockNeeds, SecureDesktop, UacPrompt } from "../lib/types";
 
 /** What to do about a permission prompt, by whether it can be answered from elsewhere. */
@@ -35,6 +36,7 @@ export function SecureDesktopBanner({ kind, lockNeeds, prompt, remote, sessionId
 }) {
   const [asked, setAsked] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [closed, setClosed] = useState("");
   useEffect(() => {
     if (!asked) return;
     const timer = setTimeout(() => setAsked(false), AGAIN_MS);
@@ -43,6 +45,8 @@ export function SecureDesktopBanner({ kind, lockNeeds, prompt, remote, sessionId
   const [title, plain] = text[kind];
   const body = kind === "locked" && lockNeeds !== undefined ? lockNeeds ? lockText[lockNeeds] : "Getting the lock screen."
     : kind !== "uac" ? plain : prompt ? promptText[prompt] : remote ? plain : promptText.off;
+  // Closed until Windows shows something else.
+  if (closed === title + body) return null;
   const ask = async () => {
     setBusy(true);
     try {
@@ -55,8 +59,11 @@ export function SecureDesktopBanner({ kind, lockNeeds, prompt, remote, sessionId
   };
   return (
     <div className="absolute inset-x-3 top-3 z-10 mx-auto max-w-xl rounded-lg bg-kumo-base shadow-lg" role="status">
-      <Banner variant="alert" icon={<ShieldWarningIcon />} title={title} description={body}
-        action={canAsk && sessionId ? <Button size="sm" loading={busy} disabled={busy || asked} onClick={() => void ask()}>{asked ? "Help requested" : "Ask for help"}</Button> : undefined} />
+      <Banner className={BANNER_WRAP} variant="alert" icon={<ShieldWarningIcon />} title={title} description={body}
+        action={<>
+          {canAsk && sessionId && <Button size="sm" loading={busy} disabled={busy || asked} onClick={() => void ask()}>{asked ? "Help requested" : "Ask for help"}</Button>}
+          <BannerClose onClick={() => setClosed(title + body)} />
+        </>} />
     </div>
   );
 }

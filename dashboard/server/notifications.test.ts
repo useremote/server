@@ -1,8 +1,9 @@
 // The notification center: who is told, one answer for everyone, no duplicates, read state and the pushed stream.
 // The host here is simulated: a WebSocket that speaks the bridge protocol, with no engine behind it.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -11,11 +12,12 @@ import type { Grant } from "./store.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "remote-notifications-"));
 const origin = "http://localhost:5173";
-Object.assign(process.env, { REMOTE_ORIGIN: origin, REMOTE_TEST_ADMIN_INPUT: "1", REMOTE_AUTH_FILE: join(dir, "auth.json"), REMOTE_TEST_HEARTBEAT_MS: "100000" });
+Object.assign(process.env, { REMOTE_ORIGIN: origin, REMOTE_TEST_ADMIN_INPUT: "1", REMOTE_AUTH_FILE: join(dir, "auth.json"), REMOTE_TEST_HEARTBEAT_MS: "100000",
+  REMOTE_TEST_PRESENCE_GRACE_MS: "600" });
 const { createApp } = await import("./app.ts");
 const { pairDevice } = await import("./pair-for-tests.ts");
 const { load, update, createSession, memberSession } = await import("./store.ts");
-const { noted } = await import("./notifications.ts");
+const { noted, notify } = await import("./notifications.ts");
 const server = createApp().listen(0, "127.0.0.1");
 await once(server, "listening");
 const base = "http://127.0.0.1:" + (server.address() as { port: number }).port;
@@ -61,7 +63,7 @@ async function pair(name: string) {
   await log.op("paired");
   host.send(JSON.stringify({ op: "health", adminInput: true, enabled: true, files: { restricted: true }, uptime: 1, monitors: [] }));
   await wait(25);
-  return { host, id: deviceId as string, ...log };
+  return { host, id: deviceId as string, credential: credential as string, ...log };
 }
 
 function member(username: string, deviceId: string, access: "full" | "user" | "view") {
@@ -87,7 +89,7 @@ async function connect(id: string, as: string, mode?: string, replaceSession?: s
   const intro = await first;
   return { viewer, first: intro, get code() { return code; }, get reason() { return reason; }, ...log };
 }
-type Feed = { items: { id: string; kind: string; title: string; state: string; ref?: string; deviceId?: string; read: boolean; by?: string; key?: string }[]; unread: number };
+type Feed = { items: { id: string; kind: string; title: string; state: string; ref?: string; deviceId?: string; read: boolean; createdAt: number; body?: string; by?: string; key?: string }[]; unread: number };
 const feed = async (as = owner) => (await (await api("/api/notifications", "GET", undefined, as)).json()) as Feed;
 
 test("approval requests reach only those who may approve, and one answer resolves them for everyone", { timeout: 15000 }, async () => {
@@ -139,33 +141,113 @@ test("approval requests reach only those who may approve, and one answer resolve
   }
 });
 
-test("presence repeats replace each other, owners alone hear of their devices, and reading is per person", { timeout: 15000 }, async () => {
+const presence = async (id: string, as = owner) => (await feed(as)).items.filter(n => n.kind === "presence" && n.deviceId === id);
+/** The device's app connects again with the same credential. */
+async function reconnect(device: Awaited<ReturnType<typeof pair>>) {
+  const host = new WebSocket(ws + "/api/host", { headers: { authorization: "Bearer " + device.credential, "x-remote-device": device.id } });
+  await recorder(host).op("paired");
+  return host;
+}
+
+test("a device that stays away is announced once, a short drop is not, and only its owner hears", { timeout: 20000 }, async () => {
   const device = await pair("Present");
   const user = member("p-user", device.id, "user");
+  let host = device.host;
   try {
-    const online = (await feed()).items.filter(n => n.kind === "presence" && n.deviceId === device.id);
-    assert.equal(online.length, 1);
-    assert.equal(online[0]!.title, "Present is online");
-    device.host.terminate();
-    let after = online;
-    for (const end = Date.now() + 5000; Date.now() < end && after[0]?.title !== "Present is offline"; await wait(25))
-      after = (await feed()).items.filter(n => n.kind === "presence" && n.deviceId === device.id);
-    assert.equal(after.length, 1, "one item per device, replaced");
-    assert.equal(after[0]!.title, "Present is offline");
-    assert.equal((await feed(user)).items.some(n => n.kind === "presence"), false, "a member who doesn't own it is not told");
+    assert.equal((await presence(device.id)).length, 0, "its owner has just added it");
+    // Away for less than the grace period, and a connection that replaces another one.
+    host.terminate();
+    await wait(100);
+    host = await reconnect(device);
+    const second = await reconnect(device);
+    host = second;
+    await wait(1000);
+    assert.equal((await presence(device.id)).length, 0, "a short drop says nothing");
 
-    const before = await feed();
-    assert.ok(before.unread > 0);
-    assert.equal((await api("/api/notifications/read", "POST", { ids: "all" })).status, 400);
-    const read = await (await api("/api/notifications/read", "POST", { ids: [after[0]!.id] })).json() as Feed;
-    assert.equal(read.items.find(n => n.id === after[0]!.id)!.read, true);
-    const all = await (await api("/api/notifications/read", "POST", { all: true })).json() as Feed;
-    assert.equal(all.unread, 0);
-    // Signed out, nothing can be read.
-    assert.equal((await fetch(base + "/api/notifications", { headers: { origin } })).status, 401);
+    const went = Date.now();
+    host.terminate();
+    let after = await presence(device.id);
+    for (const end = Date.now() + 5000; Date.now() < end && !after.length; await wait(25)) after = await presence(device.id);
+    assert.deepEqual(after.map(n => n.title), ["Present is offline"]);
+    assert.ok(Math.abs(after[0]!.createdAt - went) < 400, "the time it went, not the time it was announced");
+    assert.equal((await presence(device.id, user)).length, 0, "a member who doesn't own it is not told");
+
+    // Another name: the item follows it.
+    update(d => { d.devices.find(x => x.id === device.id)!.name = "Renamed"; });
+    await wait(400);
+    assert.equal((await presence(device.id))[0]!.title, "Renamed is offline");
+    host = await reconnect(device);
+    const back = await presence(device.id);
+    assert.deepEqual(back.map(n => [n.title, n.body]), [["Renamed is online again", "It was offline for 1 minute."]], "one item per device, replaced");
   } finally {
+    host.terminate();
     await api("/api/devices/" + device.id, "DELETE");
   }
+  assert.equal((await presence(device.id)).length, 0, "a removed device takes its items with it");
+});
+
+test("reading and deleting are per person, and a request that waits for an answer stays", { timeout: 20000 }, async () => {
+  const device = await pair("Listed");
+  const admin = member("d-admin", device.id, "user"), asker = member("d-asker", device.id, "user");
+  await makeAdmin("d-admin");
+  for (const text of ["one", "two", "three"]) notify(["owner", "d-admin"], { kind: "security", key: "t:" + text, title: text });
+  try {
+    const before = await feed();
+    assert.ok(before.unread >= 3);
+    const [one, two] = ["one", "two"].map(title => before.items.find(n => n.title === title)!);
+    assert.equal((await api("/api/notifications/read", "POST", { ids: "all" })).status, 400);
+    const read = await (await api("/api/notifications/read", "POST", { ids: [one!.id] })).json() as Feed;
+    assert.equal(read.items.find(n => n.id === one!.id)!.read, true);
+    assert.equal(((await (await api("/api/notifications/read", "POST", { all: true })).json()) as Feed).unread, 0);
+
+    const left = await (await api("/api/notifications/" + two!.id, "DELETE")).json() as Feed;
+    assert.ok(!left.items.some(n => n.title === "two") && left.items.some(n => n.title === "one"));
+    assert.equal((await api("/api/notifications/" + two!.id, "DELETE")).status, 200, "deleting twice is no error");
+    assert.ok((await feed(admin)).items.some(n => n.title === "two"), "the other person keeps theirs");
+
+    assert.equal((await api("/api/devices/" + device.id + "/policy", "PUT", { requireApproval: true })).status, 204);
+    const waiting = await connect(device.id, asker, "user");
+    const request = (await feed()).items.find(n => n.kind === "approval" && n.state === "pending")!;
+    assert.equal((await api("/api/notifications/" + request.id, "DELETE")).status, 409);
+    const cleared = await (await api("/api/notifications", "DELETE")).json() as Feed;
+    assert.deepEqual(cleared.items.map(n => n.id), [request.id], "all but the open request");
+    assert.equal((await api("/api/sessions/" + request.ref, "DELETE")).status, 204);
+    assert.equal((await api("/api/notifications/" + request.id, "DELETE")).status, 200, "answered, it can go");
+    assert.equal((await feed()).items.length, 0);
+    waiting.viewer.terminate();
+
+    // Signed out, nothing can be read or deleted.
+    assert.equal((await fetch(base + "/api/notifications", { headers: { origin } })).status, 401);
+    assert.equal((await fetch(base + "/api/notifications", { method: "DELETE", headers: { origin } })).status, 401);
+  } finally {
+    device.host.terminate();
+    await api("/api/devices/" + device.id, "DELETE");
+  }
+});
+
+test("after a restart: items of removed devices go, and a device that doesn't come back is announced", { timeout: 20000 }, async () => {
+  const file = join(dir, "restart.json"), auth = join(dir, "restart-auth.json");
+  const at = Date.now() - 3 * 3600_000;
+  const item = (id: string, title: string, createdAt = at) => ({ id: "n-" + id, kind: "presence", key: "presence:" + id, deviceId: id, title, state: "info", createdAt, read: false });
+  // As an older version left it: no $presence, two devices with one name of which one is gone.
+  writeFileSync(file, JSON.stringify({ owner: [item("gone", "Desk is online"), item("here", "Desk is online"), item("off", "Den is offline")] }));
+  writeFileSync(auth, JSON.stringify({ ...load(), devices: ["here", "off"].map(id => ({ id, name: id === "here" ? "Desk" : "Den", type: "desktop", ownerId: "owner", settings: {} })) }));
+  const script = `
+    const { sweepPresence, presence } = await import("./presence.ts");
+    const { presenceMemory, latestNote } = await import("./notifications.ts");
+    const titles = () => ["gone", "here", "off"].map(id => latestNote("presence:" + id)?.title ?? null);
+    const out = [];
+    sweepPresence(); out.push(titles());
+    presence("off", true); out.push([latestNote("presence:off").body]);
+    await new Promise(r => setTimeout(r, 700));
+    sweepPresence(); out.push(titles());
+    console.log(JSON.stringify(out));`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: import.meta.dirname, encoding: "utf8", windowsHide: true,
+    env: { ...process.env, REMOTE_AUTH_FILE: auth, REMOTE_NOTIFICATIONS_FILE: file } });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), [[null, "Desk is online", "Den is offline"], ["It was offline for 3 hours."], [null, "Desk is offline", "Den is online again"]]);
+  const saved = JSON.parse(readFileSync(file, "utf8"));
+  assert.deepEqual([saved.$presence.here.told, saved.$presence.off.told], [false, true], "written as the process ends");
 });
 
 /** An invitation for these devices, used by a new person who then waits for approval. */

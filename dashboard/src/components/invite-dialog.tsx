@@ -13,7 +13,7 @@ import { CaretDownIcon, CheckIcon, LinkIcon } from "@phosphor-icons/react";
 import { isAdmin, isOwner, userAccessLabel } from "../lib/access";
 import type { Device } from "../lib/types";
 import { actions, closeDialog, toasts, useStore } from "../lib/store";
-import { CopyableValue } from "./common";
+import { CopyableValue, copyText, DialogClose } from "./common";
 
 const MAX_HOURS = 8760;
 
@@ -120,7 +120,7 @@ export function InviteDialog() {
         {invite ? (
           <>
             <div className="grid gap-1.5">
-              <Dialog.Title className="text-lg font-semibold">Invitation ready</Dialog.Title>
+              <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Invitation ready</Dialog.Title>
               <Dialog.Description className="text-base text-kumo-subtle">
                 Send the link and the PIN separately. The link works once and expires in 10 minutes. You approve them after they sign up.
               </Dialog.Description>
@@ -134,8 +134,8 @@ export function InviteDialog() {
               <Button
                 icon={copied ? <CheckIcon /> : <LinkIcon />}
                 onClick={() => {
-                  void navigator.clipboard.writeText(invite.url).then(() => setCopied(true),
-                    () => toasts.add({ title: "Select and copy the link manually", timeout: 5000 }));
+                  void copyText(invite.url).then(ok => ok ? setCopied(true)
+                    : toasts.add({ title: "Select the link and copy it yourself", timeout: 8000 }));
                 }}
               >
                 {copied ? "Copied" : "Copy link"}
@@ -148,7 +148,7 @@ export function InviteDialog() {
         ) : (
           <>
             <div className="grid gap-1.5">
-              <Dialog.Title className="text-lg font-semibold">Invite someone</Dialog.Title>
+              <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Invite someone</Dialog.Title>
               <Dialog.Description className="text-base text-kumo-subtle">They get a link to create an account. You approve them before they can connect.</Dialog.Description>
             </div>
             <form id="invite" className="grid gap-4" onSubmit={(e) => { e.preventDefault(); void create(); }}>
@@ -191,7 +191,7 @@ export function InviteDialog() {
             </form>
             <div className="grid gap-3 sm:flex sm:items-center sm:justify-end">
               {why && <p id="invite-why" className="text-sm text-kumo-subtle sm:mr-auto">{why}</p>}
-              <div className="flex flex-col-reverse gap-2 sm:flex-row">
+              <div className="flex flex-wrap justify-end gap-2">
                 <Button onClick={closeDialog}>Cancel</Button>
                 <Button variant="primary" type="submit" form="invite" disabled={!ready} loading={busy} aria-describedby={why ? "invite-why" : undefined}>
                   Create invitation
@@ -200,6 +200,7 @@ export function InviteDialog() {
             </div>
           </>
         )}
+        <DialogClose />
       </Dialog>
     </Dialog.Root>
   );

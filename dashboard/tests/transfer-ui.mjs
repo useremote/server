@@ -109,7 +109,7 @@ try {
   const shown = page.getByRole("dialog", { name: "Clipboard of Office PC" });
   assert.equal(await shown.getByLabel("Text").inputValue(), "from the host");
   await shot("clipboard");
-  await shown.getByRole("button", { name: "Close" }).click();
+  await shown.getByRole("button", { name: "Close", exact: true }).click();
   await shown.waitFor({ state: "hidden" });
 
   // Files are not part of a stream any more (the Files tab has the file manager): no menu item, and an offer from

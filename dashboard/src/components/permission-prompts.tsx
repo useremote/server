@@ -1,7 +1,6 @@
 // Windows permission prompts of a device: the picture its owner decides on, the prompt itself in an Administrative
 // session, and the code that turns this on. The server and the device check everything again (docs/uac.md in useremote/connect).
 import { useEffect, useId, useRef, useState } from "react";
-import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Dialog } from "@cloudflare/kumo/components/dialog";
 import { Input } from "@cloudflare/kumo/components/input";
@@ -12,6 +11,7 @@ import { toasts } from "../lib/store";
 import { pointerTarget, screenInput, virtualKey } from "../lib/stream";
 import { touchGestures } from "../lib/touch-gestures";
 import type { Device, UacPrompt } from "../lib/types";
+import { DialogClose, DismissibleBanner } from "./common";
 
 const pictureUrl = (deviceId: string, id: string, version?: number) => `/api/devices/${encodeURIComponent(deviceId)}/prompt/${id}${version ? "?v=" + version : ""}`;
 
@@ -148,15 +148,13 @@ export function PermissionPromptCode({ device }: { device: Device }) {
   };
   return (
     <>
-      {device.permissionPrompts === "code" && (
-        <Banner icon={<ShieldCheckIcon />} title="Finish turning on Windows permission prompts" description={`Enter the code shown on ${device.name}.`}
-          action={<Button size="sm" onClick={() => change(true)}>Enter code</Button>} />
-      )}
+      <DismissibleBanner show={device.permissionPrompts === "code"} icon={<ShieldCheckIcon />} title="Finish turning on Windows permission prompts"
+        description={`Enter the code shown on ${device.name}.`} action={<Button size="sm" onClick={() => change(true)}>Enter code</Button>} />
       <Dialog.Root open={open} onOpenChange={change}>
         <Dialog size="base" className="p-6">
           <form className="grid gap-5" onSubmit={submit}>
             <div className="grid gap-1.5">
-              <Dialog.Title className="text-lg font-semibold">Answer Windows permission prompts remotely</Dialog.Title>
+              <Dialog.Title className="pr-8 text-lg font-semibold [overflow-wrap:anywhere]">Answer Windows permission prompts remotely</Dialog.Title>
               <Dialog.Description className="text-base text-kumo-subtle">
                 Windows shows a code on {device.name} after someone turns this on there. If that wasn't you, or you can't see the code yourself, close this.
               </Dialog.Description>
@@ -167,6 +165,7 @@ export function PermissionPromptCode({ device }: { device: Device }) {
               <Button type="submit" variant="primary" loading={busy} disabled={busy || code.replace(/[^0-9a-z]/gi, "").length !== 12}>Turn on</Button>
             </div>
           </form>
+          <DialogClose disabled={busy} />
         </Dialog>
       </Dialog.Root>
     </>

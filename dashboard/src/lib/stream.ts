@@ -142,16 +142,16 @@ function closeReason(code: number, pending = false, reason = "", byComputer = fa
   if (pending && byComputer && (code === 4001 || code === 4003))
     return code === 4003 ? "The person at the computer didn't allow this connection." : "The person at the computer didn't answer in time.";
   switch (code) {
-    case 4001: return pending ? "Nobody answered the request in time." : "The session ended or access is no longer available.";
+    case 4001: return pending ? "Nobody answered the request in time." : "The session ended, or you no longer have access.";
     case 4003: return pending ? "The request to connect was declined." : "You don't have access to this device.";
     case 4005: return "Your access changed. Reconnecting with what you may use now.";
     case 4014: return reason ? `${reason}. Reconnecting.` : "The session changed hands. Reconnecting.";
     case 4009: return reason === HELD_REASON ? "This device is held for someone who stepped away from it."
-      : reason ? reason + "." : "Someone else is streaming this device.";
+      : reason ? reason + "." : "Someone else is connected to this device.";
     case 4013: return "Paused while this tab was in the background.";
     case 4012: return "The device is offline.";
-    case 1006: case 1001: return "The connection to the dashboard was lost.";
-    default: return "The session ended or access is no longer available.";
+    case 1006: case 1001: return "The connection to Remote Server was lost.";
+    default: return "The session ended, or you no longer have access.";
   }
 }
 const codecNames: Record<string, string> = { h264: "H.264", hevc: "HEVC", av1: "AV1" };
@@ -273,7 +273,7 @@ export function restartStream(id: string) {
 
 export function sendKeys(id: string, combo: string) {
   const p = players.get(id);
-  if (!p || p.access === "view" || !p.permissions.input || !p.permissions.elevated) throw new Error("Control with elevated keys is required.");
+  if (!p || p.access === "view" || !p.permissions.input || !p.permissions.elevated) throw new Error("These keys need Administrative mode.");
   if (combo === "Ctrl+Alt+Del") return p.send("attention");
   const lines = comboLines(combo);
   if (!lines) throw new Error("Unknown shortcut.");
@@ -434,7 +434,7 @@ async function openStream(id: string, requestedAccess: Access, signal?: AbortSig
   onPhase?: (phase: "approval" | "connecting") => void, onGranted?: (access: Access) => void, replaceSession?: string): Promise<void> {
   const connectionStartedAt = performance.now();
   closeStream(id);
-  if (!window.VideoDecoder) return Promise.reject(new Error("This browser needs WebCodecs to display the remote screen."));
+  if (!window.VideoDecoder) return Promise.reject(new Error("This browser can't show a device's screen. Use an up-to-date Chrome, Edge, Firefox or Safari."));
   onPhase?.("connecting");
   const prefs = sessionSettingsFor(id);
   const settingsKey = videoKey(prefs);
@@ -469,7 +469,7 @@ async function openStream(id: string, requestedAccess: Access, signal?: AbortSig
     let adapter: Adapter | undefined;
     let releaseInput: (() => void) | undefined;
     let audio: AudioDecoder | undefined, output: AudioContext | undefined, gain: GainNode | undefined, nextAudio = 0;
-    let timeout = setTimeout(() => finish("No video received from the host.", true), 20000);
+    let timeout = setTimeout(() => finish("No picture arrived from the device.", true), 20000);
     let engineStats: { stats: EngineStats; at: number } | undefined;
     // The server lowers and then pauses a tab that stays away, by the time it was last in front, so it is told when
     // the tab goes and comes back. Only changes are sent: a new stream starts as in front.
@@ -635,7 +635,7 @@ async function openStream(id: string, requestedAccess: Access, signal?: AbortSig
         clearTimeout(timeout);
         timeout = setTimeout(() => {
           const drop = player.onDrop;
-          finish("No video received from the host.", true);
+          finish("No picture arrived from the device.", true);
           drop?.();
         }, 20000);
       }
@@ -645,7 +645,7 @@ async function openStream(id: string, requestedAccess: Access, signal?: AbortSig
       const failed = profile ?? codec;
       const again = failed in failedCodecs();
       noteFailedCodec(failed);
-      const reason = "This browser could not decode the " + (codecNames[codec] ?? "video") + " stream.";
+      const reason = `This browser can't play ${codecNames[codec] ?? "this"} video.`;
       // A codec the device names is kept by the server (engine-client chooseCodec), so another try fails the same way.
       const chosen = device?.settings.video_codec;
       if (!profile && chosen === codec) return finish(reason + " Set Codec to Automatic in this device's settings.");
@@ -674,7 +674,7 @@ async function openStream(id: string, requestedAccess: Access, signal?: AbortSig
       wantsKeyframe() { player.send("keyframe"); },
       failed(what) {
         if (what === "decode") decoderError();
-        else finish("Could not render the video frame.");
+        else finish("This browser couldn't draw the picture. Reload the page, then try again.");
       },
     };
 
@@ -682,7 +682,7 @@ async function openStream(id: string, requestedAccess: Access, signal?: AbortSig
       const requested = next === "444" && codec === "hevc" ? "hevc444"
         : next === "hdr" && codec === "hevc" ? "hevcHdr"
         : next === "hdr" && codec === "av1" ? "av1Hdr" : undefined;
-      if (next !== "sdr" && !requested) return finish("The host sent an invalid color format.");
+      if (next !== "sdr" && !requested) return finish("The device sent a picture this browser can't show.");
       profile = requested;
       colorFormat = next;
       awaitingKeyframe = true;
@@ -763,8 +763,8 @@ async function openStream(id: string, requestedAccess: Access, signal?: AbortSig
       if (closed) return;
       if (typeof event.data === "string") {
         let intro;
-        try { intro = JSON.parse(event.data); } catch { return finish("Invalid stream response."); }
-        if (!intro || typeof intro !== "object") return finish("Invalid stream response.");
+        try { intro = JSON.parse(event.data); } catch { return finish("The device sent something this page can't read. Reload the page, then try again."); }
+        if (!intro || typeof intro !== "object") return finish("The device sent something this page can't read. Reload the page, then try again.");
         if (intro.pong === true) {
           meter.pong(performance.now(), intro.hostRttMs);
           return;
@@ -825,7 +825,7 @@ async function openStream(id: string, requestedAccess: Access, signal?: AbortSig
               onGranted?.(intro.access);
             }
             const next = readPermissions(intro.permissions, player.access);
-            if (!next) return finish("Invalid stream response.");
+            if (!next) return finish("The device sent something this page can't read. Reload the page, then try again.");
             setPermissions(next);
           }
           return report();
@@ -833,12 +833,12 @@ async function openStream(id: string, requestedAccess: Access, signal?: AbortSig
         const permissions = isAccess(intro.access) ? readPermissions(intro.permissions, intro.access) : undefined;
         // The server never grants more than was asked for.
         if (!isAccess(intro.access) || !accessAtMost(intro.access, requestedAccess) || !permissions || typeof intro.codec !== "string" || !Object.hasOwn(codecStrings, intro.codec))
-          return finish("Invalid stream response.");
+          return finish("The device sent something this page can't read. Reload the page, then try again.");
         if (pending) {
           pending = false;
           onPhase?.("connecting");
           publish(id, { phase: "Connecting", message: "Starting the stream." });
-          timeout = setTimeout(() => finish("No video received from the host.", true), 20000);
+          timeout = setTimeout(() => finish("No picture arrived from the device.", true), 20000);
         }
         player.access = intro.access;
         if (typeof intro.sessionId === "string") sessionId = intro.sessionId;

@@ -1,11 +1,7 @@
 // Update check: compares this dashboard's version with the installable releases on GitHub. Owner only (app.ts).
 //   GET  /api/update          the installable releases newer than this version, newest first (empty when up to date)
 //   POST /api/update/check    the same, asking GitHub again now (at most once every 15 seconds)
-//   PUT  /api/update/channel  { channel: "stable" | "dev" }: the release channel to follow. Moving
-//                             to a less stable channel needs a recent sign-in (requireStepUp); a more stable one doesn't.
-// The channel is kept in auth.json. Stable follows stable releases. Dev follows both release channels (packages/shared/releases.ts). Only newer versions are listed: choosing a more stable channel never offers an
-// older release, so the dashboard stays on its version until that channel has a newer one. A development build (not
-// made from a release branch or tag) is never offered updates.
+// Follow the installed build. Development builds take no published updates.
 // The dashboard runs from its own deployment and cannot replace itself, so there is no install route.
 // `blocked` on a check says so.
 // Cache successful checks for 30 minutes and failures for 5 minutes. The next request after expiry
@@ -18,11 +14,9 @@
 // release. Without pre-release keys, Dev releases are never listed.
 import { config, releasePins } from "./config.ts";
 import type { IncomingMessage } from "node:http";
-import { HttpError, cookies, jsonBody, send, type Routes } from "./http.ts";
-import { administrator, load, requireStepUp, update } from "./store.ts";
+import { HttpError, cookies, send, type Routes } from "./http.ts";
+import { administrator, load } from "./store.ts";
 import {
-  CHANNELS,
-  CHANNEL_INFO,
   channelOfVersion,
   defaultChannel,
   keySetFor,
@@ -106,13 +100,6 @@ export function verifyCandidate(c: Candidate, trust: ReleaseTrust): Release | st
   return manifestMismatch(manifest, c.release) || toRelease(c, manifest);
 }
 
-/** The channel the owner follows: their choice, then REMOTE_UPDATE_CHANNEL, then the build's own (stable for development). */
-export function selectedChannel(stored = load().updateChannel): Channel {
-  return channelFrom(stored);
-}
-
-const channelFrom = (stored: unknown): Channel => (isChannel(stored) ? stored : config.updateChannel ?? defaultChannel(config.buildChannel));
-
 /** Builds a check from GitHub's release list. Exported for tests, which pass their own list. */
 export function buildCheck(current: string, list: GitHubRelease[], pins: ReleasePins = releasePins(), channel: Channel = "stable", buildChannel: BuildChannel = "stable"): ReleaseCheck {
   const base = { current, channel, buildChannel, checkedAt: Date.now() };
@@ -155,7 +142,7 @@ export async function runCheck(channel: Channel, list: () => Promise<GitHubRelea
  * The cached check for the selected channel, or a new one when it has expired or `force` asks and the last one is
  * old enough. Concurrent callers for the same channel share one request; a check for another channel never answers.
  */
-export async function checkForUpdates(force = false, run: (channel: Channel) => Promise<ReleaseCheck> = runCheck, channel: Channel = selectedChannel()): Promise<ReleaseCheck> {
+export async function checkForUpdates(force = false, run: (channel: Channel) => Promise<ReleaseCheck> = runCheck, channel: Channel = defaultChannel(config.buildChannel)): Promise<ReleaseCheck> {
   const hit = cached.get(channel);
   if (hit && Date.now() - hit.at < (force ? MANUAL_MS : hit.ttl)) return hit.check;
   let request = pending.get(channel);
@@ -186,20 +173,5 @@ export const updateRoutes: Routes = {
   "POST /api/update/check": async (req, res) => {
     requireAdministrator(req);
     send(res, 200, await checkForUpdates(true));
-  },
-
-  "PUT /api/update/channel": async (req, res) => {
-    const { channel } = await jsonBody<{ channel: Channel }>(req);
-    requireAdministrator(req);
-    if (!isChannel(channel)) throw new HttpError(400, "Choose Stable or Dev.");
-    update((data) => {
-      if (!administrator(data, cookies(req)[config.sessionCookie])) throw new HttpError(403, "Only admins can change the update channel.");
-      // Following a less stable channel widens what this dashboard offers, so it needs a recent sign-in, like the
-      // other widening actions. Moving to a more stable channel is always free (review I-1).
-      if (CHANNELS.indexOf(channel) > CHANNELS.indexOf(channelFrom(data.updateChannel))) requireStepUp(data, cookies(req)[config.sessionCookie]);
-      data.updateChannel = channel;
-    });
-    console.log(`Update channel set to ${CHANNEL_INFO[channel].label}.`);
-    send(res, 200, await checkForUpdates());
   },
 };

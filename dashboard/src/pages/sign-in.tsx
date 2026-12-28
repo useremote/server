@@ -5,7 +5,7 @@ import { Input } from "@cloudflare/kumo/components/input";
 import { LayerCard } from "@cloudflare/kumo/components/layer-card";
 import { Text } from "@cloudflare/kumo/components/text";
 import { FingerprintIcon, KeyIcon, PasswordIcon } from "@phosphor-icons/react";
-import { actions, toasts, useStore } from "../lib/store";
+import { actions, useStore } from "../lib/store";
 import { BrandMark } from "../components/shell";
 import { PageCenter, req } from "../components/common";
 import { BRAND } from "../lib/brand";
@@ -54,13 +54,20 @@ export function SignInPage() {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [mismatch, setMismatch] = useState(false);
   const creating = mode === "create" || mode === "create-password";
   document.title = creating ? `Set up ${BRAND}` : `Sign in | ${BRAND}`;
 
   // Routes sends a signed-in user on to the page they asked for.
   const go = async (b: Busy, task: () => Promise<unknown>) => {
     setBusy(b);
-    await task();
+    setError("");
+    try {
+      await task();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
     setBusy(null);
   };
 
@@ -79,16 +86,23 @@ export function SignInPage() {
     if (mode === "code") return go("code", () => actions.verifyCode(code));
     const typed = setupCode.trim() || undefined;
     const create = (pw?: string) => go("create", async () => {
-      if (!(await actions.createAccount(name.trim(), username.trim(), pw, typed))) setLinkCode(setupCodeFromLink());
+      try {
+        await actions.createAccount(name.trim(), username.trim(), pw, typed);
+      } catch (e) {
+        setLinkCode(setupCodeFromLink());
+        throw e;
+      }
     });
     if (mode === "create") return create();
-    if (password !== confirm) return toasts.add({ title: "The passwords don't match", timeout: 5000 });
+    if (password !== confirm) return setMismatch(true);
     return create(password);
   };
 
   const switchTo = (next: Mode) => {
     setPassword("");
     setConfirm("");
+    setMismatch(false);
+    setError("");
     setMode(next);
   };
 
@@ -107,7 +121,7 @@ export function SignInPage() {
             <Text as="h1" variant="heading" size="lg">
               {heading}
             </Text>
-            <Text variant="secondary">{mode === "code" ? "Enter the six-digit code from your authenticator app." : creating ? "Create the Owner account." : window.location.hostname}</Text>
+            <Text variant="secondary">{mode === "code" ? "Enter the six-digit code from your authenticator app." : creating ? "Create the first account. It is the Owner, who runs this server." : window.location.hostname}</Text>
           </div>
         </div>
 
@@ -169,7 +183,8 @@ export function SignInPage() {
                 autoComplete="new-password"
                 placeholder="Repeat the password"
                 value={confirm}
-                onChange={(e) => setConfirm(e.currentTarget.value)}
+                onChange={(e) => { setConfirm(e.currentTarget.value); setMismatch(false); }}
+                error={mismatch ? "The passwords don't match." : undefined}
                 minLength={12}
                 required
               />
@@ -177,6 +192,8 @@ export function SignInPage() {
           )}
 
           {mode === "code" && <AuthenticatorCode value={code} onChange={setCode} autoFocus />}
+
+          {error && <p role="alert" className="m-0 text-base text-kumo-danger [overflow-wrap:anywhere]">{error}</p>}
 
           <div className="grid gap-2">
             {mode === "sign-in" && (

@@ -5,10 +5,10 @@ import { once } from "node:events";
 import { WebSocket } from "ws";
 import { decodeCode, enrollId, enrollProof } from "./pairing-code.ts";
 
-export type Issued = { id: string; code: string; link: string; expiresIn: number; removeAfter: string; pinned: boolean };
+export type Issued = { id: string; code: string; link: string; expiresIn: number; pinned: boolean };
 
-export async function issueCode(base: string, origin: string, cookie: string, body: object = {}) {
-  const response = await fetch(base + "/api/devices/codes", { method: "POST", headers: { origin, cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
+export async function issueCode(base: string, origin: string, cookie: string) {
+  const response = await fetch(base + "/api/devices/codes", { method: "POST", headers: { origin, cookie, "content-type": "application/json" }, body: "{}" });
   assert.equal(response.status, 201, await response.clone().text());
   return await response.json() as Issued;
 }
@@ -41,8 +41,8 @@ export async function redeem(ws: string, code: string, opts: { name?: string; ty
 }
 
 /** Pairs a new device as `cookie` (who must be allowed to add devices, recently verified) and returns its id and credential. */
-export async function pairDevice(base: string, origin: string, cookie: string, name = "Lab", type = "desktop", body: object = {}) {
-  const { code } = await issueCode(base, origin, cookie, body);
+export async function pairDevice(base: string, origin: string, cookie: string, name = "Lab", type = "desktop") {
+  const { code } = await issueCode(base, origin, cookie);
   const { deviceId, credential, expiresAt } = await redeem(base.replace(/^http/, "ws"), code, { name, type });
   return { deviceId, credential, expiresAt };
 }

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@cloudflare/kumo/components/badge";
-import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Empty } from "@cloudflare/kumo/components/empty";
 import { Table } from "@cloudflare/kumo/components/table";
@@ -12,8 +11,8 @@ import type { OutgoingInvitation, User } from "../lib/types";
 import { accessLabel, isAdmin, isOwner } from "../lib/access";
 import { backend } from "../lib/backend";
 import { formatDateTime, formatExpiry } from "../lib/clock";
-import { actions, openDialog, run, toasts, useStore } from "../lib/store";
-import { Avatar, Card, ConfirmDialog, PageHeader, SearchInput, cx } from "../components/common";
+import { actions, failed, openDialog, run, toasts, useStore } from "../lib/store";
+import { Avatar, Card, ConfirmDialog, copyText, DismissibleBanner, LocalTimestamp, PageHeader, SearchInput, cx } from "../components/common";
 import { AppShell } from "../components/shell";
 import { RoleBadge } from "../components/role-badge";
 import { AppLink } from "../lib/router";
@@ -59,10 +58,12 @@ function OwnedDevices({ person }: { person: User }) {
 function DevicesCell({ person }: { person: User }) {
   // The Owner has no icons beside their role, so what they own is listed here too.
   const mine = useStore((s) => s.devices);
+  // Only the Owner is told about every device. Anyone else may be looking at someone with devices they can't see.
+  const all = useStore((s) => isOwner(s.me));
   const owned = person.role === "Owner" ? (person.you ? mine.filter((d) => d.owns) : []).map((d) => d.name) : [];
   const shared = liveGrants(person).filter((g) => g.device).map((g) => g.access === "view" ? `${g.device} (View only)` : g.device!);
   const names = [...new Set([...owned, ...shared])];
-  if (!names.length) return <span className="text-kumo-subtle">{person.owns?.length ? "Nothing shared with them" : "No devices"}</span>;
+  if (!names.length) return <span className="text-kumo-subtle">{person.owns?.length ? "Nothing shared with them" : all || person.you ? "No devices" : "None you can see"}</span>;
   return <span className="[overflow-wrap:anywhere]">{names.join(", ")}</span>;
 }
 
@@ -132,10 +133,10 @@ function OutgoingInvitations() {
     setCopying(i.id + what);
     try {
       const value = await backend.copyInvitation(i.id, what);
-      await navigator.clipboard.writeText(value).catch(() => { throw new Error("The browser didn't allow copying. Try again."); });
+      if (!(await copyText(value))) throw new Error("The browser didn't allow copying. Try again.");
       toasts.add({ title: what === "link" ? "Link copied" : "PIN copied", timeout: 3000 });
     } catch (e) {
-      toasts.add({ title: what === "link" ? "Couldn't copy the link" : "Couldn't copy the PIN", description: e instanceof Error ? e.message : undefined, variant: "error", timeout: 6000 });
+      failed(what === "link" ? "Couldn't copy the link" : "Couldn't copy the PIN", e);
       void refresh();
     } finally {
       setCopying("");
@@ -144,14 +145,13 @@ function OutgoingInvitations() {
 
   return (
     <>
-      {loadFailed && (
-        <Banner
-          variant="error"
-          title="Couldn't load invitations"
-          description="Links you made still work. Check your connection, then try again."
-          action={<Button size="sm" onClick={() => void refresh()}>Try again</Button>}
-        />
-      )}
+      <DismissibleBanner
+        show={loadFailed}
+        variant="error"
+        title="Couldn't load invitations"
+        description="Links you made still work. Check your connection, then try again."
+        action={<Button size="sm" onClick={() => void refresh()}>Try again</Button>}
+      />
       {live.length > 0 && (
         <section aria-labelledby="invitations-heading" className="grid gap-3">
           <Text as="h2" variant="heading" id="invitations-heading">Invitations</Text>
@@ -286,12 +286,12 @@ export function UsersPage() {
         ) : (
           <div className="overflow-x-auto rounded-[inherit]">
             <Table>
-              <Table.Header className="@max-2xl:hidden">
+              <Table.Header className="@max-3xl:hidden">
                 <Table.Row>
                   <Table.Head>Name</Table.Head>
                   <Table.Head>Role</Table.Head>
                   <Table.Head>Devices</Table.Head>
-                  <Table.Head className="hidden @4xl:table-cell">Last sign-in</Table.Head>
+                  <Table.Head className="hidden whitespace-nowrap @4xl:table-cell">Last sign-in</Table.Head>
                   <Table.Head className="w-px">
                     <span className="sr-only">Actions</span>
                   </Table.Head>
@@ -299,7 +299,7 @@ export function UsersPage() {
               </Table.Header>
               <Table.Body data-motion-list="">
                 {shown.map((u) => {
-                  const lastSignIn = formatDateTime(u.lastActive);
+                  const lastSignIn = Number.isFinite(Date.parse(u.lastActive ?? "")) ? <LocalTimestamp timestamp={u.lastActive!} /> : u.lastActive;
                   const mine = admin && manages(u);
                   const canPermit = mine && !u.you && !u.pendingApproval;
                   const canRemove = !u.you && !u.pendingApproval && managedGrants(u).length > 0;
@@ -308,8 +308,8 @@ export function UsersPage() {
                   const hasMenu = canPermit || canRemove || canRename;
                   return (
                     // Narrow cards: the person and their menu on the first line, then access, then devices. Wide: a plain table row.
-                    <Table.Row key={u.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 @max-2xl:px-3 @max-2xl:py-3 @2xl:table-row">
-                      <Table.Cell className={cx("col-start-1 row-start-1 min-w-0 @max-2xl:p-0! @2xl:min-w-60 @2xl:align-middle", canApprove ? "col-span-3" : "col-span-2")}>
+                    <Table.Row key={u.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 @max-3xl:px-3 @max-3xl:py-3 @3xl:table-row">
+                      <Table.Cell className={cx("col-start-1 row-start-1 min-w-0 @max-3xl:p-0! @3xl:min-w-60 @3xl:align-middle", canApprove ? "col-span-3" : "col-span-2")}>
                         <div className="flex items-center gap-2.5">
                           <Avatar initials={u.initials} />
                           <div className="grid min-w-0">
@@ -323,20 +323,20 @@ export function UsersPage() {
                           </div>
                         </div>
                       </Table.Cell>
-                      <Table.Cell className="col-start-1 row-start-2 @max-2xl:p-0! @max-2xl:pl-[34px]! @2xl:align-middle @2xl:whitespace-nowrap">
-                        <span className="flex flex-wrap items-center gap-1.5 @2xl:flex-nowrap">
+                      <Table.Cell className="col-start-1 row-start-2 @max-3xl:self-start @max-3xl:p-0! @max-3xl:pl-[34px]! @3xl:align-middle @3xl:whitespace-nowrap">
+                        <span className="flex flex-wrap items-center gap-1.5 @3xl:flex-nowrap">
                           <RoleBadge role={u.primaryOwner ? "Owner" : u.role} />
                           {!u.primaryOwner && <AccessPill expiresAt={u.expiresAt} />}
                           <OwnedDevices person={u} />
                         </span>
                       </Table.Cell>
-                      <Table.Cell className="col-start-2 row-start-2 min-w-0 @max-2xl:p-0! @max-2xl:text-kumo-subtle @2xl:w-full @2xl:max-w-0 @2xl:min-w-32 @2xl:align-middle">
+                      <Table.Cell className="col-start-2 row-start-2 min-w-0 @max-3xl:p-0! @max-3xl:text-kumo-subtle @3xl:w-full @3xl:max-w-0 @3xl:min-w-32 @3xl:align-middle">
                         <DevicesCell person={u} />
                       </Table.Cell>
                       <Table.Cell className="hidden whitespace-nowrap text-kumo-subtle @4xl:table-cell @4xl:align-middle">{lastSignIn}</Table.Cell>
-                      <Table.Cell className={cx("@max-2xl:p-0! @2xl:w-px @2xl:align-middle",
-                        canApprove ? "col-span-3 col-start-1 row-start-3 @max-2xl:pl-[34px]!" : "col-start-3 row-start-1")}>
-                        <div className={cx("flex flex-wrap items-center gap-2 @2xl:flex-nowrap @2xl:justify-end", !canApprove && "justify-end")}>
+                      <Table.Cell className={cx("@max-3xl:p-0! @3xl:w-px @3xl:align-middle",
+                        canApprove ? "col-span-3 col-start-1 row-start-3 @max-3xl:pl-[34px]!" : "col-start-3 row-start-1")}>
+                        <div className={cx("flex flex-wrap items-center gap-2 @3xl:flex-nowrap @3xl:justify-end", !canApprove && "justify-end")}>
                           {canApprove && (
                             <>
                               <Button size="sm" variant="primary" onClick={() => { setApproving(u); setApproveOpen(true); }}>Approve</Button>

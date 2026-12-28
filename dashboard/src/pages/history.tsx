@@ -1,5 +1,5 @@
 import { Input } from "@cloudflare/kumo/components/input";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Badge } from "@cloudflare/kumo/components/badge";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Empty } from "@cloudflare/kumo/components/empty";
@@ -12,8 +12,8 @@ import type { Access, AuditEvent, HistoryEntry } from "../lib/types";
 import { navigate } from "../lib/router";
 import { actions, useStore } from "../lib/store";
 import { formatDateTime } from "../lib/clock";
-import { isAdmin } from "../lib/access";
-import { Card, ConfirmDialog, PageHeader, SearchInput, cx } from "../components/common";
+import { isAdmin, isOwner } from "../lib/access";
+import { Card, ConfirmDialog, LocalTimestamp, PageHeader, SearchInput, cx } from "../components/common";
 import { AppShell } from "../components/shell";
 
 type Tab = "sessions" | "activity" | "security";
@@ -56,8 +56,8 @@ const modeLabel: Record<Access | "", string> = { full: "Administrative", user: "
 
 /** What each view lists once there is something, named so an empty view says what will appear there. */
 const emptyText: Record<Tab, { title: string; description: string }> = {
-  sessions: { title: "No past connections yet", description: "Each connection is listed here after it ends. Connections happening now are in Active connections." },
-  activity: { title: "No activity yet", description: "Connections, computers coming online and other everyday events appear here." },
+  sessions: { title: "No past connections yet", description: "Each connection is listed here after it ends. Connections happening now are on the Devices page." },
+  activity: { title: "No activity yet", description: "Connections, devices coming online and other everyday events appear here." },
   security: { title: "No security events yet", description: "Sign-ins, pairing, invitations, permission changes and history changes are recorded here." },
 };
 
@@ -81,20 +81,22 @@ function FilterToggle({ open, onChange, active }: { open: boolean; onChange: (op
 
 export function HistoryPage({ tab }: { tab: Tab }) {
   const owner = useStore((s) => isAdmin(s.me));
+  // Only the Owner may delete from it (server/history.ts).
+  const mayDelete = useStore((s) => isOwner(s.me));
   // Members see only their own sessions: the server sends them no events.
   const shown = owner ? tab : "sessions";
   return (
     <AppShell crumbs={[{ label: "History" }]}>
       <PageHeader title="History" />
       <HistoryTabs value={shown} owner={owner} />
-      {shown === "sessions" ? <SessionHistory owner={owner} /> : <Events key={shown} kind={shown} />}
+      {shown === "sessions" ? <SessionHistory owner={owner} mayDelete={mayDelete} /> : <Events key={shown} kind={shown} mayDelete={mayDelete} />}
     </AppShell>
   );
 }
 
 const includes = (values: string[], search: string) => !search || values.some((v) => v.toLowerCase().includes(search.toLowerCase()));
 
-function SessionHistory({ owner }: { owner: boolean }) {
+function SessionHistory({ owner, mayDelete }: { owner: boolean; mayDelete: boolean }) {
   const history = useStore((s) => s.history);
   const [search, setSearch] = useState("");
   const [day, setDay] = useState("");
@@ -130,7 +132,7 @@ function SessionHistory({ owner }: { owner: boolean }) {
           <div className={cx("w-full flex-wrap items-center gap-2 sm:contents", filtersOpen ? "flex" : "hidden")}>
           <Select aria-label="Device" className="w-40" items={options("device", "All devices")} value={device} onValueChange={v => setDevice(v ?? "")} />
           <Select aria-label="Disconnect reason" className="w-44" items={options("result", "All reasons")} value={reason} onValueChange={v => setReason(v ?? "")} />
-          <Input aria-label="Local start date" type="date" value={day} onChange={e => setDay(e.currentTarget.value)} />
+          <Input aria-label="Date" type="date" value={day} onChange={e => setDay(e.currentTarget.value)} />
           {owner && (
             <Select
               aria-label="Person"
@@ -151,7 +153,7 @@ function SessionHistory({ owner }: { owner: boolean }) {
           <Button icon={<DownloadSimpleIcon />} disabled={rows.length === 0} onClick={() => exportSessions(rows)}>
             Export CSV
           </Button>
-          {owner && (
+          {mayDelete && (
             <Button variant="secondary-destructive" icon={<TrashIcon />} disabled={history.length === 0} onClick={() => setClearing(true)}>
               Clear history
             </Button>
@@ -166,15 +168,15 @@ function SessionHistory({ owner }: { owner: boolean }) {
             <Table>
               <Table.Header>
                 <Table.Row>
-                  <Table.Head>Computer</Table.Head>
+                  <Table.Head>Device</Table.Head>
                   <Table.Head>Person</Table.Head>
                   <Table.Head>Mode</Table.Head>
                   <Table.Head>Started</Table.Head>
                   <Table.Head>Ended</Table.Head>
                   <Table.Head>Duration</Table.Head>
-                  <Table.Head>Client</Table.Head>
+                  <Table.Head>Browser</Table.Head>
                   <Table.Head>Result</Table.Head>
-                  {owner && (
+                  {mayDelete && (
                     <Table.Head>
                       <span className="sr-only">Actions</span>
                     </Table.Head>
@@ -184,15 +186,15 @@ function SessionHistory({ owner }: { owner: boolean }) {
               <Table.Body data-motion-list="">
                 {rows.map((h) => (
                   <Table.Row key={h.id}>
-                    <Table.Cell>{h.device}</Table.Cell>
-                    <Table.Cell>{h.user}</Table.Cell>
+                    <Table.Cell title={h.device}><span className="block max-w-28 truncate sm:max-w-none">{h.device}</span></Table.Cell>
+                    <Table.Cell title={h.user}><span className="block max-w-28 truncate sm:max-w-none">{h.user}</span></Table.Cell>
                     <Table.Cell>
                       <span className={h.access ? undefined : "text-kumo-subtle"}>{modeLabel[h.access]}</span>
                     </Table.Cell>
                     <Table.Cell>
-                      <span className="text-kumo-subtle">{formatDateTime(h.started)}</span>
+                      <span className="text-kumo-subtle"><LocalTimestamp timestamp={h.started} /></span>
                     </Table.Cell>
-                    <Table.Cell>{formatDateTime(h.ended)}</Table.Cell>
+                    <Table.Cell><LocalTimestamp timestamp={h.ended} /></Table.Cell>
                     <Table.Cell>{h.duration}</Table.Cell>
                     <Table.Cell>
                       <span className="text-kumo-subtle">{h.client}</span>
@@ -202,7 +204,7 @@ function SessionHistory({ owner }: { owner: boolean }) {
                         {h.result}
                       </Badge>
                     </Table.Cell>
-                    {owner && (
+                    {mayDelete && (
                       <Table.Cell className="text-right">
                         <Tooltip
                           content="Delete from history"
@@ -245,7 +247,7 @@ function SessionHistory({ owner }: { owner: boolean }) {
         open={clearing}
         onOpenChange={setClearing}
         title="Clear past connections?"
-        description={`All ${history.length} past ${history.length === 1 ? "connection is" : "connections are"} deleted for good, including any hidden by filters. Active connections, activity and security events are kept, and the clearing is recorded as a security event.`}
+        description={`All ${history.length} past ${history.length === 1 ? "connection is" : "connections are"} deleted for good, including any hidden by filters. Connections happening now, activity and security events are kept, and the clearing is recorded as a security event.`}
         confirm="Clear history"
         onConfirm={() => void actions.clearHistory()}
       />
@@ -282,9 +284,12 @@ function exportSessions(rows: HistoryEntry[]) {
   );
 }
 
-function Events({ kind }: { kind: EventKind }) {
+/** Records say who signed in by the server's own names for accounts. The person is already in the row. */
+const eventText = (text: string) => text.replace(/^(?:Owner|Member) signed in$/, "Signed in").replace(/^Member sign-in code refused$/, "Sign-in code refused").replace(/^(?:Owner|Account) re-verified$/, "Confirmed who they are");
+
+function Events({ kind, mayDelete }: { kind: EventKind; mayDelete: boolean }) {
   const all = useStore((s) => s.events);
-  const events = all.filter((e) => e.kind === kind);
+  const events = useMemo(() => all.filter((e) => e.kind === kind).map((e) => ({ ...e, text: eventText(e.text) })), [all, kind]);
   const [search, setSearch] = useState("");
   const [tag, setTag] = useState("all");
   const [clearing, setClearing] = useState(false);
@@ -306,7 +311,7 @@ function Events({ kind }: { kind: EventKind }) {
           >
             Export CSV
           </Button>
-          {kind === "activity" && (
+          {kind === "activity" && mayDelete && (
             <Button variant="secondary-destructive" icon={<TrashIcon />} disabled={events.length === 0} onClick={() => setClearing(true)}>
               Clear activity
             </Button>
@@ -333,16 +338,16 @@ function Events({ kind }: { kind: EventKind }) {
                   <Table.Head>Person</Table.Head>
                   <Table.Head>Event</Table.Head>
                   <Table.Head>Target</Table.Head>
-                  <Table.Head>Source</Table.Head>
+                  <Table.Head>IP address</Table.Head>
                 </Table.Row>
               </Table.Header>
               <Table.Body data-motion-list="">
                 {rows.map((e) => (
                   <Table.Row key={e.id}>
                     <Table.Cell>
-                      <span className="whitespace-nowrap text-kumo-subtle">{formatDateTime(e.time)}</span>
+                      <span className="whitespace-nowrap text-kumo-subtle"><LocalTimestamp timestamp={e.time} /></span>
                     </Table.Cell>
-                    <Table.Cell>{e.user}</Table.Cell>
+                    <Table.Cell title={e.user}><span className="block max-w-28 truncate sm:max-w-none">{e.user}</span></Table.Cell>
                     <Table.Cell>
                       <span className="flex items-center gap-2">
                         <Badge variant={tagVariant[e.tag]}>{e.tag}</Badge>
