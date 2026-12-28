@@ -226,6 +226,32 @@ viewerChecks: try {
   assert.equal(await page.evaluate(() => configured), 1);
   assert.deepEqual((await sent()).filter(x => x.startsWith("display")), ["display 2"]);
   await page.evaluate(() => { autoPong = 12; ws.receive({ pong: true, hostRttMs: 12 }); });
+  // Who is in the session: whoever may end someone's session can disconnect them, and the controller lets viewers in.
+  {
+    const asked = [];
+    await page.route("**/api/sessions/**", async route => { asked.push([route.request().method(), new URL(route.request().url()).pathname, route.request().postData()]); await route.fulfill({ status: 204 }); });
+    const people = (you, ends) => page.evaluate(([you, ends]) => ws.receive({ restricted: false, participants: [{ id: "s1", name: "Matthew", seat: "control" }, { id: "s2", name: "Bartholomew Featherstonehaugh-Cholmondeley", seat: "view" }, { id: "s3", name: "Bo", seat: "view" }]
+      .map(p => ({ ...p, you: p.id === you || undefined, ends: ends.includes(p.id) || undefined })) }), [you, ends]);
+    await people("s1", ["s2", "s3"]);
+    await page.getByRole("button", { name: "3 in this session" }).click();
+    const panel = page.getByRole("dialog");
+    await panel.getByText("Bo", { exact: true }).waitFor();
+    assert.equal(await panel.getByText("Bo", { exact: true }).evaluate(el => { let o = 1; for (let e = el; e; e = e.parentElement) o *= Number(getComputedStyle(e).opacity); return o; }), 1, "names aren't dimmed");
+    if (process.env.VIEWER_CAPTURE) await page.screenshot({path: resolve(process.env.VIEWER_CAPTURE, "people-control.png")});
+    assert.equal(await panel.getByRole("button", { name: /^Disconnect/ }).count(), 2, "not yourself");
+    await panel.getByRole("button", { name: "Disconnect Bo" }).click();
+    await page.waitForFunction(() => !document.querySelector('[aria-label="Allow more viewers"]').hasAttribute("data-disabled"));
+    await panel.getByRole("switch", { name: "Allow more viewers" }).click();
+    await page.waitForTimeout(100);
+    assert.deepEqual(asked, [["DELETE", "/api/sessions/s3", null], ["POST", "/api/sessions/s1/viewers", '{"allow":false}']]);
+    await people("s3", []);
+    await panel.getByText("Bo (you)").waitFor();
+    assert.equal(await panel.getByRole("button", { name: /^Disconnect/ }).count() + await panel.getByRole("switch").count(), 0, "a viewer only sees who is there");
+    if (process.env.VIEWER_CAPTURE) await page.screenshot({path: resolve(process.env.VIEWER_CAPTURE, "people-watching.png")});
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => ws.receive({ participants: [] }));
+    await page.unroute("**/api/sessions/**");
+  }
   // The monitor groups and display management controls.
   await page.evaluate(() => setOwner(true));
   await picker.click();

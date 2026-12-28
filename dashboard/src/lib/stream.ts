@@ -95,11 +95,11 @@ export function hasPendingStreamSettings(stats: ViewerStats | undefined, setting
   return stats?.phase === "Connected" && stats.applied !== videoKey(settings);
 }
 
-export type Participant = { id: string; name: string; seat: "control" | "view"; you?: boolean };
+export type Participant = { id: string; name: string; seat: "control" | "view"; you?: boolean; /** You may disconnect them. */ ends?: boolean };
 function readParticipants(raw: unknown): Participant[] | undefined {
   if (!Array.isArray(raw) || raw.length > 64) return undefined;
   const rows = raw.filter((p): p is Participant => !!p && typeof p.id === "string" && typeof p.name === "string" && (p.seat === "control" || p.seat === "view"));
-  return rows.length === raw.length ? rows.map(({ id, name, seat, you }) => ({ id, name, seat, you: you === true || undefined })) : undefined;
+  return rows.length === raw.length ? rows.map(({ id, name, seat, you, ends }) => ({ id, name, seat, you: you === true || undefined, ends: ends === true || undefined })) : undefined;
 }
 
 function publish(id: string, stats: ViewerStats) {
@@ -142,7 +142,7 @@ function closeReason(code: number, pending = false, reason = "", byComputer = fa
   if (pending && byComputer && (code === 4001 || code === 4003))
     return code === 4003 ? "The person at the computer didn't allow this connection." : "The person at the computer didn't answer in time.";
   switch (code) {
-    case 4001: return pending ? "Nobody answered the request in time." : "The session ended, or you no longer have access.";
+    case 4001: return pending ? "Nobody answered the request in time." : reason === "Ended by administrator" ? "Someone who manages this device disconnected you." : "The session ended, or you no longer have access.";
     case 4003: return pending ? "The request to connect was declined." : "You don't have access to this device.";
     case 4005: return "Your access changed. Reconnecting with what you may use now.";
     case 4014: return reason ? `${reason}. Reconnecting.` : "The session changed hands. Reconnecting.";

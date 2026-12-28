@@ -179,7 +179,7 @@ export const holds = new Holds();
 /** The stream each hold kept, for the sessions list. Dropped once the hold ends. */
 const heldViewers = new Map<string, Viewer>();
 
-const closeText = (code: number, reason: string) => closeReason(reason === "Settings are open on this computer" ? reason : code === Close.hostOffline ? "Host offline"
+const closeText = (code: number, reason: string) => closeReason(reason === "Settings are open on this computer" || reason === "Ended by administrator" ? reason : code === Close.hostOffline ? "Host offline"
   : code === Close.accessChanged ? "Access changed" : code === Close.away ? "Paused while away" : code === Close.rejoin ? reason : "Session ended");
 
 /** Keeps a resumable entry for a participant whose stream was interrupted, not ended (see resumable). */
@@ -380,15 +380,19 @@ function leave(host: Host, viewer: Viewer, code: number, reason: string, quiet =
 
 /**
  * Tells every participant and the host who is in the session now: who controls and who watches, whether the
- * controller keeps more viewers out, and what just changed. The person the change is `about` isn't told of it. Remote Connect shows the
+ * controller keeps more viewers out, and what just changed. `ends` marks those the reader may disconnect. The person the change is `about` isn't told of it. Remote Connect shows the
  * list in its window and tray.
  */
 function announce(host: Host, event?: string, about?: Viewer) {
-  const list = participantsOf(host).filter(v => !v.pending).map(v => ({ id: v.id, name: v.user, seat: seatOf(host, v) }));
+  const here = participantsOf(host).filter(v => !v.pending);
   const restricted = !!host.restrict;
+  // Without readable accounts the list still goes out, only without who may disconnect whom.
+  let d: AuthData | undefined;
+  try { d = load(); } catch {}
   for (const v of participantsOf(host)) {
     if (v.pending || v.socket.readyState !== WebSocket.OPEN) continue;
-    v.socket.send(JSON.stringify({ participants: list.map(p => ({ ...p, you: p.id === v.id || undefined })), restricted, event: v === about ? undefined : event }));
+    v.socket.send(JSON.stringify({ participants: here.map(p => ({ id: p.id, name: p.user, seat: seatOf(host, p),
+      you: p === v || undefined, ends: !!d && p !== v && mayEnd(d, v.person, p.person, p.deviceId) || undefined })), restricted, event: v === about ? undefined : event }));
   }
   tellHost(host, event);
 }

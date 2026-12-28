@@ -13,7 +13,7 @@ import {
   ChartLineIcon,
   CommandIcon,
   DotsThreeIcon,
-  KeyReturnIcon,
+  KeyboardIcon,
   MouseSimpleIcon,
   PowerIcon,
   SpeakerHighIcon,
@@ -59,7 +59,7 @@ function SendKeysMenu({ deviceId }: { deviceId: string }) {
   const send = (k: string) => actions.sendKeys(deviceId, k);
   return (
     <DropdownMenu>
-      <Tooltip content="Send keys" side="bottom" render={<DropdownMenu.Trigger render={<Button variant="ghost" shape="square" aria-label="Send keys" icon={<KeyReturnIcon />} />} />} />
+      <Tooltip content="Send keys" side="bottom" render={<DropdownMenu.Trigger render={<Button variant="ghost" shape="square" aria-label="Send keys" icon={<KeyboardIcon />} />} />} />
       <DropdownMenu.Content align="end" className="w-72">
         {keys.map(([label, combo]) => (
           <DropdownMenu.Item key={label} onClick={() => send(combo)}>
@@ -351,7 +351,7 @@ export function SessionPage({ id, requestedAccess = defaultConnectAccess }: { id
             <DropdownMenu.Trigger render={<Button variant="ghost" shape="square" aria-label="Session tools" icon={<DotsThreeIcon />} className="lg:hidden" />} />
             <DropdownMenu.Content align="end" className="w-60">
               {canSendKeys && <DropdownMenu.Sub>
-                <DropdownMenu.SubTrigger icon={<KeyReturnIcon />}>Send keys</DropdownMenu.SubTrigger>
+                <DropdownMenu.SubTrigger icon={<KeyboardIcon />}>Send keys</DropdownMenu.SubTrigger>
                 <DropdownMenu.SubContent>
                   {keys.map(([label, combo]) => (
                     <DropdownMenu.Item key={label} onClick={() => actions.sendKeys(device.id, combo)}>

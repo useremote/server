@@ -304,6 +304,22 @@ test("viewers reconnect when the controller leaves, and the person at the comput
     assert.match(String((await ctl.take(m => typeof m.event === "string" && m.event.includes("left"))).event), /l-watch left/);
     assert.equal(ctl.viewer.readyState, WebSocket.OPEN);
 
+    // In the dashboard whoever manages the device can too, also from inside the session, and nobody else.
+    const boss = await connect(device.id, owner, "view");
+    const list = (m: Record<string, unknown>) => m.participants as { name: string; you?: boolean; ends?: boolean }[] | undefined;
+    const ends = (m: Record<string, unknown>) => list(m)!.filter(p => p.ends).map(p => p.name);
+    const guest = await connect(device.id, watcher, "view");
+    assert.deepEqual(ends(await boss.take(m => list(m)?.length === 3)).sort(), ["l-user", "l-watch"]);
+    assert.deepEqual(ends(await ctl.take(m => list(m)?.length === 3)), [], "a User stands above nobody");
+    const guestId = "/api/sessions/" + String(guest.first?.sessionId);
+    assert.equal((await api(guestId, "DELETE", undefined, user)).status, 403);
+    const why = once(guest.viewer, "close");
+    assert.equal((await api(guestId, "DELETE")).status, 204);
+    const [code, said] = await why;
+    assert.deepEqual([code, String(said)], [4001, "Ended by administrator"]);
+    assert.equal(ctl.viewer.readyState, WebSocket.OPEN);
+    boss.viewer.terminate();
+
     // The controller leaves: viewers are told to connect again (4014), and the host stops the stream.
     const again = await connect(device.id, watcher, "view");
     const rejoin = closed(again.viewer);
