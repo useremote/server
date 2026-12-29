@@ -138,6 +138,8 @@ where
     A::Msg: Send,
 {
     let event_loop = EventLoop::<Event<A::Msg>>::with_user_event().build().map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    cloak_event_target();
     on_proxy(Proxy(event_loop.create_proxy()));
     let proxy = Proxy::<A::Msg>(event_loop.create_proxy());
     let wake: Box<dyn Fn()> = Box::new(move || {
@@ -557,6 +559,36 @@ impl<A: App> ApplicationHandler<Event<A::Msg>> for Shell<A> {
             None => ControlFlow::Wait,
         });
     }
+}
+
+/// Keep winit's event target out of capture and privacy covers while preserving
+/// the visible style it needs to receive WM_PAINT during resizes.
+#[cfg(windows)]
+fn cloak_event_target() {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentThreadId() -> u32;
+    }
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn EnumThreadWindows(thread: u32, callback: unsafe extern "system" fn(isize, isize) -> i32, data: isize) -> i32;
+        fn GetClassNameW(window: isize, name: *mut u16, capacity: i32) -> i32;
+    }
+
+    unsafe extern "system" fn cloak_target(window: isize, _: isize) -> i32 {
+        let mut name = [0u16; 64];
+        // SAFETY: the enumerated window is live and the buffer holds capacity UTF-16 code units.
+        let len = unsafe { GetClassNameW(window, name.as_mut_ptr(), name.len() as i32) } as usize;
+        if name[..len].iter().copied().eq("Winit Thread Event Target".encode_utf16()) {
+            system::cloak(window, true);
+            return 0;
+        }
+        1
+    }
+
+    // SAFETY: enumeration invokes the callback synchronously on this thread, with no caller data.
+    unsafe { EnumThreadWindows(GetCurrentThreadId(), cloak_target, 0) };
 }
 
 #[cfg(windows)]

@@ -70,6 +70,15 @@ Automatic bitrate follows the picture size: Performance streams a third less, Qu
 
 A tab in the background drops to 5 fps, half size and a quarter of the bitrate after 15 seconds, pauses and holds the device for that viewer after 60 seconds, and releases it after 5 minutes. Returning resumes the stream while the hold remains. The Owner can take over any held session, and an Admin a User's. The release timer skips the Owner's hold.
 
+### Settings on the computer
+
+Two switches in Remote Connect apply to every stream to that computer. Both are on by default, and a change applies to running sessions. They can only turn a behavior off, never on when the server or the device has it off.
+
+- **Disconnect inactive people**: when off, the idle timeout doesn't end sessions there, and hidden tabs are never paused or released. A session that is already paused keeps its hold.
+- **Lower quality in hidden tabs**: when off, a hidden tab keeps full quality. It is still paused and released unless **Disconnect inactive people** is off too.
+
+Access end times, approval time limits, and the idle limits of the terminal and the file manager always apply.
+
 ### Displays
 
 Use the stream toolbar's monitor menu to switch displays. It groups physical monitors and virtual displays. The Owner can add a virtual display or click its trash icon twice to remove it when the Windows driver and host permissions allow.

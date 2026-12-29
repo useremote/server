@@ -15,6 +15,7 @@ const origin = "http://localhost:5173";
 Object.assign(process.env, { REMOTE_ORIGIN: origin, REMOTE_TEST_ADMIN_INPUT: "1", REMOTE_AUTH_FILE: join(dir, "auth.json"), REMOTE_TEST_HEARTBEAT_MS: "100000" });
 const { createApp } = await import("./app.ts");
 const { pairDevice } = await import("./pair-for-tests.ts");
+const { healthReport } = await import("./host-health.ts");
 const { load, update, createSession, memberSession } = await import("./store.ts");
 const server = createApp().listen(0, "127.0.0.1");
 await once(server, "listening");
@@ -73,6 +74,12 @@ async function pair(name: string, health: Record<string, unknown> = { liveTune: 
   host.send(JSON.stringify({ op: "health", adminInput: true, enabled: true, uptime: 1, monitors: [], ...health }));
   await new Promise(r => setTimeout(r, 25));
   return { host, id: deviceId as string, ...recorder(host) };
+}
+
+/** The computer's next health message, with a check run after it. */
+async function report(host: WebSocket, health: Record<string, unknown>) {
+  host.send(JSON.stringify({ op: "health", adminInput: true, enabled: true, uptime: 1, monitors: [], ...health }));
+  await new Promise(r => setTimeout(r, 450));
 }
 
 function grant(username: string, deviceId: string, access: "full" | "user" | "view") {
@@ -273,6 +280,87 @@ test("a device can turn the behaviour off, and the owner's timings are validated
   update(d => { d.server = server as typeof d.server; });
   host.terminate();
   await api("/api/devices/" + id, "DELETE");
+});
+
+test("a computer that keeps inactive people connected only has its stream lowered, and pauses it again once that is turned on", { timeout: 40000 }, async () => {
+  const { host, id, take, none } = await pair("Keeps people", { liveTune: true, autoDisconnect: false });
+  const hana = grant("hana", id, "user");
+  const seat = await connect(id, hana, "user");
+  await take("start");
+  seat.viewer.send("focus 0");
+  await away(16 * S);
+  assert.equal((await take("tune")).fps, 5, "the quality is still lowered");
+  assert.deepEqual(await seat.take(m => "throttled" in m), { throttled: true });
+  await away(20 * MIN);
+  assert.equal(seat.viewer.readyState, WebSocket.OPEN, "neither paused nor released");
+  assert.ok(await none(m => m.op === "tune" || m.op === "stop", 200), "and it stays lowered");
+  // Turned on again: not ended that instant, but paused once the rest of the time has passed.
+  await report(host, { liveTune: true, autoDisconnect: true });
+  assert.equal(seat.viewer.readyState, WebSocket.OPEN);
+  const paused = closed(seat.viewer);
+  await away(46 * S);
+  assert.equal(await paused, 4013);
+  await take("stop");
+  // A hold from before keeps its own rules when the computer turns it off.
+  await report(host, { liveTune: true, autoDisconnect: false });
+  const ivan = grant("ivan", id, "user");
+  assert.equal((await connect(id, ivan, "user")).code, 4009, "still held");
+  await away(5 * MIN);
+  const free = await connect(id, ivan, "user");
+  assert.equal(free.first.access, "user", "released on time");
+  free.viewer.close();
+  host.terminate();
+  await api("/api/devices/" + id, "DELETE");
+});
+
+test("a computer that keeps hidden tabs at full quality restores a lowered stream, and still pauses it", { timeout: 40000 }, async () => {
+  const { host, id, take, none } = await pair("Keeps quality");
+  const jan = grant("jan", id, "user");
+  const seat = await connect(id, jan, "user");
+  await take("start");
+  seat.viewer.send("focus 0");
+  await away(16 * S);
+  assert.equal((await take("tune")).fps, 5);
+  assert.deepEqual(await seat.take(m => "throttled" in m), { throttled: true });
+  // Turned off on the computer while the stream is lowered: full quality comes back without the tab returning.
+  await report(host, { liveTune: true, lowerHidden: false });
+  assert.deepEqual(pick(await take("tune")), [20000, 0, 100]);
+  assert.deepEqual(await seat.take(m => "throttled" in m), { throttled: false });
+  await away(20 * S);
+  assert.ok(await none("tune", 200), "and is not lowered again");
+  const paused = closed(seat.viewer);
+  await away(25 * S);
+  assert.equal(await paused, 4013, "pausing follows the other setting");
+  await take("stop");
+
+  // Both off: nothing happens however long the tab is away. The device's own setting is on.
+  await report(host, { liveTune: true, lowerHidden: false, autoDisconnect: false });
+  const back = await connect(id, jan, "user");
+  await take("start");
+  back.viewer.send("focus 0");
+  await away(60 * MIN);
+  assert.ok(await none(m => m.op === "tune" || m.op === "stop", 200));
+  assert.equal(back.viewer.readyState, WebSocket.OPEN);
+  // The device's own setting is off: the computer cannot turn it on.
+  assert.ok((await api("/api/devices/" + id, "PATCH", { name: "Keeps quality", settings: { focus_throttle: false } })).ok);
+  await report(host, { liveTune: true, lowerHidden: true, autoDisconnect: true });
+  await away(10 * MIN);
+  assert.ok(await none(m => m.op === "tune" || m.op === "stop", 200));
+  assert.equal(back.viewer.readyState, WebSocket.OPEN);
+  back.viewer.close();
+  host.terminate();
+  await api("/api/devices/" + id, "DELETE");
+});
+
+test("only a literal false from the computer turns either behaviour off", () => {
+  const read = (extra: object) => {
+    const h = healthReport({ op: "health", enabled: true, uptime: 1, monitors: [], ...extra });
+    return [h?.autoDisconnect, h?.lowerHidden];
+  };
+  assert.deepEqual(read({}), [true, true], "older hosts");
+  assert.deepEqual(read({ autoDisconnect: false }), [false, true]);
+  assert.deepEqual(read({ lowerHidden: false }), [true, false]);
+  for (const odd of [null, 0, "", "false", {}]) assert.deepEqual(read({ autoDisconnect: odd, lowerHidden: odd }), [true, true]);
 });
 
 test("the viewer's quality line is held to the stream's limits, rate limited and passed only to hosts that take it", { timeout: 20000 }, async () => {

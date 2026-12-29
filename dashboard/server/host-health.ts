@@ -9,6 +9,10 @@ type LocalAllow = Pick<Capabilities, "input" | "elevated" | "displays" | "audio"
 /** The host computer's machine-wide ceiling (Remote Connect's src/level.rs), from hosts that report it. */
 export type HostLevel = "view" | "control" | "administrative";
 export type Health = { /** The computer asks its person before each connection (Remote Connect's src/consent.rs). */ askFirst?: boolean; level?: HostLevel; restrictedFiles?: boolean; liveAccess?: boolean; localAllow?: LocalAllow; enabled: boolean; uptime: number; engineUptime?: number; appUptime?: number; cpu?: number; memory?: number; monitors: { id: number; name: string; hdr?: boolean; primary?: boolean }[]; codecs?: EncoderReport; /** The host takes `tune` lines: bitrate, frame rate and picture size on a running stream. */ liveTune?: boolean;
+  /** The computer lets inactivity end or pause a session ("Disconnect inactive people"). Off only when it says so. */
+  autoDisconnect?: boolean;
+  /** The computer lets a stream be lowered while its tab is hidden ("Lower quality in hidden tabs"). Off only when it says so. */
+  lowerHidden?: boolean;
   /** The virtual display the owner may switch, from hosts that offer it (Remote Connect's src/virtual_display.rs). */
   virtualDisplay?: VirtualDisplay;
   /** Administrative sessions work: Remote Connect allows them, and the helper that takes their input can be reached (uac.ts). */
@@ -102,6 +106,7 @@ export function healthReport(message: HostMessage): (Health & System) | undefine
     liveAccess: h.liveAccess === true,
     askFirst: h.askFirst === true,
     liveTune: h.liveTune === true,
+    autoDisconnect: h.autoDisconnect !== false, lowerHidden: h.lowerHidden !== false,
     adminInput: h.adminInput === true, permissionPrompts: h.permissionPrompts === true, lockScreen: typeof h.lockScreen === "boolean" ? h.lockScreen : undefined, secureDesktop: readSecure(h.secureDesktop),
     virtualDisplay: readVirtualDisplay(h.virtualDisplay) };
 }

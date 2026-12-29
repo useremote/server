@@ -7,6 +7,7 @@
 //   throttled  after `throttleMs`: a few frames a second at half size, back the moment the tab returns.
 //   paused     after `pauseMs`: the live stream ends, and the session is held for that person alone.
 //   released   after `releaseMs`: the hold ends and the device is free. Never for the Owner.
+// The computer can turn off the lowering, and the pause and release, for its own streams (devices.ts focusCheck).
 
 /** The close reason the server gives a stream refused because its device is held for someone else (devices.ts). */
 export const HELD_REASON = "Held for someone who stepped away";

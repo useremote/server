@@ -428,6 +428,59 @@ test("inactivity ends control sessions, and an interrupted connection neither re
   }
 });
 
+test("a computer that keeps inactive people connected is not subject to the idle timeout, but access still ends", { timeout: 15000 }, async () => {
+  const { host, id, take } = await pair("Never idle");
+  const report = async (autoDisconnect: boolean) => {
+    host.send(JSON.stringify({ op: "health", adminInput: true, enabled: true, uptime: 2, monitors: [], autoDisconnect }));
+    await new Promise(r => setTimeout(r, 400));
+  };
+  update(d => { d.server.session_idle_timeout_minutes = 1; });
+  try {
+    await report(false);
+    const first = await connect(id, owner, "user");
+    await take("start");
+    offset += 10 * 60_000;
+    assert.equal(await quiet(first.viewer, 400), undefined);
+    assert.equal(first.viewer.readyState, WebSocket.OPEN);
+    // An interruption doesn't bring that time back.
+    first.viewer.close(STREAM_RESTART_CLOSE);
+    await take("stop");
+    const back = await connect(id, owner, "user");
+    await take("start");
+    // Turned on while it runs: the timeout starts from there.
+    await report(true);
+    assert.equal(back.viewer.readyState, WebSocket.OPEN);
+    offset += 30_000;
+    assert.equal(await quiet(back.viewer, 400), undefined);
+    const ended = closeCode(back.viewer);
+    offset += 31_000;
+    assert.equal(await ended, 4001);
+    await take("stop");
+    // The server's Never stays: the computer cannot turn the timeout on.
+    update(d => { d.server.session_idle_timeout_minutes = 0; });
+    const never = await connect(id, owner, "user");
+    await take("start");
+    offset += 60 * 60_000;
+    assert.equal(await quiet(never.viewer, 400), undefined);
+    assert.equal(never.viewer.readyState, WebSocket.OPEN);
+    never.viewer.close();
+    await take("stop");
+    // Access with an end time ends on time whatever the computer says.
+    await report(false);
+    const guest = grant("idle-guest", id, "user");
+    update(d => { d.grants.find(g => g.userId === "idle-guest")!.expiresAt = Date.now() + 5 * 60_000; });
+    const timed = await connect(id, guest, "user");
+    await take("start");
+    const expired = closeCode(timed.viewer);
+    offset += 5 * 60_000 + 1000;
+    assert.equal(await expired, 4001);
+  } finally {
+    update(d => { d.server.session_idle_timeout_minutes = 30; });
+    host.terminate();
+    await api("/api/devices/" + id, "DELETE");
+  }
+});
+
 test("host privacy lowers even the owner stream without changing dashboard authority", async () => {
   const { host, id, take } = await pair("Local restrictions");
   host.send(JSON.stringify({ op: "health", adminInput: true, enabled: true, uptime: 10, monitors: [],

@@ -422,12 +422,15 @@ function applyTune(host: Host, v: Viewer) {
  * A tab that stays away costs the host and the network for nothing (stream-focus.ts). After the owner's first time
  * the stream is lowered, after the second it ends and is held for that person, and after the third anyone but the
  * device's owner is let go and the device is free. The clock is the viewer's own report of when its tab left the
- * front (`focus 0`), so a viewer that never reports is never lowered. Returns whether the stream ended.
+ * front (`focus 0`), so a viewer that never reports is never lowered. The computer can turn off the lowering, and the
+ * pause and release, for its own streams (health `lowerHidden`, `autoDisconnect`). Returns whether the stream ended.
  */
 function focusCheck(d: AuthData, host: Host, v: Viewer, now: number) {
   const device = d.devices.find(x => x.id === v.deviceId);
   const timings = focusTimings(d.server);
   const owner = v.primary;
+  // Never past the first stage while the computer keeps inactive people connected. Turned on again, the pause is still ahead.
+  if (host.health?.autoDisconnect === false && v.away !== undefined) v.away = Math.max(v.away, now - timings.throttleMs);
   const stage = device?.settings.focus_throttle === false || v.away === undefined ? "active" : focusStage(now - v.away, timings, owner);
   if (stage === "released") {
     stop(host, Close.ended, "Released after being away");
@@ -439,7 +442,7 @@ function focusCheck(d: AuthData, host: Host, v: Viewer, now: number) {
     stop(host, Close.away, "Paused while the tab was away");
     return true;
   }
-  const throttled = stage === "throttled";
+  const throttled = stage === "throttled" && host.health?.lowerHidden !== false;
   if (throttled !== !!v.throttled) {
     v.throttled = throttled;
     applyTune(host, v);
@@ -486,6 +489,8 @@ function check(d: AuthData, host: Host, v: Viewer, idle: number) {
   }
   v.until = streamUntil(d, v.token, v.deviceId, v.access);
   if (now >= v.until) return end(Close.ended, "Access expired");
+  // Time while the computer keeps inactive people connected doesn't count, so turning it on again ends nobody at once.
+  if (host.health?.autoDisconnect === false) v.lastInput = now;
   if (idle > 0 && v.access !== "view" && now - v.lastInput >= idle) return end(Close.ended, "Idle timeout");
   // A watcher's tab being away costs nothing extra: the stream runs for the controller.
   if (!v.watcher && focusCheck(d, host, v, now)) return;
