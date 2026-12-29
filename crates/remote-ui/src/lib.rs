@@ -202,14 +202,27 @@ pub fn close_glyph() -> Node {
     glyph(r#"<path d="M2 2l8 8M10 2l-8 8" stroke-linecap="round"/>"#)
 }
 
-/// The useremote logo's lines (docs/assets/logo.svg) without its background, in the text color of `class`.
-pub fn logo(class: &str) -> Node {
+/// Whose logo: the same artwork (docs/assets/logo.svg) in blue, or in purple for Remote Server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Logo {
+    Connect,
+    Server,
+}
+
+/// The useremote logo in an app's colors, the same as its icon.svg.
+pub fn logo(app: Logo) -> Node {
+    let (id, from, to) = match app {
+        Logo::Connect => ("logo-blue", "#5045F5", "#3478F6"),
+        Logo::Server => ("logo-purple", "#7C3AED", "#A855F7"),
+    };
     Node::Vector(Vector {
         width: 24.0,
         height: 24.0,
-        view_box: (8.0, 7.5, 48.0, 48.0),
-        body: r#"<g fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 45V20a8 8 0 0 1 8-8h24a8 8 0 0 1 8 8v22a9 9 0 0 1-9 9H23"/><path d="M23 25v7a9 9 0 0 0 18 0v-7"/></g>"#.into(),
-        class: class.into(),
+        view_box: (0.0, -10.0, 208.0, 208.0),
+        body: format!(
+            r##"<defs><linearGradient id="{id}" x1="0%" y1="0%" x2="100%" y2="30%"><stop stop-color="{from}"/><stop offset="1" stop-color="{to}"/></linearGradient></defs><path d="M104 0 C185 0 208 21 208 94 C208 167 185 188 104 188 C23 188 0 167 0 94 C0 21 23 0 104 0 Z" fill="url(#{id})"/><path d="M104 32 C156 32 170 42 170 80 C170 118 156 128 104 128 C52 128 38 118 38 80 C38 42 52 32 104 32Z" fill="white"/><path d="M104 121 V146 M82 146 H126" stroke="white" stroke-width="16" stroke-linecap="round" fill="none"/>"##
+        ),
+        class: String::new(),
     })
 }
 
@@ -225,7 +238,7 @@ pub struct TitleMsgs<M> {
 /// `title` is the app's name; `badge` the dot badge beside the controls (Paired, Not paired ...).
 pub fn title_bar<M: Clone>(cx: &mut Cx<M>, title: &str, badge: Option<&str>, maximized: bool, close_label: &str, msgs: TitleMsgs<M>) -> Node {
     let badge = badge.map(|b| Badge::new(b).variant(BadgeVariant::Neutral).dot().render());
-    title_bar_with(cx, "text-kumo-default", title, badge, maximized, close_label, msgs)
+    title_bar_with(cx, Logo::Connect, title, badge, maximized, close_label, msgs)
 }
 
 /// An app's name without the "(Dev)" a build from the dev branch carries, and whether it had one.
@@ -233,8 +246,8 @@ pub fn split_dev(name: &str) -> (&str, bool) {
     name.strip_suffix(" (Dev)").map_or((name, false), |n| (n, true))
 }
 
-/// The title bar with the logo in another color (`logo_class`) and any badge. "(Dev)" in the name shows as a pill.
-pub fn title_bar_with<M: Clone>(cx: &mut Cx<M>, logo_class: &str, title: &str, badge: Option<Node>, maximized: bool, close_label: &str, msgs: TitleMsgs<M>) -> Node {
+/// The title bar with either app's logo and any badge. "(Dev)" in the name shows as a pill.
+pub fn title_bar_with<M: Clone>(cx: &mut Cx<M>, app: Logo, title: &str, badge: Option<Node>, maximized: bool, close_label: &str, msgs: TitleMsgs<M>) -> Node {
     cx.drag_region("titlebar");
     cx.on_double_click("titlebar", msgs.maximize.clone());
     cx.on_click("win-min", msgs.minimize);
@@ -255,7 +268,7 @@ pub fn title_bar_with<M: Clone>(cx: &mut Cx<M>, logo_class: &str, title: &str, b
         el("header")
             // Clipped, so its glyphs count as inside it and the page under it can scroll by moving what was drawn.
             .class("flex overflow-hidden h-[58px] shrink-0 items-center gap-2.5 border-b border-kumo-line pr-3 pl-6")
-            .child(span().class("inline-flex size-6 shrink-0 items-center justify-center").child(logo(logo_class)))
+            .child(span().class("inline-flex size-6 shrink-0 items-center justify-center").child(logo(app)))
             .child(span().class("text-base font-semibold text-kumo-default").text(split_dev(title).0))
             .child_opt(split_dev(title).1.then(|| Badge::new("Dev").variant(BadgeVariant::Orange).render()))
             .child(div().class("flex-1 self-stretch"))

@@ -43,6 +43,9 @@ function run(cmd, args) {
 
 const hash = (buf) => createHash("sha256").update(buf).digest("hex").slice(0, 10);
 
+// The logo, in the browser tab and in the app. Browsers keep assets for a year, so its name changes with its contents.
+const icon = `favicon-${hash(await readFile(join(root, "src/favicon.svg")))}.svg`;
+
 // Tailwind only scans the Kumo files that actually ended up in the bundle, not all of Kumo's dist.
 async function buildCss(metafile) {
   const kumo = Object.keys(metafile.inputs).filter((f) => f.includes("node_modules/@cloudflare/kumo/dist/"));
@@ -97,7 +100,7 @@ async function writeHtml(jsName, cssName, preload = []) {
     <meta name="theme-color" content="#000000">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; media-src 'self' blob:; base-uri 'none'; form-action 'self'; object-src 'none'">
     <title>${brand}</title>
-    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="/assets/${icon}" type="image/svg+xml">
     <link rel="preload" href="/assets/inter.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/assets/${cssName}">
     <script type="module" src="/assets/${jsName}"></script>${preload.map((p) => `\n    <link rel="modulepreload" href="/assets/${p}">`).join("")}
@@ -114,7 +117,7 @@ async function writeHtml(jsName, cssName, preload = []) {
 async function copyStatic() {
   await copyFile(require.resolve("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2"), join(assets, "inter.woff2"));
   await copyFile(require.resolve("@fontsource-variable/inter/LICENSE"), join(assets, "inter-license.txt"));
-  await copyFile(join(root, "src/favicon.svg"), join(assets, "favicon.svg"));
+  await copyFile(join(root, "src/favicon.svg"), join(assets, icon));
 }
 
 // Phosphor ships six weights per icon. The app and Kumo only use regular, bold and fill,
@@ -152,7 +155,7 @@ const options = {
   minify: !serve,
   sourcemap: serve ? "inline" : false,
   legalComments: "linked",
-  define: { "process.env.NODE_ENV": serve ? '"development"' : '"production"' },
+  define: { REMOTE_ICON: JSON.stringify("/assets/" + icon), "process.env.NODE_ENV": serve ? '"development"' : '"production"' },
   metafile: true,
   plugins: [trimPhosphor],
   logLevel: "warning",

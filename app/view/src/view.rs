@@ -9,7 +9,7 @@ use remote_ui::kumo::node::{div, el, icon, span, El, Node};
 use remote_ui::kumo_native::ui::Cx;
 use remote_ui::{
     appearance_row, banner, banner_action, banner_btn, btn, button, card, closable_banner, control_row, destructive, dialog, dialog_actions, dialog_heading, fact, format_uptime,
-    ghost_icon, icon_button, nav_row, primary, quiet, row, row_actions, row_icon, section, title_bar_with, DialogSize, Mark, TitleMsgs, Tone, UpdateState, Updates,
+    ghost_icon, icon_button, nav_row, primary, quiet, row, row_actions, row_icon, section, title_bar_with, DialogSize, Logo, Mark, TitleMsgs, Tone, UpdateState, Updates,
 };
 
 pub(crate) const DIALOG: &str = "max-h-[calc(100dvh-4rem)] overflow-y-auto grid gap-6 p-8";
@@ -123,7 +123,7 @@ pub fn root(v: &ServerView, cx: &mut Cx<Msg>) -> Node {
     let keep = v.config.as_ref().is_some_and(|c| c.settings.startup.keep_running_when_closed) && v.status.is_some();
     let bar = title_bar_with(
         cx,
-        "text-kumo-brand",
+        Logo::Server,
         v.name,
         None,
         v.maximized,

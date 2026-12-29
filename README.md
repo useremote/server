@@ -11,6 +11,8 @@
 
 <p align="center">
   <a href="https://github.com/useremote/server/releases/latest/download/Remote-Server-Setup-x64.exe"><img alt="Download Remote Server" src="https://img.shields.io/badge/Download-Remote%20Server-6E40C9?style=for-the-badge"></a>
+  &nbsp;
+  <a href="https://discord.gg/sgU958CkMJ"><img alt="Join the Discord server" src="https://img.shields.io/badge/Join-Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white"></a>
 </p>
 
 ---

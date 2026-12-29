@@ -14,7 +14,6 @@ import {
   DesktopIcon,
   GearSixIcon,
   MagnifyingGlassIcon,
-  MonitorIcon,
   SignOutIcon,
   UserGearIcon,
   UsersIcon,
@@ -73,12 +72,11 @@ const nav = [
   { href: "/history", label: "History", icon: ClockCounterClockwiseIcon, match: ["/history"] },
 ];
 
+/** The logo's address, named by build.mjs. */
+declare const REMOTE_ICON: string;
+
 export function BrandMark() {
-  return (
-    <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-kumo-brand text-white" aria-hidden>
-      <MonitorIcon size={14} />
-    </span>
-  );
+  return <img src={REMOTE_ICON} alt="" width={24} height={24} draggable={false} className="size-6 shrink-0" />;
 }
 
 /** The product's name above a page that has no sidebar, such as sign in. */
